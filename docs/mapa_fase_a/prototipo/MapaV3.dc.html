@@ -1,0 +1,1242 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Mapa da rede — v2</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#127a5b}a:hover{color:#0d5c44}
+button,select,input{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; position: relative; display: flex; flex-direction: column; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: {{t.page}}; color: {{t.ink}}">
+
+  <header style="height: 60px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 16px; box-sizing: border-box; border-bottom: 1px solid {{t.border}}; background: {{t.card}}">
+    <div style="display: flex; flex-direction: column; min-width: 0; flex-shrink: 0">
+      <span style="font-size: 11px; color: {{t.muted}}">ISP Auxiliar › Rede</span>
+      <span style="font-size: 16px; font-weight: 700; white-space: nowrap">Mapa <span style="font-weight: 400; font-size: 12px; color: {{t.muted}}">· protótipo v2</span></span>
+    </div>
+    <div style="flex: 1; display: flex; justify-content: center; min-width: 0">
+      <div style="position: relative; width: 100%; max-width: 560px">
+        <label for="busca-v2" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Buscar na rede</label>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2" aria-hidden="true" style="position: absolute; left: 12px; top: 11px"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+        <input id="busca-v2" type="search" autocomplete="off" value="{{sr.q}}" onChange="{{sr.onQ}}" onFocus="{{sr.onFocus}}" onBlur="{{sr.onBlur}}" onKeyDown="{{sr.onKey}}" placeholder="Buscar CTO, cabo, POP, OLT, PON, rota, área ou cliente…" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 12px 0 36px; border-radius: 8px; font-size: 14px; border: 1px solid {{sr.bd}}; background: {{t.page}}; color: {{t.ink}}">
+        <sc-if value="{{sr.open}}" hint-placeholder-val="{{ false }}">
+          <div role="listbox" style="position: absolute; left: 0; right: 0; top: 42px; z-index: 30; max-height: 420px; overflow: auto; padding: 6px; box-sizing: border-box; border-radius: 10px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 12px 32px {{t.shadow}}">
+            <sc-for list="{{sr.items}}" as="it" hint-placeholder-count="5">
+              <button role="option" onMouseDown="{{it.pick}}" style="width: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 6px; text-align: left; cursor: pointer; background: {{it.bg}}; color: {{t.ink}}">
+                <span style="width: 64px; flex-shrink: 0; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-align: center; padding: 2px 0; border-radius: 999px; background: {{t.page}}; color: {{t.muted}}">{{it.tag}}</span>
+                <span style="display: flex; flex-direction: column; min-width: 0"><b style="font-size: 13px">{{it.label}}</b><span style="font-size: 11.5px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.sub}}</span></span>
+              </button>
+            </sc-for>
+            <sc-if value="{{sr.none}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px; font-size: 12.5px; color: {{t.muted}}">Nada encontrado.</div></sc-if>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+    <button title="Desfazer a última alteração (Ctrl+Z)" onClick="{{undoBtn.act}}" style="height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{undoBtn.fg}}; font-size: 13px; font-weight: 600; cursor: pointer">↶ Desfazer<span style="font-size: 11px; color: {{t.muted}}">{{undoBtn.n}}</span></button>
+    <button onClick="{{openConsulta}}" style="height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 6px; border: 1px solid {{consBd}}; background: {{consBg}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; cursor: pointer"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z"></path></svg>Consulta</button>
+    <button role="switch" aria-checked="{{tecAria}}" onClick="{{toggleTec}}" style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0">
+      <span style="width: 32px; height: 18px; border-radius: 999px; position: relative; flex-shrink: 0; background: {{sw.bg}}"><span style="position: absolute; top: 2px; left: {{sw.x}}px; width: 14px; height: 14px; border-radius: 999px; background: #ffffff"></span></span>
+      Técnico</button>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: flex">
+
+    <nav aria-label="Ferramentas do mapa" style="width: 72px; flex-shrink: 0; position: relative; z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; box-sizing: border-box; border-right: 1px solid {{t.border}}; background: {{t.card}}">
+      <sc-for list="{{tools}}" as="g" hint-placeholder-count="5">
+        <div style="position: relative">
+          <button title="{{g.title}}" aria-label="{{g.title}}" aria-expanded="{{g.flyOpen}}" onClick="{{g.pick}}" style="width: 58px; height: 56px; padding: 0; position: relative; border-radius: 8px; border: 1px solid {{g.bd}}; background: {{g.bg}}; color: {{g.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 600; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{g.icon}}"></path></svg>{{g.label}}
+            <sc-if value="{{g.hasFly}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: 4px; bottom: 4px; width: 0; height: 0; border-left: 5px solid transparent; border-bottom: 5px solid currentColor; opacity: .55"></span></sc-if>
+          </button>
+          <sc-if value="{{g.flyOpen}}" hint-placeholder-val="{{ false }}">
+            <div role="menu" style="position: absolute; left: 64px; top: 0; width: 210px; padding: 6px; box-sizing: border-box; border-radius: 10px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 10px 28px {{t.shadow}}">
+              <div style="padding: 4px 8px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">{{g.flyTitle}}</div>
+              <sc-for list="{{g.items}}" as="it" hint-placeholder-count="3">
+                <button role="menuitem" onClick="{{it.pick}}" style="width: 100%; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: 6px; text-align: left; font-size: 13px; font-weight: 600; cursor: pointer; background: {{it.bg}}; color: {{it.fg}}">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{it.icon}}"></path></svg>
+                  <span style="flex: 1">{{it.t}}</span><span style="font-size: 11px; font-weight: 600; color: {{t.muted}}">{{it.key}}</span>
+                </button>
+              </sc-for>
+              <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 15px; color: {{t.muted}}">{{g.flyNote}}</div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </nav>
+
+    <main style="flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column">
+      <div data-vp="1" ref="{{vp.ref}}" tabIndex="0" aria-label="Mapa da rede" onMouseDown="{{vp.down}}" onMouseMove="{{vp.move}}" onMouseUp="{{vp.up}}" onMouseLeave="{{vp.leave}}" onWheel="{{vp.wheel}}" onKeyDown="{{vp.key}}" onDoubleClick="{{vp.dbl}}" onContextMenu="{{vp.ctx}}" style="flex: 1; position: relative; overflow: hidden; outline: none; user-select: none; cursor: {{vp.cursor}}; background: #eef0ea">
+
+        <div aria-hidden="true" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; background-color: #eef0ea; background-image: radial-gradient(#cfd3c8 1.2px, transparent 1.4px); background-size: {{bg.g}}px {{bg.g}}px; background-position: {{bg.pos}}"></div>
+        <div aria-hidden="true" style="position: absolute; right: 12px; top: 52px; max-width: 260px; padding: 6px 10px; border-radius: 6px; font-size: 11.5px; line-height: 16px; pointer-events: none; background: rgba(255,255,255,.85); color: #5f6672">Fundo liso: aguardando a captura de satélite. Coordenadas e caixas reais da planilha (aba Lade/Russo/Patricia/SôRenato).</div>
+
+        <sc-if value="{{poly.on}}" hint-placeholder-val="{{ false }}">
+          <svg width="100%" height="100%" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none">
+            <path d="{{poly.d}}" fill="rgba(18,122,91,.08)" stroke="#127a5b" style="stroke-width: 2px; stroke-dasharray: 8 5; stroke-linejoin: round"></path>
+          </svg>
+        </sc-if>
+
+        <sc-for list="{{lines}}" as="l" hint-placeholder-count="10">
+          <svg width="100%" height="100%" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none">
+            <path d="{{l.d}}" fill="none" stroke="#f59e0b" style="stroke-width: {{l.ow}}px; opacity: {{l.oop}}; stroke-linejoin: round; stroke-linecap: round"></path>
+            <path d="{{l.d}}" fill="none" stroke="{{l.cc}}" style="stroke-width: {{l.cw}}px; opacity: {{l.cop}}; stroke-linejoin: round; stroke-linecap: round"></path>
+            <path d="{{l.d}}" fill="none" stroke="{{l.col}}" style="stroke-width: {{l.w}}px; opacity: {{l.op}}; stroke-dasharray: {{l.dash}}; stroke-linejoin: round; stroke-linecap: {{l.cap}}"></path>
+            <path d="{{l.d}}" fill="none" stroke="transparent" onMouseDown="{{l.down}}" onContextMenu="{{l.ctx}}" style="stroke-width: 14px; pointer-events: stroke; cursor: pointer"></path>
+          </svg>
+        </sc-for>
+
+        <sc-if value="{{temp.on}}" hint-placeholder-val="{{ false }}">
+          <svg width="100%" height="100%" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none">
+            <path d="{{temp.d}}" fill="none" stroke="#1c2430" style="stroke-width: 6px; opacity: .25; stroke-linejoin: round"></path>
+            <path d="{{temp.d}}" fill="none" stroke="{{temp.col}}" style="stroke-width: 3px; stroke-dasharray: 7 5; stroke-linejoin: round"></path>
+          </svg>
+        </sc-if>
+        <sc-for list="{{temp.dots}}" as="v" hint-placeholder-count="0">
+          <span style="position: absolute; left: {{v.x}}px; top: {{v.y}}px; width: 8px; height: 8px; box-sizing: border-box; border-radius: 2px; border: 2px solid {{t.primary}}; background: #ffffff; pointer-events: none"></span>
+        </sc-for>
+
+        <sc-for list="{{reserves}}" as="r" hint-placeholder-count="3">
+          <button title="{{r.title}}" aria-label="{{r.title}}" onMouseDown="{{r.down}}" style="position: absolute; left: {{r.x}}px; top: {{r.y}}px; width: 20px; height: 20px; padding: 0; box-sizing: border-box; border-radius: 999px; border: 1.5px solid #1c2430; background: #ffffff; cursor: pointer; opacity: {{r.op}}; display: flex; align-items: center; justify-content: center; color: {{r.col}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2 12h3M19 12h3M5 12a7 5 0 1 0 14 0a7 5 0 1 0 -14 0M8.5 12a3.5 2.5 0 1 0 7 0a3.5 2.5 0 1 0 -7 0"></path></svg></button>
+        </sc-for>
+
+        <sc-for list="{{wlabels}}" as="w" hint-placeholder-count="2">
+          <span style="position: absolute; left: {{w.x}}px; top: {{w.y}}px; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; pointer-events: none; background: #ffffff; color: #5b21b6; border: 1px solid #c4b5fd; opacity: {{w.op}}">{{w.txt}}</span>
+        </sc-for>
+
+        <sc-for list="{{clabels}}" as="c" hint-placeholder-count="0">
+          <span style="position: absolute; left: {{c.x}}px; top: {{c.y}}px; transform: translate(-50%, -140%); white-space: nowrap; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; pointer-events: none; background: {{c.bg}}; color: {{c.fg}}">{{c.txt}}</span>
+        </sc-for>
+
+        <sc-for list="{{ends}}" as="e" hint-placeholder-count="1">
+          <button title="{{e.aria}}" aria-label="{{e.aria}}" onMouseDown="{{e.down}}" style="position: absolute; left: {{e.x}}px; top: {{e.y}}px; width: 16px; height: 16px; padding: 0; box-sizing: border-box; border-radius: 999px; border: 2px solid #5f4300; background: #facc15; color: #5f4300; font-size: 10px; font-weight: 800; line-height: 12px; cursor: pointer; opacity: {{e.op}}">?</button>
+        </sc-for>
+
+        <sc-for list="{{markers}}" as="m" hint-placeholder-count="10">
+          <div style="position: absolute; left: {{m.x}}px; top: {{m.y}}px; width: 0; height: 0; opacity: {{m.op}}">
+            <button title="{{m.aria}}" aria-label="{{m.aria}}" onMouseDown="{{m.down}}" onMouseUp="{{m.up}}" onContextMenu="{{m.ctx}}" onDoubleClick="{{m.dbl}}" style="position: absolute; left: {{m.lx}}px; top: {{m.lt}}px; width: {{m.w}}px; height: {{m.h}}px; padding: 0; box-sizing: border-box; border-radius: {{m.rad}}; border: {{m.bd}}; background: #ffffff; color: #1c2430; transform: {{m.rot}}; box-shadow: {{m.sh}}; display: flex; align-items: center; justify-content: center; cursor: {{m.cur}}">
+              <sc-if value="{{m.isPop}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11zM9 20v-6h6v6"></path></svg></sc-if>
+              <sc-if value="{{m.isTower}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9l-5 12M12 9l5 12M8.5 17h7M7 5.5a7 7 0 0 0 0 7M17 5.5a7 7 0 0 1 0 7"></path></svg></sc-if>
+              <sc-if value="{{m.isCto}}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14M7.5 13v4M10.5 13v4M13.5 13v4M16.5 13v4"></path></svg></sc-if>
+              <sc-if value="{{m.isCeo}}" hint-placeholder-val="{{ false }}"><svg width="24" height="14" viewBox="0 0 32 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M23 2.5a3.5 6.5 0 0 1 0 13M23 2.5a3.5 6.5 0 0 0 0 13M9 9h10"></path></svg></sc-if>
+            </button>
+            <sc-if value="{{m.hasTower}}" hint-placeholder-val="{{ false }}">
+              <span title="Torre dentro do POP" style="position: absolute; left: 8px; top: -24px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid #1c2430; background: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#1c2430" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 9l-5 12M12 9l5 12M7 5.5a7 7 0 0 0 0 7M17 5.5a7 7 0 0 1 0 7"></path></svg></span>
+            </sc-if>
+            <sc-if value="{{m.obs}}" hint-placeholder-val="{{ false }}">
+              <span title="Em observação: telemetria abaixo do previsto" style="position: absolute; left: 6px; top: -22px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 999px; border: 1.5px solid #5f4300; background: #f59e0b; color: #1c2430; font-size: 11px; font-weight: 800; line-height: 13px; text-align: center; pointer-events: none">!</span>
+            </sc-if>
+            <div style="position: absolute; left: 0; top: {{m.ly}}px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; white-space: nowrap">
+              <span style="font-size: 11.5px; font-weight: 700; color: #1c2430; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff, 0 0 1px #fff">{{m.code}}</span>
+              <sc-if value="{{m.potOn}}" hint-placeholder-val="{{ false }}">
+                <span style="font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 999px; font-variant-numeric: tabular-nums; background: {{m.potBg}}; color: {{m.potFg}}; box-shadow: 0 0 0 1px rgba(28,36,48,.25)">{{m.potTxt}}</span>
+              </sc-if>
+            </div>
+          </div>
+        </sc-for>
+
+        <sc-if value="{{ghost.on}}" hint-placeholder-val="{{ false }}">
+          <span style="position: absolute; left: {{ghost.x}}px; top: {{ghost.y}}px; width: 26px; height: 26px; box-sizing: border-box; border-radius: 999px; border: 2.5px dashed {{t.primary}}; background: rgba(255,255,255,.7); pointer-events: none"></span>
+          <span style="position: absolute; left: {{ghost.tx}}px; top: {{ghost.ty}}px; transform: translateX(-50%); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; pointer-events: none; background: {{t.primary}}; color: #ffffff">{{ghost.txt}}</span>
+        </sc-if>
+
+        <sc-for list="{{handles}}" as="h" hint-placeholder-count="0">
+          <button title="{{h.title}}" aria-label="{{h.title}}" onMouseDown="{{h.down}}" onContextMenu="{{h.ctx}}" style="position: absolute; left: {{h.x}}px; top: {{h.y}}px; width: {{h.s}}px; height: {{h.s}}px; padding: 0; box-sizing: border-box; border-radius: {{h.rad}}; border: 2px solid {{h.bd}}; background: {{h.bg}}; color: {{h.bd}}; font-size: 10px; font-weight: 800; line-height: 8px; cursor: {{h.cur}}">{{h.txt}}</button>
+        </sc-for>
+
+        <sc-if value="{{band.on}}" hint-placeholder-val="{{ false }}">
+          <div onMouseDown="{{stop}}" style="position: absolute; left: 12px; top: 10px; max-width: calc(100% - 200px); padding: 7px 10px; border-radius: 8px; font-size: 12.5px; line-height: 18px; background: {{band.bg}}; color: {{band.fg}}; border: 1px solid {{band.bd}}; box-shadow: 0 1px 3px {{t.shadow}}">{{band.txt}}</div>
+        </sc-if>
+
+        <sc-if value="{{chip.on}}" hint-placeholder-val="{{ false }}">
+          <div onMouseDown="{{stop}}" style="position: absolute; left: 12px; bottom: 54px; display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: #1c2430; color: #ffffff; box-shadow: 0 2px 8px {{t.shadow}}">
+            <span>{{chip.txt}}</span>
+            <button onClick="{{chip.toggle}}" style="height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.5); background: transparent; color: #ffffff; font-size: 12px; font-weight: 600; cursor: pointer">{{chip.toggleTxt}}</button>
+            <button aria-label="Limpar foco" onClick="{{chip.clear}}" style="height: 26px; padding: 0 10px; border-radius: 999px; border: 0; background: #ffffff; color: #1c2430; font-size: 12px; font-weight: 700; cursor: pointer">Mapa inteiro</button>
+          </div>
+        </sc-if>
+
+        <div style="position: absolute; right: 12px; top: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+          <button aria-expanded="{{lyOpen}}" onClick="{{toggleLy}}" onMouseDown="{{stop}}" style="height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 1px 3px {{t.shadow}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"></path></svg>Camadas</button>
+          <sc-if value="{{lyOpen}}" hint-placeholder-val="{{ false }}">
+            <div onMouseDown="{{stop}}" style="width: 220px; padding: 8px; box-sizing: border-box; border-radius: 10px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 10px 28px {{t.shadow}}">
+              <sc-for list="{{layers}}" as="ly" hint-placeholder-count="4">
+                <label style="display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: 6px; font-size: 13px; cursor: pointer"><input type="checkbox" checked="{{ly.on}}" onChange="{{ly.pick}}"><span style="flex: 1">{{ly.t}}</span><span style="font-size: 11px; color: {{t.muted}}">{{ly.sub}}</span></label>
+              </sc-for>
+              <div style="height: 1px; margin: 6px 4px; background: {{t.border}}"></div>
+              <div style="padding: 2px 6px; font-size: 11.5px; line-height: 16px; color: {{t.muted}}">Fundo: desenho neutro no protótipo. Na implementação: satélite com nomes de rua, ou mapa claro.</div>
+            </div>
+          </sc-if>
+        </div>
+
+        <div style="position: absolute; left: 12px; bottom: 12px; pointer-events: none">
+          <div style="padding: 5px 8px 4px; border-radius: 6px; background: rgba(255,255,255,.9); border: 1px solid {{t.border}}">
+            <div style="width: {{scale.w}}px; height: 6px; box-sizing: border-box; border: 2px solid #1c2430; border-top: 0"></div>
+            <div style="font-size: 11px; font-weight: 600; margin-top: 2px; color: #1c2430">{{scale.txt}}</div>
+          </div>
+        </div>
+
+        <div style="position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 8px; background: {{t.card}}; border: 1px solid {{t.border}}">
+          <button aria-label="Diminuir zoom" onClick="{{zoom.out}}" onMouseDown="{{stop}}" style="width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 18px; cursor: pointer">−</button>
+          <span style="min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: {{t.muted}}">{{zoom.pct}}</span>
+          <button aria-label="Aumentar zoom" onClick="{{zoom.in}}" onMouseDown="{{stop}}" style="width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 18px; cursor: pointer">+</button>
+          <button onClick="{{zoom.fit}}" onMouseDown="{{stop}}" style="height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 12px; font-weight: 600; cursor: pointer">Enquadrar</button>
+        </div>
+
+        <sc-if value="{{menu.open}}" hint-placeholder-val="{{ false }}">
+          <div role="menu" onMouseDown="{{stop}}" style="position: absolute; left: {{menu.x}}px; top: {{menu.y}}px; width: 230px; padding: 6px; box-sizing: border-box; border-radius: 8px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 8px 24px {{t.shadow}}">
+            <div style="padding: 4px 8px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">{{menu.title}}</div>
+            <sc-for list="{{menu.items}}" as="it" hint-placeholder-count="4">
+              <sc-if value="{{it.isLink}}" hint-placeholder-val="{{ false }}">
+                <a role="menuitem" href="Main.dc.html" style="width: 100%; height: 32px; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; font-size: 13px; text-decoration: none; color: {{t.ink}}">{{it.txt}}</a>
+              </sc-if>
+              <sc-if value="{{it.isBtn}}" hint-placeholder-val="{{ true }}">
+                <button role="menuitem" onClick="{{it.pick}}" style="width: 100%; height: 32px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: 6px; text-align: left; font-size: 13px; cursor: pointer; background: transparent; color: {{it.fg}}">{{it.txt}}</button>
+              </sc-if>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{toast.on}}" hint-placeholder-val="{{ false }}">
+          <div role="status" onMouseDown="{{stop}}" style="position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); max-width: 80%; display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; background: #1c2430; color: #ffffff">
+            <span>{{toast.txt}}</span>
+            <sc-if value="{{toast.undo}}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{toast.act}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid #ffffff; background: transparent; color: #ffffff; font-size: 12.5px; font-weight: 700; cursor: pointer">Desfazer</button>
+            </sc-if>
+          </div>
+        </sc-if>
+      </div>
+    </main>
+
+    <aside aria-label="Painel" style="width: 360px; flex-shrink: 0; overflow: auto; padding: 16px 16px 24px; box-sizing: border-box; border-left: 1px solid {{t.border}}; background: {{t.card}}">
+
+      <sc-if value="{{pp.isHome}}" hint-placeholder-val="{{ true }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">REDE</div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px">
+          <div style="padding: 9px 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 18px; font-weight: 700">{{pp.nBox}}</div><div style="font-size: 11.5px; color: {{t.muted}}">caixas</div></div>
+          <div style="padding: 9px 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 18px; font-weight: 700">{{pp.km}}</div><div style="font-size: 11.5px; color: {{t.muted}}">de fibra</div></div>
+          <div style="padding: 9px 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 18px; font-weight: 700">{{pp.nCli}}</div><div style="font-size: 11.5px; color: {{t.muted}}">clientes</div></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; margin-top: 16px"><span style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">EM OBSERVAÇÃO ({{pp.nObs}})</span><span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: {{t.cautionBg}}; color: {{t.cautionInk}}">TELEMETRIA</span></div>
+        <sc-if value="{{pp.noObs}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 6px; padding: 9px 10px; border-radius: 8px; font-size: 12.5px; background: {{t.okBg}}; color: {{t.okInk}}">Nenhuma caixa medida abaixo do previsto.</div></sc-if>
+        <sc-for list="{{pp.obs}}" as="o" hint-placeholder-count="1">
+          <button onClick="{{o.pick}}" style="width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; margin-top: 6px; border-radius: 8px; border: 1px solid #f3c969; text-align: left; cursor: pointer; background: {{t.cautionBg}}; color: {{t.cautionInk}}"><b style="font-size: 13px">{{o.code}} · {{o.title}}</b><span style="font-size: 12px; line-height: 17px">{{o.txt}}</span></button>
+        </sc-for>
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-top: 16px; color: {{t.muted}}">PENDÊNCIAS DE CADASTRO ({{pp.nPend}})</div>
+        <sc-for list="{{pp.pend}}" as="pd" hint-placeholder-count="2">
+          <button onClick="{{pd.pick}}" style="width: 100%; display: flex; gap: 8px; padding: 7px 8px; margin-top: 4px; border-radius: 6px; border: 1px solid {{t.border}}; text-align: left; font-size: 12.5px; cursor: pointer; background: {{t.card}}; color: {{t.ink}}"><b style="white-space: nowrap">{{pd.code}}</b><span style="color: {{t.muted}}">{{pd.txt}}</span></button>
+        </sc-for>
+        <div style="margin-top: 16px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 18px; background: {{t.page}}">Busque ou clique em qualquer elemento: o mapa mostra só a rede dele.</div>
+      </sc-if>
+
+      <sc-if value="{{pp.isFocus}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; background: {{t.page}}; color: {{t.muted}}">{{pp.tag}}</span>
+          <sc-if value="{{pp.hasLife}}" hint-placeholder-val="{{ true }}"><span style="font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: {{pp.lifeBg}}; color: {{pp.lifeFg}}">{{pp.life}}</span></sc-if>
+          <sc-if value="{{pp.isObs}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #f59e0b; color: #1c2430">em observação</span></sc-if>
+          <span style="flex: 1"></span>
+          <sc-if value="{{pp.diag}}" hint-placeholder-val="{{ true }}"><button title="Abrir o diagrama da caixa (duplo clique no mapa também abre)" onClick="{{pp.openDiag}}" style="height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 6px; border: 0; background: {{t.primary}}; color: #ffffff; font-size: 12px; font-weight: 700; cursor: pointer"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1.5"></rect><path d="M10 8h4l4-3M14 12h7M10 16h4l4 3"></path></svg>Diagrama</button></sc-if>
+          <sc-if value="{{pp.hasGo}}" hint-placeholder-val="{{ true }}"><button title="Abrir no mapa do celular / Google Maps" onClick="{{pp.chegar}}" style="height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 12px; font-weight: 600; cursor: pointer"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>Como chegar</button></sc-if>
+          <button aria-label="Fechar" onClick="{{pp.close}}" style="width: 28px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.muted}}; font-size: 15px; cursor: pointer">×</button>
+        </div>
+        <div style="font-size: 19px; font-weight: 700; margin-top: 6px">{{pp.code}} <span style="font-size: 14px; font-weight: 500; color: {{t.muted}}">{{pp.name}}</span></div>
+        <div style="font-size: 12px; color: {{t.muted}}">{{pp.sub}}</div>
+        <sc-if value="{{pp.hasEdit}}" hint-placeholder-val="{{ false }}">
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 10px">
+            <sc-for list="{{pp.edits}}" as="fd" hint-placeholder-count="4">
+              <div>
+                <label for="{{fd.id}}" style="display: block; font-size: 11px; color: {{t.muted}}">{{fd.t}}</label>
+                <sc-if value="{{fd.isSel}}" hint-placeholder-val="{{ true }}"><select id="{{fd.id}}" value="{{fd.v}}" onChange="{{fd.on}}" style="width: 100%; height: 30px; margin-top: 2px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; border: 1px solid {{t.border}}; background: #fff; color: {{t.ink}}"><sc-for list="{{fd.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.t}}</option></sc-for></select></sc-if>
+                <sc-if value="{{fd.isTxt}}" hint-placeholder-val="{{ false }}"><input id="{{fd.id}}" value="{{fd.v}}" onChange="{{fd.on}}" style="width: 100%; height: 30px; margin-top: 2px; box-sizing: border-box; padding: 0 8px; border-radius: 6px; font-size: 12.5px; border: 1px solid {{t.border}}; color: {{t.ink}}"></sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{pp.hasPrTxt}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 10px; padding: 7px 10px; border-radius: 8px; border: 1px solid #f3c969; background: {{t.cautionBg}}; color: {{t.cautionInk}}; font-size: 12px; line-height: 17px; font-weight: 600">{{pp.prTxt}}</div></sc-if>
+
+        <sc-if value="{{pp.hasTrail}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; margin-top: 16px"><span style="flex: 1; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">DAQUI ATÉ A OLT</span><span style="display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: {{t.muted}}"><span style="width: 8px; height: 8px; background: #1c2430; transform: rotate(45deg)"></span>previsto<span style="width: 9px; height: 9px; box-sizing: border-box; border-radius: 999px; border: 2px solid #1c2430; background: #22c55e"></span>técnico<sc-if value="{{pp.hasAvgLeg}}" hint-placeholder-val="{{ false }}"><span style="width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #7c3aed"></span>clientes</sc-if></span></div>
+          <div style="margin-top: 8px">
+            <sc-for list="{{pp.trail}}" as="s" hint-placeholder-count="6">
+              <div style="display: flex; gap: 10px; min-height: {{s.h}}px">
+                <div style="width: 16px; flex-shrink: 0; position: relative; display: flex; justify-content: center">
+                  <span style="position: absolute; top: 0; bottom: 0; width: {{s.lw}}px; border-radius: 2px; background: {{s.line}}"></span>
+                  <sc-if value="{{s.hasDot}}" hint-placeholder-val="{{ true }}"><span style="position: relative; width: 14px; height: 14px; margin-top: 8px; box-sizing: border-box; border-radius: {{s.rad}}; border: 2.5px solid {{s.dot}}; background: {{s.fill}}"></span></sc-if>
+                </div>
+                <button onClick="{{s.pick}}" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 6px; text-align: left; cursor: pointer; background: {{s.bg}}; color: {{t.ink}}">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><b style="font-size: {{s.fs}}px; font-weight: {{s.fw}}; color: {{s.fg}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.title}}</b><sc-if value="{{s.hasSub}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.sub}}</span></sc-if></span>
+                  <sc-if value="{{s.hasBar}}" hint-placeholder-val="{{ false }}">
+                    <span style="position: relative; width: {{s.bw}}px; height: 8px; flex-shrink: 0; border-radius: 4px; background: linear-gradient(to right, #ef4444 0 18.5%, #f59e0b 18.5% 25.9%, #60a5fa 25.9% 100%)">
+                      <span style="position: absolute; left: {{s.px}}%; top: -2px; width: 10px; height: 10px; margin-left: -5px; background: #1c2430; transform: rotate(45deg)"></span>
+                      <sc-if value="{{s.hasReal}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{s.rx}}%; top: -3px; width: 13px; height: 13px; margin-left: -6.5px; box-sizing: border-box; border-radius: 999px; border: 2px solid #1c2430; background: {{s.rfill}}"></span></sc-if>
+                      <sc-if value="{{s.hasAvg}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{s.ax}}%; top: 8px; width: 0; height: 0; margin-left: -5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #7c3aed"></span></sc-if>
+                    </span>
+                  </sc-if>
+                  <span style="width: 50px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums"><span style="font-size: {{s.rfs}}px; font-weight: 700; color: {{s.fg}}">{{s.right}}</span><sc-if value="{{s.hasR2}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 700; color: {{s.r2fg}}">{{s.right2}}</span></sc-if></span>
+                </button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{pp.hasSum}}" hint-placeholder-val="{{ false }}">
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px">
+            <sc-for list="{{pp.sum}}" as="k" hint-placeholder-count="4">
+              <div style="padding: 9px 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 17px; font-weight: 700; color: {{k.fg}}">{{k.v}}</div><div style="font-size: 11.5px; color: {{t.muted}}">{{k.t}}</div></div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{pp.hasChips}}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-top: 16px; color: {{t.muted}}">{{pp.chipsTitle}}</div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px">
+            <sc-for list="{{pp.chips}}" as="c" hint-placeholder-count="4">
+              <button title="{{c.name}}" onClick="{{c.pick}}" style="height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 999px; border: 1px {{c.bd}} {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 12px; font-weight: 600; cursor: pointer">
+                <span style="width: 8px; height: 8px; border-radius: 999px; background: {{c.dot}}"></span>{{c.code}}<span style="font-weight: 700; font-variant-numeric: tabular-nums; color: {{t.muted}}">{{c.txt}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{pp.hasFib}}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-top: 16px; color: {{t.muted}}">FIBRAS DO CABO · ativa = leva sinal da OLT</div>
+          <div style="display: grid; grid-template-columns: repeat(12, 22px); gap: 6px; margin-top: 8px">
+            <sc-for list="{{pp.fibs}}" as="fb" hint-placeholder-count="12">
+              <button title="{{fb.title}}" aria-label="{{fb.title}}" onClick="{{fb.pick}}" style="width: 22px; height: 22px; padding: 0; border-radius: 999px; border: 1.5px solid #1c2430; background: {{fb.col}}; color: {{fb.fg}}; font-size: 10px; font-weight: 800; cursor: pointer; opacity: {{fb.op}}; box-shadow: {{fb.ring}}">{{fb.n}}</button>
+            </sc-for>
+          </div>
+          <div style="font-size: 12px; margin-top: 8px">{{pp.fibTxt}}</div>
+        </sc-if>
+        <sc-if value="{{pp.hint2}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 12px; font-size: 12px; color: {{t.muted}}">Splitters e fusões: duplo clique na caixa ou “Abrir diagrama”.</div></sc-if>
+        <sc-if value="{{pp.hasDetail}}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-top: 16px; color: {{t.muted}}">{{pp.detTitle}}</div>
+          <sc-for list="{{pp.detail}}" as="d" hint-placeholder-count="3">
+            <div style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid {{t.border}}">
+              <button onClick="{{d.pick}}" style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; color: {{t.ink}}">
+                <span style="font-size: 13px; font-weight: 600">{{d.title}}</span>
+                <span style="font-size: 11.5px; line-height: 16px; color: {{t.muted}}">{{d.sub}}</span>
+              </button>
+              <sc-if value="{{d.hasRight}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; font-variant-numeric: tabular-nums; background: {{d.rBg}}; color: {{d.rFg}}">{{d.right}}</span></sc-if>
+              <sc-if value="{{d.diag}}" hint-placeholder-val="{{ false }}"><a href="Main.dc.html" style="height: 26px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; text-decoration: none; border: 1px solid {{t.border}}; color: {{t.ink}}">Diagrama</a></sc-if>
+              <sc-if value="{{d.rm}}" hint-placeholder-val="{{ false }}"><button aria-label="{{d.rmAria}}" title="{{d.rmAria}}" onClick="{{d.del}}" style="width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.danger}}; font-size: 14px; cursor: pointer">×</button></sc-if>
+            </div>
+          </sc-for>
+          <sc-if value="{{pp.canAdd}}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{pp.add}}" style="height: 30px; margin-top: 6px; padding: 0 12px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 12.5px; font-weight: 600; cursor: pointer">{{pp.addTxt}}</button>
+          </sc-if>
+        </sc-if>
+
+        <sc-if value="{{pp.hasCli}}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-top: 16px; color: {{t.muted}}">CLIENTES ({{pp.nCli}}) · RX DA ONU</div>
+          <sc-for list="{{pp.cli}}" as="c" hint-placeholder-count="4">
+            <div style="display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-top: 1px solid {{t.border}}; border-radius: 4px; background: {{c.bg}}">
+              <span style="width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: {{c.dot}}"></span>
+              <span style="flex: 1; min-width: 0"><b style="font-size: 12.5px">{{c.name}}</b><span style="display: block; font-size: 11px; color: {{t.muted}}">{{c.sub}}</span></span>
+              <span style="font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: {{c.fg}}">{{c.rx}}</span>
+            </div>
+          </sc-for>
+        </sc-if>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px">
+          <sc-if value="{{pp.canPend}}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{pp.pendencia}}" style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #f3c969; background: {{t.cautionBg}}; color: {{t.cautionInk}}; font-size: 12.5px; font-weight: 600; cursor: pointer">Registrar pendência aqui</button>
+          </sc-if>
+          <sc-for list="{{pp.acts}}" as="a" hint-placeholder-count="0">
+            <button onClick="{{a.pick}}" style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid {{a.bd}}; background: transparent; color: {{a.fg}}; font-size: 12.5px; font-weight: 600; cursor: pointer">{{a.t}}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{pp.diagNote}}" hint-placeholder-val="{{ false }}"><div style="font-size: 11.5px; margin-top: 6px; color: {{t.muted}}">No protótipo o diagrama aberto é o exemplo da CTO-014.</div></sc-if>
+        <sc-if value="{{pp.hasLog}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 20px; padding-top: 12px; border-top: 1px solid {{t.border}}"><span style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">REGISTRO</span><span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: {{t.cautionBg}}; color: {{t.cautionInk}}">NOVO</span></div>
+          <sc-for list="{{pp.log}}" as="lg" hint-placeholder-count="2">
+            <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 17px; padding: 4px 0; border-top: 1px solid {{t.border}}"><span style="flex: 1"><span style="color: {{t.muted}}">{{lg.when}} · {{lg.who}}</span> — {{lg.what}}</span><sc-if value="{{lg.canUndo}}" hint-placeholder-val="{{ false }}"><button onClick="{{lg.undo}}" style="height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 11.5px; font-weight: 700; cursor: pointer">↶ Desfazer</button></sc-if></div>
+          </sc-for>
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12px; background: {{t.page}}; color: {{t.muted}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Fotos (0) · anexar ou câmera do celular — futuro</div>
+        </sc-if>
+
+      </sc-if>
+
+      <sc-if value="{{pp.isCons}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center"><span style="flex: 1; font-size: 15px; font-weight: 700">Consulta</span><button aria-label="Fechar consulta" onClick="{{pp.close}}" style="width: 28px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.muted}}; font-size: 15px; cursor: pointer">×</button></div>
+        <div style="font-size: 12px; color: {{t.muted}}">Filtros combinados; o mapa mostra só o resultado.</div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px">
+          <sc-for list="{{pp.filters}}" as="fl" hint-placeholder-count="6">
+            <div><label for="{{fl.id}}" style="display: block; font-size: 11px; color: {{t.muted}}">{{fl.t}}</label><select id="{{fl.id}}" value="{{fl.v}}" onChange="{{fl.on}}" style="width: 100%; height: 32px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; border: 1px solid {{t.border}}; background: #fff; color: {{t.ink}}"><sc-for list="{{fl.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.t}}</option></sc-for></select></div>
+          </sc-for>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; margin-top: 12px"><b style="font-size: 13px">{{pp.nRes}} resultado(s)</b><span style="flex: 1"></span><button onClick="{{pp.clearF}}" style="height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.ink}}; font-size: 12px; font-weight: 600; cursor: pointer">Limpar filtros</button></div>
+        <sc-for list="{{pp.res}}" as="r" hint-placeholder-count="5">
+          <button onClick="{{r.pick}}" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 6px; border: 0; border-top: 1px solid {{t.border}}; background: transparent; text-align: left; cursor: pointer; color: {{t.ink}}">
+            <span style="font-size: 9.5px; font-weight: 700; letter-spacing: .05em; padding: 1px 5px; border-radius: 999px; background: {{t.page}}; color: {{t.muted}}">{{r.tag}}</span>
+            <span style="flex: 1; min-width: 0"><b style="font-size: 13px">{{r.code}}</b> <span style="font-size: 11.5px; color: {{t.muted}}">{{r.sub}}</span></span>
+            <span style="font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; font-variant-numeric: tabular-nums; background: {{r.bBg}}; color: {{r.bFg}}">{{r.bTxt}}</span>
+          </button>
+        </sc-for>
+        <div style="font-size: 11.5px; line-height: 16px; margin-top: 12px; color: {{t.muted}}">Fase B: o mesmo painel filtra clientes por status (online, offline, sinal ruim) sobre o mapa.</div>
+      </sc-if>
+
+      <sc-if value="{{pp.isConfirm}}" hint-placeholder-val="{{ false }}">
+        <div style="padding: 12px; border-radius: 10px; background: {{t.urgBg}}; color: {{t.urgInk}}">
+          <div style="font-size: 15px; font-weight: 700">Remover {{pp.cCode}}?</div>
+          <div style="font-size: 12.5px; line-height: 18px; margin-top: 4px">{{pp.cTxt}}</div>
+          <div style="display: flex; gap: 8px; margin-top: 12px">
+            <button onClick="{{pp.cYes}}" style="height: 34px; padding: 0 14px; border-radius: 6px; border: 0; background: {{t.danger}}; color: #ffffff; font-size: 13px; font-weight: 700; cursor: pointer">Remover</button>
+            <button onClick="{{pp.cNo}}" style="height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; cursor: pointer">Cancelar</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{pp.isForm}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.primary}}">{{pp.fTitle}}</div>
+        <div style="font-size: 12px; line-height: 17px; margin-top: 2px; color: {{t.muted}}">{{pp.fSub}}</div>
+        <sc-for list="{{pp.fields}}" as="fd" hint-placeholder-count="4">
+          <div style="margin-top: 8px">
+            <label for="{{fd.id}}" style="display: block; font-size: 11px; color: {{t.muted}}">{{fd.t}}</label>
+            <sc-if value="{{fd.isSel}}" hint-placeholder-val="{{ true }}">
+              <select id="{{fd.id}}" value="{{fd.v}}" onChange="{{fd.on}}" style="width: 100%; height: 32px; margin-top: 3px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; border: 1px solid {{t.border}}; background: #fff; color: {{t.ink}}"><sc-for list="{{fd.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.t}}</option></sc-for></select>
+            </sc-if>
+            <sc-if value="{{fd.isTxt}}" hint-placeholder-val="{{ false }}">
+              <input id="{{fd.id}}" value="{{fd.v}}" onChange="{{fd.on}}" style="width: 100%; height: 32px; margin-top: 3px; box-sizing: border-box; padding: 0 8px; border-radius: 6px; font-size: 13px; border: 1px solid {{t.border}}; color: {{t.ink}}">
+            </sc-if>
+          </div>
+        </sc-for>
+        <sc-if value="{{pp.hasNote}}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top: 10px; padding: 9px 10px; border-radius: 8px; font-size: 12px; line-height: 17px; background: {{t.cautionBg}}; color: {{t.cautionInk}}">{{pp.note}}</div>
+        </sc-if>
+        <sc-if value="{{pp.fLenOn}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 8px; font-size: 12.5px"><span style="color: {{t.muted}}">Comprimento:</span> <b>{{pp.fLen}}</b></div></sc-if>
+        <div style="display: flex; gap: 8px; margin-top: 14px">
+          <button onClick="{{pp.save}}" style="height: 34px; padding: 0 16px; border-radius: 6px; border: 0; background: {{t.primary}}; color: #ffffff; font-size: 13px; font-weight: 700; cursor: pointer">Salvar</button>
+          <button onClick="{{pp.cancel}}" style="height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; cursor: pointer">Cancelar</button>
+          <sc-if value="{{pp.hasDel}}" hint-placeholder-val="{{ false }}"><button onClick="{{pp.del}}" style="height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid {{t.danger}}; background: transparent; color: {{t.danger}}; font-size: 13px; font-weight: 600; cursor: pointer">Remover</button></sc-if>
+        </div>
+      </sc-if>
+    </aside>
+  </div>
+  <sc-if value="{{dg.on}}" hint-placeholder-val="{{ false }}">
+    <div onMouseDown="{{dg.closeBg}}" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; background: rgba(28,36,48,.38)">
+      <div role="dialog" aria-label="Diagrama da caixa" onMouseDown="{{stop}}" style="position: absolute; left: 50%; top: 50%; width: 1016px; height: 690px; transform: translate(-50%, -50%); overflow: hidden; border-radius: 12px; background: {{t.card}}; box-shadow: 0 24px 60px rgba(0,0,0,.3); display: flex; flex-direction: column">
+        <div style="height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid {{t.border}}">
+          <b style="font-size: 14px">Diagrama · {{dg.title}}</b><span style="font-size: 12px; color: {{t.muted}}">no protótipo: exemplo da CTO-014</span>
+          <span style="flex: 1"></span>
+          <a href="Main.dc.html" style="height: 30px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; text-decoration: none; border: 1px solid {{t.border}}; color: {{t.ink}}">Tela cheia</a>
+          <button aria-label="Fechar diagrama" onClick="{{dg.close}}" style="width: 30px; height: 30px; padding: 0; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.muted}}; font-size: 16px; cursor: pointer">×</button>
+        </div>
+        <div style="flex: 1; position: relative; overflow: hidden">
+          <div style="position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform: scale(.705); transform-origin: 0 0">
+            <dc-import name="Main" hint-size="1440px,900px"></dc-import>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.T = {
+      page: '#f6f3ee', card: '#ffffff', ink: '#1c2430', muted: '#5f6672', border: '#e2e5ea',
+      primary: '#127a5b', activeBg: '#e2f3e8', activeFg: '#127a5b', danger: '#b42318', shadow: 'rgba(28,36,48,.14)',
+      cautionBg: '#fff4cc', cautionInk: '#5f4300', okBg: '#e2f3e8', okInk: '#1f6b3a', urgBg: '#fbe4e2', urgInk: '#7a221d'
+    };
+    this.k = {
+      MPX: 4, FUS: 0.1, CON: 0.5, DBKM: 0.35, ONU: -27, OBS: -3, LAT0: -20.850, LNG0: -42.862,
+      BAL: { 2: 3.5, 4: 7.0, 8: 10.5, 16: 14.0, 32: 17.5, 64: 21.0 },
+      DESB: { 1: [21.6, 0.3], 2: [18.7, 0.4], 5: [14.6, 0.5], 10: [11.0, 0.7], 15: [9.6, 1.0], 20: [7.9, 1.4], 25: [6.95, 1.7], 30: [6.0, 1.9], 35: [5.35, 2.3], 40: [4.7, 2.7], 45: [4.15, 3.15], 50: [3.5, 3.5] },
+      TAG: { pop: 'POP', tower: 'TORRE', olt: 'OLT', switch: 'SWITCH', router: 'ROTEADOR', radio: 'RÁDIO', server: 'SERVIDOR', other: 'OUTRO', dio: 'DIO', cto: 'CTO', ceo: 'CEO' },
+      LK: { backbone: 'Backbone', distribuicao: 'Distribuição', drop: 'Drop', ethernet: 'Ethernet', wireless: 'Enlace de rádio' },
+      LKTAG: { backbone: 'BACKBONE', distribuicao: 'CABO', drop: 'DROP', ethernet: 'ETHERNET', wireless: 'RÁDIO' },
+      LIFE: { projeto: 'Projeto', ativo: 'Ativo', desativado: 'Desativado' },
+      MODELS: {
+        olt: [['OLT 4 PON', 4], ['OLT 8 PON', 8], ['OLT 16 PON', 16]], switch: [['Switch 8p + 2 SFP', 8], ['Switch 24p + 4 SFP', 24]],
+        router: [['Roteador 5p + 1 SFP', 5]], radio: [['Rádio PtP 5 GHz', 1], ['AP setorial 5 GHz', 1]], server: [['Servidor 2p', 2]], other: [['Outro', 1]],
+        dio: [['DIO 12', 12], ['DIO 24', 24], ['DIO 48', 48]]
+      },
+      PFX: { olt: 'OLT', switch: 'SW', router: 'RT', radio: 'RD', server: 'SRV', other: 'EQ', dio: 'DIO' },
+      IC: {
+        sel: 'M5 3l13 8-6 1.5L9 19z',
+        cto: 'M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0',
+        ceo: 'M12 4l8 8-8 8-8-8z',
+        res: 'M2 17h6M16 17h6M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0',
+        fibra: 'M5 18l5-7 4 3 5-8M3 18h4M17 6h4',
+        ethernet: 'M6 4h12v9H6zM9 13v5M15 13v5M12 13v7',
+        radio: 'M12 9l-5 12M12 9l5 12M8.5 17h7M7 5.5a7 7 0 0 0 0 7M17 5.5a7 7 0 0 1 0 7',
+        pop: 'M4 20V9l8-5 8 5v11zM9 20v-6h6v6',
+        tower: 'M12 4v16M8 20l4-16 4 16M9.5 14h5M6 6a7 7 0 0 0 0 7M18 6a7 7 0 0 1 0 7',
+        area: 'M4 7l7-3 9 5-2 10-11 2z'
+      }
+    };
+    this.state = this.fresh();
+  }
+  componentDidMount() { this._fitT = setTimeout(() => { if (this._vw) this.fit(); }, 30); }
+  componentWillUnmount() { clearTimeout(this._tt); clearTimeout(this._fitT); clearTimeout(this._bt); }
+
+  fresh() {
+    const S = (id, k, r, inn) => ({ id: id, k: k, r: r, in: inn });
+    const C = (id, name, x, y, spl, o) => Object.assign({ id: id, code: id, type: 'cto', name: name, x: x, y: y, area: 'Lade / Patricia', life: 'ativo', spl: spl }, o || {});
+    const nodes = [
+      { id: 'POP-001', code: 'POP-001', type: 'pop', name: 'Loja iEvo', x: 1513, y: 17, area: 'Sede', life: 'ativo' },
+      { id: 'TOR-001', code: 'TOR-001', type: 'tower', name: 'Torre da loja', parent: 'POP-001', x: 1513, y: 17, area: 'Sede', life: 'ativo' },
+      { id: 'OLT-01', code: 'OLT-01', type: 'olt', parent: 'POP-001', model: 'OLT 4 PON', name: 'Hioso 192.168.0.87', tx: 7, life: 'ativo' },
+      { id: 'DIO-01', code: 'DIO-01', type: 'dio', parent: 'POP-001', model: 'DIO 24', life: 'ativo' },
+      { id: 'SW-01', code: 'SW-01', type: 'switch', parent: 'POP-001', model: 'Switch 8p + 2 SFP', life: 'ativo' },
+      { id: 'RD-01', code: 'RD-01', type: 'radio', parent: 'TOR-001', model: 'Rádio PtP 5 GHz', life: 'ativo' },
+      C('CTO-001', 'Encruzilhada', 945, 452, [S('SP-1', 'desb', 50, 'entrada'), S('SP-2', 'desb', 20, 'SP-1:o1'), S('SP-3', 'bal', 4, 'SP-2:o1')]),
+      C('CTO-002', 'Esquina Marquinhos', 947, 516, [S('SP-1', 'desb', 50, 'entrada'), S('SP-2', 'bal', 4, 'SP-1:o1'), S('SP-3', 'bal', 4, 'SP-2:p1')]),
+      C('CTO-003', 'Toninho', 953, 623, [S('SP-1', 'bal', 2, 'entrada')]),
+      C('CTO-004', 'Pesque pague Lade', 905, 519, [S('SP-1', 'bal', 2, 'entrada')]),
+      { id: 'TOR-002', code: 'TOR-002', type: 'tower', name: 'Antena Lade', x: 918, y: 500, area: 'Lade / Patricia', life: 'ativo' },
+      { id: 'RD-02', code: 'RD-02', type: 'radio', parent: 'TOR-002', model: 'AP setorial 5 GHz', life: 'ativo' },
+      C('CTO-005', 'Chegada Russo', 765, 704, [S('SP-1', 'bal', 2, 'entrada')]),
+      C('CTO-006', 'Delizete', 772, 681, [S('SP-1', 'bal', 2, 'entrada')]),
+      C('CTO-007', 'Edilaine / Ronildo', 797, 709, [S('SP-1', 'bal', 2, 'entrada')]),
+      C('CTO-008', 'Jardel / Russo / Vanessa', 715, 704, [S('SP-1', 'bal', 4, 'entrada')]),
+      C('CTO-009', 'Vanessa', 728, 818, []),
+      C('CTO-010', 'Encruzilhada Patricia', 168, 307, [S('SP-1', 'desb', 20, 'entrada'), S('SP-2', 'bal', 2, 'SP-1:o1')], { med: -11 }),
+      C('CTO-011', 'Patricia', 34, 262, [S('SP-1', 'bal', 4, 'entrada')], { med: -21, medWhen: '22/06/2026' }),
+      C('CTO-012', 'Alto Caixa virada', 203, 400, [S('SP-1', 'desb', 5, 'entrada')], { med: -16.5 }),
+      C('CTO-013', 'Caixa antes Adão', 245, 526, [S('SP-1', 'desb', 5, 'entrada')]),
+      C('CTO-014', 'Adão sofá', 282, 586, [S('SP-1', 'desb', 20, 'entrada'), S('SP-2', 'bal', 4, 'SP-1:o1')]),
+      C('CTO-015', 'Brejo Sô Renato', 388, 642, [S('SP-1', 'bal', 2, 'entrada'), S('SP-2', 'desb', 50, 'SP-1:p1'), S('SP-3', 'bal', 4, 'SP-2:o1')], { med: -10, medSp: 'SP-1' }),
+      C('CTO-016', 'Tidinho', 429, 576, [S('SP-1', 'bal', 4, 'entrada')]),
+      C('CTO-017', 'Neima', 353, 666, [S('SP-1', 'desb', 15, 'entrada'), S('SP-2', 'bal', 2, 'SP-1:o1')]),
+      C('CTO-018', 'Depois Neima', 298, 695, [S('SP-1', 'desb', 40, 'entrada'), S('SP-2', 'bal', 4, 'SP-1:o1')]),
+      C('CTO-019', 'Última caixa', 280, 704, [S('SP-1', 'bal', 4, 'entrada')])
+    ];
+    const L = (id, kind, a, b, o) => Object.assign({ id: id, code: id, kind: kind, a: a, b: b, pts: [], fo: kind === 'drop' ? 1 : 12, route: '', life: 'ativo', res: [], folga: 10, manual: null }, o || {});
+    const E = (n, p) => ({ n: n, p: p });
+    const links = [
+      L('CB-001', 'backbone', E('DIO-01', 'f6'), E('CTO-001', 'SP-1:in'), { route: 'R-01', fib: [6], res: [{ id: 'r1', t: 0.48, m: 30 }] }),
+      L('CB-002', 'distribuicao', E('CTO-001', 'SP-2:o2'), E('CTO-002', 'SP-1:in'), { route: 'R-01', fo: 2, fib: [1] }),
+      L('CB-003', 'drop', E('CTO-002', 'SP-1:o2'), E('CTO-005', 'SP-1:in'), { route: 'R-01' }),
+      L('CB-004', 'drop', E('CTO-002', 'SP-2:p2'), E('CTO-003', 'SP-1:in'), { route: 'R-01' }),
+      L('CB-005', 'distribuicao', E('CTO-002', 'SP-2:p3'), E('CTO-004', 'SP-1:in'), { route: 'R-01', fo: 2 }),
+      L('CB-006', 'drop', E('CTO-004', 'SP-1:p1'), E('TOR-002', ''), { route: 'R-01' }),
+      L('CB-007', 'drop', E('CTO-005', 'SP-1:p1'), E('CTO-006', 'SP-1:in'), { route: 'R-01' }),
+      L('CB-008', 'drop', E('CTO-006', 'SP-1:p1'), E('CTO-007', 'SP-1:in'), { route: 'R-01' }),
+      L('CB-009', 'drop', E('CTO-005', 'SP-1:p2'), E('CTO-008', 'SP-1:in'), { route: 'R-01' }),
+      L('CB-010', 'drop', E('CTO-008', 'SP-1:p1'), E('CTO-009', ''), { route: 'R-01' }),
+      L('CB-011', 'backbone', E('CTO-001', 'SP-1:o2'), E('CTO-010', 'SP-1:in'), { route: 'R-02', fib: [6] }),
+      L('CB-012', 'drop', E('CTO-010', 'SP-2:p1'), E('CTO-011', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-013', 'drop', E('CTO-010', 'SP-1:o2'), E('CTO-012', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-014', 'drop', E('CTO-012', 'SP-1:o2'), E('CTO-013', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-015', 'drop', E('CTO-013', 'SP-1:o2'), E('CTO-014', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-016', 'drop', E('CTO-014', 'SP-1:o2'), E('CTO-015', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-017', 'drop', E('CTO-015', 'SP-2:o2'), E('CTO-016', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-018', 'drop', E('CTO-015', 'SP-1:p2'), E('CTO-017', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-019', 'drop', E('CTO-017', 'SP-1:o2'), E('CTO-018', 'SP-1:in'), { route: 'R-02' }),
+      L('CB-020', 'drop', E('CTO-018', 'SP-1:o2'), E('CTO-019', 'SP-1:in'), { route: 'R-02' })
+    ];
+    const I = (an, ap, bn, bp, k) => ({ a: { n: an, p: ap }, b: { n: bn, p: bp }, k: k });
+    const inner = [I('OLT-01', 'pon2', 'DIO-01', 'f6', 'cordão óptico'), I('OLT-01', 'up1', 'SW-01', 'sfp1', 'SFP'), I('SW-01', 'eth1', 'RD-01', 'eth1', 'ethernet')];
+    const routes = [{ id: 'R-01', name: 'Lade / Russo', color: '#2563eb' }, { id: 'R-02', name: 'Patricia / Sô Renato', color: '#c2410c' }];
+    const log = {
+      'CTO-010': [{ when: 'planilha', who: 'técnico', what: 'medido −11 dBm na porta' }],
+      'CTO-011': [{ when: '22/06/2026', who: 'técnico', what: 'medido −21 dBm na porta' }],
+      'CTO-015': [{ when: 'planilha', who: 'técnico', what: 'medido −10 dBm na porta' }]
+    };
+    return {
+      nodes: nodes, links: links, inner: inner, routes: routes, clients: [], log: log,
+      tool: 'sel', last: { ponto: 'cto', lig: 'fibra', site: 'pop' }, fly: null, tec: false, zoom: 0.55, panX: 40, panY: 60,
+      focus: null, only: false, selCli: null, poly: null, cons: null,
+      form: null, draw: null, drag: null, cursor: null, menu: null, confirm: null, toast: null, undo: null,
+      hist: [], q: '', srOpen: false, srIdx: 0, lyOpen: false, layers: { sites: true, caixas: true, fibra: true, radio: true, pot: true, res: true }, coll: {}, seq: 10
+    };
+  }
+
+  /* ---------- modelo ---------- */
+  N(id, st) { return id ? (st.nodes.find(n => n.id === id) || null) : null; }
+  Lk(id, st) { return st.links.find(l => l.id === id) || null; }
+  isSite(n) { return !!n && (n.type === 'pop' || n.type === 'tower'); }
+  isBox(n) { return !!n && (n.type === 'cto' || n.type === 'ceo'); }
+  isEq(n) { return !!n && !this.isSite(n) && !this.isBox(n); }
+  holder(id, st) { let n = this.N(id, st), g = 0; while (n && n.x == null && n.parent && g++ < 10) n = this.N(n.parent, st); return n; }
+  markerOf(id, st) { let n = this.holder(id, st), g = 0; while (n && n.type === 'tower' && n.parent && g++ < 5) n = this.N(n.parent, st); return n; }
+  xyOf(id, st) { const n = this.holder(id, st); return n && n.x != null ? [n.x, n.y] : [0, 0]; }
+  desc(id, st) { const out = []; const walk = (pid, d) => { if (d > 6) return; st.nodes.forEach(n => { if (n.parent === pid) { out.push(n); walk(n.id, d + 1); } }); }; walk(id, 0); return out; }
+  radios(siteId, st) { return this.desc(siteId, st).filter(n => n.type === 'radio'); }
+  endXY(l, w, st) { const d = st.drag; if (d && d.kind === 'end' && d.id === l.id && d.w === w && st.cursor) return st.cursor; const e = l[w]; return e.n ? this.xyOf(e.n, st) : e.xy; }
+  poly(l, st) { return [this.endXY(l, 'a', st)].concat(l.kind === 'wireless' ? [] : l.pts).concat([this.endXY(l, 'b', st)]); }
+  posAt(P, t) { const tot = this.plen(P); let d = Math.max(0, Math.min(1, t)) * tot; for (let i = 1; i < P.length; i++) { const sl = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (d <= sl || i === P.length - 1) { const k = sl ? Math.min(1, d / sl) : 0; return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * k, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * k]; } d -= sl; } return P[0]; }
+  tOf(P, xy) { const tot = this.plen(P) || 1; let acc = 0, best = { t: 0, d: 1e9 }; for (let i = 1; i < P.length; i++) { const A = P[i - 1], B = P[i]; const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy || 1; let u = ((xy[0] - A[0]) * dx + (xy[1] - A[1]) * dy) / L2; u = Math.max(0, Math.min(1, u)); const px = A[0] + u * dx, py = A[1] + u * dy, d = Math.hypot(xy[0] - px, xy[1] - py), sl = Math.sqrt(L2); if (d < best.d) best = { t: (acc + u * sl) / tot, d: d }; acc += sl; } return best; }
+  resXY(l, r, st) { return r.t != null ? this.posAt(this.poly(l, st), r.t) : [r.x, r.y]; }
+  plen(P) { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; }
+  lenInfo(l, st) { const trac = Math.round(this.plen(this.poly(l, st)) * this.k.MPX); const res = (l.res || []).reduce((a, r) => a + (+r.m || 0), 0); const folga = +l.folga || 0; const calc = Math.round((trac + res) * (1 + folga / 100)); return { trac: trac, res: res, folga: folga, calc: calc, total: l.manual ? +l.manual : calc }; }
+  isFiberL(l) { return l.kind !== 'wireless' && l.kind !== 'ethernet'; }
+  modelN(n) { const L = this.k.MODELS[n.type] || []; const m = L.find(x => x[0] === n.model); return m ? m[1] : (L[0] ? L[0][1] : 1); }
+  ports(n) {
+    const P = [], add = (p, t, fam) => P.push({ p: p, t: t, fam: fam }); const c = this.modelN(n);
+    if (n.type === 'olt') { for (let i = 1; i <= c; i++) add('pon' + i, 'PON ' + i, 'pon'); add('up1', 'SFP 1 (uplink)', 'sfp'); add('up2', 'SFP 2 (uplink)', 'sfp'); }
+    else if (n.type === 'switch') { for (let i = 1; i <= c; i++) add('eth' + i, 'ETH ' + i, 'eth'); for (let i = 1; i <= (c > 8 ? 4 : 2); i++) add('sfp' + i, 'SFP ' + i, 'sfp'); }
+    else if (n.type === 'router') { for (let i = 1; i <= 5; i++) add('eth' + i, 'ETH ' + i, 'eth'); add('sfp1', 'SFP 1', 'sfp'); }
+    else if (n.type === 'dio') { for (let i = 1; i <= c; i++) add('f' + i, 'F' + i, 'dio'); }
+    else if (this.isBox(n)) { (n.spl || []).forEach(s => { if (s.in === 'entrada') add(s.id + ':in', s.id + ' · entrada', 'spl_in'); if (s.k === 'desb') { add(s.id + ':o1', s.id + ' · saída ' + s.r + '%', 'spl_out'); add(s.id + ':o2', s.id + ' · saída ' + (100 - s.r) + '%', 'spl_out'); } else { for (let i = 1; i <= s.r; i++) add(s.id + ':p' + i, s.id + ' · porta ' + i, 'spl_port'); } }); }
+    else { for (let i = 1; i <= Math.max(1, c); i++) add('eth' + i, 'ETH ' + i, 'eth'); }
+    return P;
+  }
+  portTxt(e, st) { if (!e || !e.n) return 'ponta solta'; const n = this.N(e.n, st); if (!n) return '?'; if (!e.p) return n.code + ' · porta a definir'; if (e.p === 'pass') return n.code + ' · passante'; const p = this.ports(n).find(x => x.p === e.p); return n.code + ' · ' + (p ? p.t : e.p); }
+  usedSet(st) { const u = {}; const mark = e => { if (e && e.n && e.p && e.p !== 'pass') u[e.n + '|' + e.p] = 1; }; st.links.forEach(l => { mark(l.a); mark(l.b); }); st.inner.forEach(l => { mark(l.a); mark(l.b); }); st.nodes.forEach(n => (n.spl || []).forEach(s => { if (s.in && s.in !== 'entrada') u[n.id + '|' + s.in] = 1; })); return u; }
+  nextCode(pf, st, pad) { pad = pad || 3; let mx = 0; const re = new RegExp('^' + pf + '-(\\d+)'); st.nodes.forEach(n => { const m = re.exec(n.code || ''); if (m) mx = Math.max(mx, +m[1]); }); st.links.forEach(l => { const m = re.exec(l.code || ''); if (m) mx = Math.max(mx, +m[1]); }); return pf + '-' + String(mx + 1).padStart(pad, '0'); }
+  parseEnd(v) { const i = (v || '').indexOf('|'); return i < 0 ? { n: v || null, p: '' } : { n: v.slice(0, i), p: v.slice(i + 1) }; }
+
+  /* ---------- potência prevista ---------- */
+  splLoss(s, o) { return s.k === 'bal' ? (this.k.BAL[s.r] || 0) : (o === 'o1' ? this.k.DESB[s.r][0] : this.k.DESB[s.r][1]); }
+  isOut(o) { return o === 'o1' || o === 'o2' || /^p\d+$/.test(o || ''); }
+  linkLoss(l, st) { return this.lenInfo(l, st).total / 1000 * this.k.DBKM + 2 * this.k.FUS; }
+  endPow(l, st, d) { if (d > 400) return null; const p = this.srcPow(l.a, st, d + 1); return p == null ? null : p - this.linkLoss(l, st); }
+  feeds(id, st) { return st.links.filter(l => this.isFiberL(l) && l.b.n === id); }
+  boxIn(id, st, d) { d = d || 0; if (d > 400) return null; for (const l of this.feeds(id, st)) { const p = this.endPow(l, st, d + 1); if (p != null) return p; } return null; }
+  feedLink(id, st) { const L = this.feeds(id, st); return L.find(l => this.endPow(l, st, 0) != null) || L[0] || null; }
+  splIn(n, sid, st, d) { d = d || 0; if (d > 400) return null; const s = (n.spl || []).find(x => x.id === sid); if (!s) return null; if (s.in === 'entrada') return this.boxIn(n.id, st, d + 1); const q = (s.in || '').split(':'); const up = (n.spl || []).find(x => x.id === q[0]); if (!up) return null; const p = this.splIn(n, up.id, st, d + 1); return p == null ? null : p - this.splLoss(up, q[1]); }
+  srcPow(e, st, d) {
+    d = d || 0; if (d > 400 || !e || !e.n) return null; const n = this.N(e.n, st); if (!n) return null;
+    if (n.type === 'olt' && /^pon/.test(e.p || '')) return n.tx != null ? n.tx : 3;
+    if (n.type === 'dio' && e.p) { const c = st.inner.find(x => (x.b.n === n.id && x.b.p === e.p) || (x.a.n === n.id && x.a.p === e.p)); if (!c) return null; const o = c.b.n === n.id ? c.a : c.b; const p = this.srcPow(o, st, d + 1); return p == null ? null : p - 2 * this.k.CON; }
+    if (this.isBox(n)) { if (e.p === 'pass') return this.boxIn(n.id, st, d + 1); const q = (e.p || '').split(':'); if (this.isOut(q[1])) { const s = (n.spl || []).find(x => x.id === q[0]); if (!s) return null; const p = this.splIn(n, s.id, st, d + 1); return p == null ? null : p - this.splLoss(s, q[1]); } }
+    return null;
+  }
+  portPow(n, st) {
+    const S = n.spl || []; const u = this.usedSet(st); let best = null;
+    S.forEach(s => { const p = this.splIn(n, s.id, st, 0); if (p == null) return; let v = null;
+      if (s.k === 'bal') { if (!S.some(x => (x.in || '').indexOf(s.id + ':p') === 0)) v = p - this.k.BAL[s.r]; }
+      else if (!u[n.id + '|' + s.id + ':o1'] && !S.some(x => x.in === s.id + ':o1')) v = p - this.k.DESB[s.r][0];
+      if (v != null && (best == null || v < best)) best = v; });
+    if (!S.length) best = this.boxIn(n.id, st, 0);
+    return best;
+  }
+  freePorts(n, st) { const u = this.usedSet(st), S = n.spl || []; let c = 0; S.forEach(s => { if (s.k === 'bal') { if (S.some(x => (x.in || '').indexOf(s.id + ':p') === 0)) { for (let i = 1; i <= s.r; i++) if (!u[n.id + '|' + s.id + ':p' + i]) c++; return; } for (let i = 1; i <= s.r; i++) if (!u[n.id + '|' + s.id + ':p' + i]) c++; } else if (!u[n.id + '|' + s.id + ':o1'] && !S.some(x => x.in === s.id + ':o1')) c++; }); if (!S.length && n.type === 'cto') c = 1; return c; }
+  prevAt(n, st) { if (n.medSp) { const p = this.splIn(n, n.medSp, st, 0); const s = (n.spl || []).find(x => x.id === n.medSp); return p == null || !s ? null : p - this.splLoss(s, 'p1'); } return this.portPow(n, st); }
+  boxPow(n, st) { return n.type === 'cto' ? this.portPow(n, st) : this.boxIn(n.id, st, 0); }
+  real(id, st) { const n = this.N(id, st); if (n && n.med != null) return n.med; const C = st.clients.filter(c => c.cto === id && c.on); if (!C.length) return null; return C.reduce((a, c) => a + c.rx, 0) / C.length; }
+  stat(p) { const T = this.T; if (p == null) return { k: 'none', bg: T.page, fg: T.muted, txt: 'sem estimativa' }; const m = p - this.k.ONU; if (m >= 3) return { k: 'ok', bg: T.okBg, fg: T.okInk, txt: 'margem de ' + this.dec(m) + ' dB' }; if (m >= 0) return { k: 'baixa', bg: T.cautionBg, fg: T.cautionInk, txt: 'margem baixa: ' + this.dec(m) + ' dB' }; return { k: 'abaixo', bg: T.urgBg, fg: T.urgInk, txt: 'abaixo da ONU mín.' }; }
+  obsMap(st) {
+    const boxes = {}, links = {};
+    st.nodes.forEach(n => { if (n.type !== 'cto') return; const p = this.prevAt(n, st), r = this.real(n.id, st); if (p != null && r != null && r - p <= this.k.OBS) boxes[n.id] = r - p; });
+    Object.keys(boxes).forEach(id => { const fl = this.feedLink(id, st); if (!fl) return; const up = fl.a.n ? this.N(fl.a.n, st) : null; if (!up || !boxes[up.id]) links[fl.id] = id; });
+    return { boxes: boxes, links: links };
+  }
+  dec(v) { return Math.abs(v).toFixed(1).replace('.', ','); }
+  fmt(p) { return p == null ? '—' : ((p > 0 ? '+' : '') + p.toFixed(1)).replace('.', ',').replace('-', '−'); }
+  km(m) { return m >= 1000 ? (m / 1000).toFixed(2).replace('.', ',') + ' km' : Math.round(m) + ' m'; }
+  coord(x, y) { return (this.k.LAT0 - y * this.k.MPX / 110600).toFixed(6) + ', ' + (this.k.LNG0 + x * this.k.MPX / 104030).toFixed(6); }
+  legTxt(n, p) { const q = (p || '').split(':'); const s = (n.spl || []).find(x => x.id === q[0]); if (!s) return p; if (q[1] === 'in') return 'entrada'; return s.k === 'desb' ? s.id + ' ' + (q[1] === 'o1' ? s.r : 100 - s.r) + '%' : s.id + ' porta ' + (q[1] || '').slice(1); }
+
+  /* ---------- foco (rastreio) ---------- */
+  origin(id, st) {
+    const ids = {}, nodes = {}; let cur = id, g = 0;
+    while (cur && g++ < 20) {
+      const l = this.feedLink(cur, st); if (!l) break; ids[l.id] = 1; const a = l.a, an = a.n ? this.N(a.n, st) : null; if (!an) break;
+      if (this.isBox(an)) { nodes[an.id] = 1; cur = an.id; continue; }
+      const r = this.markerOf(an.id, st); if (r) nodes[r.id] = 1; nodes[an.id] = 1;
+      if (an.type === 'dio') { const c = st.inner.find(x => (x.b.n === an.id && x.b.p === a.p) || (x.a.n === an.id && x.a.p === a.p)); if (c) nodes[(c.b.n === an.id ? c.a : c.b).n] = 1; }
+      break;
+    }
+    return { ids: ids, nodes: nodes };
+  }
+  down(startIds, st) {
+    const ids = {}, nodes = {};
+    const go = (l, g) => { if (g > 20 || ids[l.id]) return; ids[l.id] = 1; const b = l.b.n ? this.N(l.b.n, st) : null; if (b) { const r = this.isBox(b) ? b : this.markerOf(b.id, st); if (r) nodes[r.id] = 1; } if (b && this.isBox(b)) st.links.filter(x => x.a.n === b.id && this.isFiberL(x)).forEach(x => go(x, g + 1)); };
+    startIds.forEach(id => { const l = this.Lk(id, st); if (l) go(l, 0); });
+    return { ids: ids, nodes: nodes };
+  }
+  linksFromEq(eq, st, pon) {
+    const out = [];
+    st.links.forEach(l => { if (l.a.n === eq.id && (!pon || l.a.p === pon)) out.push(l.id); if (l.kind === 'wireless' && l.b.n === eq.id) out.push(l.id); });
+    st.inner.forEach(x => { if (x.a.n === eq.id && (!pon || x.a.p === pon)) st.links.forEach(l => { if (l.a.n === x.b.n && l.a.p === x.b.p) out.push(l.id); }); });
+    if (eq.type === 'dio') st.links.forEach(l => { if (l.a.n === eq.id) out.push(l.id); });
+    return out;
+  }
+  inPoly(p, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { if (((P[i][1] > p[1]) !== (P[j][1] > p[1])) && (p[0] < (P[j][0] - P[i][0]) * (p[1] - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0])) c = !c; } return c; }
+  focusSet(f, st) {
+    if (!f) return null;
+    const L = {}, Nn = {}; let kind = 'up';
+    const addDown = (ids) => { const d = this.down(ids, st); Object.assign(L, d.ids); Object.assign(Nn, d.nodes); };
+    const markEnds = () => { Object.keys(L).forEach(id => { const l = this.Lk(id, st); if (!l) return; ['a', 'b'].forEach(w => { if (l[w].n) { const r = this.isBox(this.N(l[w].n, st)) ? this.N(l[w].n, st) : this.markerOf(l[w].n, st); if (r) Nn[r.id] = 1; } }); }); };
+    if (f.k === 'n' || f.k === 'cli') {
+      const id = f.k === 'cli' ? (st.clients.find(c => c.id === f.id) || {}).cto : f.id; const n = this.N(id, st); if (!n) return null;
+      if (this.isBox(n)) { const o = this.origin(n.id, st); Object.assign(L, o.ids); Object.assign(Nn, o.nodes); Nn[n.id] = 1; addDown(st.links.filter(l => l.a.n === n.id && this.isFiberL(l)).map(l => l.id)); }
+      else { kind = 'down'; const ids = [n.id].concat(this.desc(n.id, st).map(x => x.id)); const start = []; ids.forEach(i => { const e = this.N(i, st); if (this.isEq(e)) this.linksFromEq(e, st).forEach(x => start.push(x)); }); st.links.forEach(l => { if (ids.indexOf(l.a.n) >= 0 || ids.indexOf(l.b.n) >= 0) start.push(l.id); }); addDown(start); const r = this.markerOf(n.id, st); if (r) Nn[r.id] = 1; markEnds(); }
+    } else if (f.k === 'pon') { kind = 'down'; const eq = this.N(f.id, st); addDown(this.linksFromEq(eq, st, f.pon)); const r = this.markerOf(eq.id, st); if (r) Nn[r.id] = 1; }
+    else if (f.k === 'l') {
+      const l = this.Lk(f.id, st); if (!l) return null; L[l.id] = 1;
+      if (l.a.n) { const an = this.N(l.a.n, st); if (this.isBox(an)) { const o = this.origin(an.id, st); Object.assign(L, o.ids); Object.assign(Nn, o.nodes); Nn[an.id] = 1; } }
+      if (this.isFiberL(l)) addDown([l.id]); markEnds();
+    } else if (f.k === 'route') { kind = 'set'; st.links.forEach(l => { if (l.route === f.id) L[l.id] = 1; }); markEnds(); }
+    else if (f.k === 'area') { kind = 'set'; st.nodes.forEach(n => { if (n.x != null && !n.parent && (n.area || '') === f.id) Nn[n.id] = 1; }); st.links.forEach(l => { const a = l.a.n ? this.markerOf(l.a.n, st) : null, b = l.b.n ? this.markerOf(l.b.n, st) : null; const ab = this.isBox(this.N(l.a.n, st)) ? this.N(l.a.n, st) : a, bb = this.isBox(this.N(l.b.n, st)) ? this.N(l.b.n, st) : b; if ((ab && Nn[ab.id]) || (bb && Nn[bb.id])) L[l.id] = 1; }); }
+    else if (f.k === 'poly') { kind = 'set'; st.nodes.forEach(n => { if (n.x != null && !(n.type === 'tower' && n.parent) && this.inPoly([n.x, n.y], f.pts)) Nn[n.id] = 1; }); st.links.forEach(l => { if (this.poly(l, st).some(p => this.inPoly(p, f.pts))) L[l.id] = 1; }); }
+    else if (f.k === 'cons') { kind = 'set'; (f.ids || []).forEach(id => { Nn[id] = 1; }); Object.assign(L, f.L || {}); Object.keys(L).forEach(id => { const l = this.Lk(id, st); if (l && l.a.n) { const m = this.isBox(this.N(l.a.n, st)) ? null : this.markerOf(l.a.n, st); if (m) Nn[m.id] = 1; } }); }
+    return { L: L, N: Nn, kind: kind };
+  }
+  setFocus(f, keepView) {
+    const st = this.state; const patch = { focus: f, form: null, confirm: null, menu: null, srOpen: false, fly: null, cons: f && f.k === 'cons' ? st.cons : null, selCli: f && f.k === 'cli' ? f.id : null, poly: f && f.k === 'poly' ? st.poly : null };
+    if (f && f.k !== 'poly' && f.k !== 'cons') patch.poly = null;
+    this.setState(patch, () => { if (!keepView && f) this.fitFocus(); });
+  }
+  fitFocus() {
+    const st = this.state; const fs = this.focusSet(st.focus, st); if (!fs) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const add = (p) => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); };
+    Object.keys(fs.N).forEach(id => add(this.xyOf(id, st))); Object.keys(fs.L).forEach(id => { const l = this.Lk(id, st); if (l) this.poly(l, st).forEach(add); });
+    if (x0 > x1) return; this.fitBox(x0, y0, x1, y1, 1.1);
+  }
+  fitBox(x0, y0, x1, y1, maxZ) {
+    const vw = this._vw || 1000, vh = this._vh || 840; const w = Math.max(160, x1 - x0), h = Math.max(160, y1 - y0);
+    const z = Math.max(0.15, Math.min(maxZ || 1.5, Math.min((vw - 140) / w, (vh - 190) / h)));
+    this.setState({ zoom: z, panX: (vw - w * z) / 2 - x0 * z, panY: (vh - h * z) / 2 - y0 * z + 10 });
+  }
+  fit() { const st = this.state; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const add = (p) => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }; st.nodes.forEach(n => { if (n.x != null) add([n.x, n.y]); }); st.links.forEach(l => this.poly(l, st).forEach(add)); if (x0 <= x1) this.fitBox(x0, y0, x1, y1, 1.5); }
+
+  /* ---------- busca ---------- */
+  searchItems(q, st) {
+    q = (q || '').trim().toLowerCase(); if (!q) return [];
+    const out = [], has = (s) => (s || '').toLowerCase().indexOf(q) >= 0;
+    st.nodes.forEach(n => { if (has(n.code) || has(n.name) || has(n.model)) { const site = this.isEq(n) ? this.holder(n.id, st) : null; out.push({ tag: this.k.TAG[n.type], label: n.code, sub: (n.name || n.model || '') + (site ? ' · em ' + site.code : '') + (this.isBox(n) ? ' · caminho até a OLT' : ' · tudo que alimenta'), f: { k: 'n', id: n.id } }); }
+      if (n.type === 'olt') this.ports(n).filter(p => p.fam === 'pon').forEach(p => { const lbl = n.code + ' ' + p.t; if (has(lbl) && this.linksFromEq(n, st, p.p).length) out.push({ tag: 'PON', label: lbl, sub: 'tudo que esta PON alimenta', f: { k: 'pon', id: n.id, pon: p.p } }); }); });
+    st.links.forEach(l => { if (has(l.code)) out.push({ tag: this.k.LKTAG[l.kind], label: l.code, sub: this.portTxt(l.a, st).split(' ·')[0] + ' → ' + this.portTxt(l.b, st).split(' ·')[0] + ' · caminho e o que depende', f: { k: 'l', id: l.id } }); });
+    st.routes.forEach(r => { if (has(r.id) || has(r.name) || has('rota')) out.push({ tag: 'ROTA', label: r.id + ' ' + r.name, sub: 'cabos e caixas da rota', f: { k: 'route', id: r.id } }); });
+    const areas = []; st.nodes.forEach(n => { if (n.area && areas.indexOf(n.area) < 0) areas.push(n.area); }); areas.forEach(a => { if (has(a) || has('área') || has('area')) out.push({ tag: 'ÁREA', label: a, sub: 'tudo nesta área', f: { k: 'area', id: a } }); });
+    st.clients.forEach(c => { if (has(c.name) || has(c.login)) out.push({ tag: 'CLIENTE', label: c.name, sub: c.login + ' · ' + c.cto + ' porta ' + c.porta, f: { k: 'cli', id: c.id } }); });
+    return out.slice(0, 12);
+  }
+
+  /* ---------- geometria ---------- */
+  toW(e) { const st = this.state; let el = e.currentTarget; if (el && el.closest) { const v = el.closest('[data-vp]'); if (v) el = v; } const r = el.getBoundingClientRect(); const k = (el.offsetWidth ? r.width / el.offsetWidth : 1) || 1; this._vw = el.offsetWidth; this._vh = el.offsetHeight; const vx = (e.clientX - r.left) / k, vy = (e.clientY - r.top) / k; return { vx: vx, vy: vy, x: (vx - st.panX) / st.zoom, y: (vy - st.panY) / st.zoom, k: k }; }
+  proj(A, B, P) { const dx = B[0] - A[0], dy = B[1] - A[1]; const L2 = dx * dx + dy * dy || 1; let t = ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / L2; t = Math.max(0.03, Math.min(0.97, t)); const pt = [A[0] + t * dx, A[1] + t * dy]; return { pt: [Math.round(pt[0]), Math.round(pt[1])], d: Math.hypot(P[0] - pt[0], P[1] - pt[1]) }; }
+  nearLink(x, y, st, thr, only) { let best = null; st.links.forEach(l => { if (!this.isFiberL(l) || (only && l.id !== only)) return; const P = this.poly(l, st); for (let i = 1; i < P.length; i++) { const q = this.proj(P[i - 1], P[i], [x, y]); const dpx = q.d * st.zoom; if (dpx < thr && (!best || dpx < best.dpx)) best = { l: l, i: i - 1, pt: q.pt, dpx: dpx }; } }); return best; }
+  nearNode(x, y, st, thr, flt) { let best = null; st.nodes.forEach(n => { if (n.x == null || (flt && !flt(n))) return; const d = Math.hypot(n.x - x, n.y - y) * st.zoom; if (d < thr && (!best || d < best.d)) best = { n: n, d: d }; }); return best ? best.n : null; }
+
+  /* ---------- ações ---------- */
+  flash(msg, undo) { clearTimeout(this._tt); this.setState({ toast: { txt: msg, undo: !!undo } }); this._tt = setTimeout(() => this.setState({ toast: null }), undo ? 6500 : 3200); }
+  snap() { const st = this.state; return JSON.parse(JSON.stringify({ nodes: st.nodes, links: st.links, inner: st.inner, routes: st.routes })); }
+  rec(id, what, snap) { const st = this.state, h = st.hist || [], last = h[h.length - 1], now = Date.now(); if (last && last.id === id && last.what === what && now - last.t < 1500) { last.t = now; return; } const d = new Date(); this.setState({ hist: h.concat([{ snap: snap || this.snap(), id: id, what: what, t: now, when: 'hoje ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }]).slice(-30) }); }
+  undoLast() { const h = (this.state.hist || []).slice(); const e = h.pop(); if (!e) return this.flash('Nada para desfazer.'); this.setState({ nodes: e.snap.nodes, links: e.snap.links, inner: e.snap.inner, routes: e.snap.routes || this.state.routes, hist: h, confirm: null, form: null }); this.flash('Desfeito: ' + e.what + ' (' + e.id + ')'); }
+  doUndo() { clearTimeout(this._tt); this.setState({ toast: null }); this.undoLast(); }
+  setTool(id) { if (this.state.tec && id !== 'sel' && id !== 'area') return; this.setState({ tool: id, draw: null, form: null, confirm: null, menu: null, cursor: null, poly: id === 'area' ? null : this.state.poly }); }
+  groupOf(id) { return ({ cto: 'ponto', ceo: 'ponto', res: 'ponto', fibra: 'lig', ethernet: 'lig', radio: 'lig', pop: 'site', tower: 'site' })[id] || null; }
+  pickTool(id) { const g = this.groupOf(id); const last = Object.assign({}, this.state.last); if (g) last[g] = id; this.setState({ last: last, fly: null }); this.setTool(id); }
+  setNode(id, patch, what) { if (what) this.rec(id, what); this.setState({ nodes: this.state.nodes.map(n => n.id === id ? Object.assign({}, n, patch) : n) }); }
+  setLink(id, patch, what) { if (what) this.rec(id, what); this.setState({ links: this.state.links.map(l => l.id === id ? Object.assign({}, l, patch) : l) }); }
+  addLog(id, what) { }
+
+  endOpts(id, side, mode, st, cur) {
+    const n = this.N(id, st), u = this.usedSet(st), out = []; if (cur && cur.n) u[cur.n + '|' + cur.p] = 0;
+    if (this.isSite(n)) { const fams = mode === 'ethernet' ? { eth: 1, sfp: 1 } : { pon: 1, dio: 1, sfp: 1 }; const ord = { pon: 0, dio: 1, sfp: 2, eth: 3 }; const tmp = []; this.desc(id, st).filter(x => this.isEq(x)).forEach(eq => this.ports(eq).forEach(p => { if (fams[p.fam] && !u[eq.id + '|' + p.p]) tmp.push({ v: eq.id + '|' + p.p, t: eq.code + ' · ' + p.t, o: ord[p.fam] }); })); tmp.sort((x, y) => x.o - y.o); tmp.forEach(x => out.push({ v: x.v, t: x.t })); out.push({ v: id + '|', t: 'Definir a porta depois' }); }
+    else if (this.isBox(n)) { this.ports(n).forEach(p => { if (u[n.id + '|' + p.p]) return; if (side === 'b' && p.fam === 'spl_in') out.push({ v: n.id + '|' + p.p, t: p.t }); if (side === 'a' && (p.fam === 'spl_out' || p.fam === 'spl_port')) out.push({ v: n.id + '|' + p.p, t: p.t }); }); out.push({ v: n.id + '|pass', t: 'Passante (fibra atravessa a caixa)' }); out.push({ v: n.id + '|', t: 'Definir depois (no diagrama)' }); }
+    return out;
+  }
+
+  openSite(x, y, parent, stype) { const st = this.state; const P = parent ? this.N(parent, st) : null; const ty = parent ? 'tower' : (stype || 'pop'); this.setState({ confirm: null, menu: null, form: { kind: 'site', x: x, y: y, parent: parent, stype: ty, code: this.nextCode(ty === 'pop' ? 'POP' : 'TOR', st), name: '', life: 'ativo', area: P ? (P.area || '') : '' } }); }
+  openBox(bt, x, y, nl) { const st = this.state; const nb = this.nearNode(x, y, st, 100000, n => this.isSite(n) || this.isBox(n)); this.setState({ confirm: null, menu: null, form: { kind: 'box', bt: bt, x: x, y: y, code: this.nextCode(bt === 'cto' ? 'CTO' : 'CEO', st), name: '', cap: '8', spl: bt === 'cto' ? 'b8' : '', life: 'ativo', area: nb ? (nb.area || '') : '', sang: nl ? 'sim' : 'nao', near: nl ? { lid: nl.l.id, i: nl.i, code: nl.l.code } : null } }); }
+  openCable(a, b, pts, xy, mode) { const st = this.state; const ao = this.endOpts(a, 'a', mode, st), bo = b ? this.endOpts(b, 'b', mode, st) : []; const an = this.N(a, st); const fl = this.isBox(an) ? this.feedLink(a, st) : null; this.setState({ draw: null, cursor: null, form: { kind: 'cable', mode: mode, a: a, b: b, pts: pts, xy: xy, code: this.nextCode(mode === 'ethernet' ? 'ET' : 'CB', st), lk: mode === 'ethernet' ? 'ethernet' : (this.isSite(an) ? 'backbone' : 'distribuicao'), fo: '12', rua: 'estrada', ap: ao[0] ? ao[0].v : '', bp: bo[0] ? bo[0].v : '', route: fl ? (fl.route || '') : '', life: 'ativo', folga: '5' } }); }
+  openRadio(a, b) { const st = this.state; const ra = this.radios(a, st), rb = this.radios(b, st); this.setState({ draw: null, cursor: null, form: { kind: 'radio', a: a, b: b, code: this.nextCode('RF', st), ra: ra[0] ? ra[0].id : '', rb: rb[0] ? rb[0].id : '', life: 'ativo' } }); }
+  openRes(lid, pt, rid) { const st = this.state, l = this.Lk(lid, st); if (rid) { const r = (l.res || []).find(x => x.id === rid); const xy = this.resXY(l, r, st); return this.setState({ confirm: null, menu: null, form: { kind: 'res', lid: lid, rid: rid, x: Math.round(xy[0]), y: Math.round(xy[1]), m: String(r.m) } }); } this.setState({ confirm: null, menu: null, form: { kind: 'res', lid: lid, x: pt[0], y: pt[1], m: '20' } }); }
+  openEq(site) { const st = this.state; this.setState({ menu: null, confirm: null, form: { kind: 'eq', site: site, et: 'olt', model: 'OLT 8 PON', code: this.nextCode('OLT', st, 2), parent: site } }); }
+  openSpl(box) { this.setState({ menu: null, confirm: null, form: { kind: 'spl', box: box, sk: 'bal', r: '8', inn: 'entrada' } }); }
+  openPend(id) { this.setState({ menu: null, confirm: null, form: { kind: 'pend', ref: id, tipo: 'divergencia', txt: '' } }); }
+
+  saveForm() {
+    const st = this.state, f = st.form; if (!f) return; const pre = this.snap();
+    const taken = (c) => st.nodes.some(n => n.code === c) || st.links.some(l => l.code === c);
+    if (f.kind === 'site') { if (taken(f.code)) return this.flash('O código ' + f.code + ' já existe.'); this.rec(f.code, 'criado', pre); const n = { id: f.code, code: f.code, type: f.stype, name: f.name || (f.stype === 'pop' ? 'POP' : 'Torre'), x: f.x, y: f.y, parent: f.parent || undefined, area: f.area, life: f.life }; this.setState({ nodes: st.nodes.concat([n]), form: null }, () => this.setFocus({ k: 'n', id: n.id }, true)); return this.flash(n.code + ' criado · “+ Equipamento” no painel · a ferramenta continua ativa (Esc volta)'); }
+    if (f.kind === 'box') {
+      if (taken(f.code)) return this.flash('O código ' + f.code + ' já existe.'); this.rec(f.code, f.sang === 'sim' && f.near ? 'criada em sangria' : 'criada', pre);
+      let spl = []; if (f.spl && f.spl[0] === 'b') spl = [{ id: 'SP-1', k: 'bal', r: +f.spl.slice(1), in: 'entrada' }]; if (f.spl && f.spl[0] === 'd') spl = [{ id: 'SP-1', k: 'desb', r: +f.spl.slice(1), in: 'entrada' }];
+      const n = { id: f.code, code: f.code, type: f.bt, name: f.name || (f.bt === 'cto' ? 'CTO' : 'CEO'), x: f.x, y: f.y, area: f.area, life: f.life, cap: f.bt === 'cto' ? +f.cap : undefined, spl: spl };
+      let links = st.links, msg = n.code + ' criada';
+      if (f.sang === 'sim' && f.near) { const r0 = this.splitLinks(st, f.near.lid, f.near.i, f.x, f.y, n.id, spl.some(x => x.in === 'entrada')); if (r0) { links = r0.links; msg = n.code + ' em sangria: ' + r0.A.code + ' e ' + r0.B.code; } }
+      this.setState({ undo: f.sang === 'sim' && f.near ? this.snap() : st.undo, nodes: st.nodes.concat([n]), links: links, form: null }, () => this.setFocus({ k: 'n', id: n.id }, true));
+      return this.flash(msg + ' · ferramenta continua ativa (Esc volta)');
+    }
+    if (f.kind === 'cable') { if (taken(f.code)) return this.flash('O código ' + f.code + ' já existe.'); this.rec(f.code, 'criado', pre); const a = this.parseEnd(f.ap || (f.a + '|')), b = f.b ? this.parseEnd(f.bp || (f.b + '|')) : { n: null, xy: f.xy }; const l = { id: f.code, code: f.code, kind: f.lk, a: a, b: b, pts: f.pts, fo: f.mode === 'ethernet' ? 0 : +f.fo, route: f.mode === 'ethernet' ? '' : f.route, life: f.life, res: [], folga: +f.folga || 0, manual: null }; this.setState({ links: st.links.concat([l]), form: null }, () => this.setFocus({ k: 'l', id: l.id }, true)); return this.flash(f.code + ' criado · ' + this.km(this.lenInfo(l, st).total) + (b.n ? '' : ' · ponta solta (pendente)')); }
+    if (f.kind === 'radio') { if (!f.ra || !f.rb) return this.flash('Escolha o rádio de cada site.'); this.rec(f.code, 'criado', pre); const l = { id: f.code, code: f.code, kind: 'wireless', a: { n: f.ra }, b: { n: f.rb }, pts: [], life: f.life, res: [] }; this.setState({ links: st.links.concat([l]), form: null }, () => this.setFocus({ k: 'l', id: l.id }, true)); return this.flash(f.code + ': enlace ' + f.ra + ' ⇢ ' + f.rb + ' criado'); }
+    if (f.kind === 'res') { const m = Math.max(1, +f.m || 0), seq = st.seq + 1; this.rec(f.lid, (f.rid ? 'reserva alterada para ' : 'reserva de ') + m + ' m', pre); const L0 = this.Lk(f.lid, st); const t0 = this.tOf(this.poly(L0, st), [f.x, f.y]).t; this.setState({ seq: seq, links: st.links.map(l => l.id === f.lid ? Object.assign({}, l, { res: f.rid ? (l.res || []).map(r => r.id === f.rid ? Object.assign({}, r, { m: m }) : r) : (l.res || []).concat([{ id: 'r' + seq, t: t0, m: m }]) }) : l), form: null }); return this.flash((f.rid ? 'Reserva alterada: ' : 'Reserva de ') + m + ' m em ' + f.lid); }
+    if (f.kind === 'eq') { if (taken(f.code)) return this.flash('O código ' + f.code + ' já existe.'); this.rec(f.site, f.code + ' adicionado', pre); const n = { id: f.code, code: f.code, type: f.et, parent: f.parent, model: f.model, life: 'ativo', tx: f.et === 'olt' ? 3 : undefined }; this.setState({ nodes: st.nodes.concat([n]), form: null }); this.addLog(f.site, n.code + ' adicionado'); return this.flash(n.code + ' (' + n.model + ') adicionado em ' + f.parent); }
+    if (f.kind === 'spl') { const box = this.N(f.box, st); if (!box) return; this.rec(box.id, 'splitter adicionado', pre); let k = 1; while ((box.spl || []).some(s => s.id === 'SP-' + k)) k++; const s = { id: 'SP-' + k, k: f.sk, r: +f.r, in: f.inn }; this.setNode(box.id, { spl: (box.spl || []).concat([s]) }); this.setState({ form: null }); this.addLog(box.id, s.id + ' ' + (s.k === 'bal' ? '1x' + s.r : s.r + '/' + (100 - s.r)) + ' adicionado'); return this.flash(s.id + ' adicionado em ' + box.code); }
+    if (f.kind === 'pend') { this.setState({ form: null }); this.addLog(f.ref, 'pendência de campo: ' + (f.txt || f.tipo)); return this.flash('Pendência registrada em ' + f.ref + ' · vai para a fila do gestor (a rede não muda)'); }
+  }
+  splitLinks(st, lid, i, x, y, boxId, hasIn) {
+    const L0 = this.Lk(lid, st); if (!L0) return null; const P = this.poly(L0, st);
+    const A = Object.assign({}, L0, { id: L0.id + '-A', code: L0.code + '-A', b: { n: boxId, p: hasIn ? 'SP-1:in' : 'pass' }, pts: P.slice(1, i + 1), res: [], manual: null });
+    const B = Object.assign({}, L0, { id: L0.id + '-B', code: L0.code + '-B', a: { n: boxId, p: 'pass' }, pts: P.slice(i + 1, P.length - 1), res: [], manual: null });
+    const PA = P.slice(0, i + 1).concat([[x, y]]), PB = [[x, y]].concat(P.slice(i + 1));
+    (L0.res || []).forEach(r => { const xy = this.resXY(L0, r, st); const a = this.tOf(PA, xy), b = this.tOf(PB, xy); if (a.d <= b.d) A.res.push({ id: r.id, t: a.t, m: r.m }); else B.res.push({ id: r.id, t: b.t, m: r.m }); });
+    const links = []; st.links.forEach(l => { if (l.id === L0.id) { links.push(A); links.push(B); } else links.push(l); });
+    return { links: links, A: A, B: B };
+  }
+  nearestCable(n, st) { let best = null; st.links.forEach(l => { if (!this.isFiberL(l) || l.a.n === n.id || l.b.n === n.id) return; const P = this.poly(l, st); for (let i = 1; i < P.length; i++) { const q = this.proj(P[i - 1], P[i], [n.x, n.y]); if (q.d < 150 && (!best || q.d < best.d)) best = { l: l, i: i - 1, pt: q.pt, d: q.d }; } }); return best; }
+  attachToCable(id) { const st = this.state, n = this.N(id, st), nc = this.nearestCable(n, st); if (!nc) return; this.rec(id, 'encaixada em ' + nc.l.code + ' (sangria)'); const r0 = this.splitLinks(st, nc.l.id, nc.i, nc.pt[0], nc.pt[1], id, (n.spl || []).some(x => x.in === 'entrada')); this.setState({ nodes: st.nodes.map(x => x.id === id ? Object.assign({}, x, { x: nc.pt[0], y: nc.pt[1] }) : x), links: r0.links }); this.flash(n.code + ' encaixada em ' + nc.l.code + ': virou ' + r0.A.code + ' e ' + r0.B.code); }
+  askRemove(k, id) { if (this.state.tec) return; this.setState({ confirm: { k: k, id: id }, form: null, menu: null }); }
+  doRemove() {
+    const st = this.state, c = st.confirm; if (!c) return; const u = this.snap(); this.rec(c.id, 'removido', u);
+    if (c.k === 'l') { const l = this.Lk(c.id, st); this.setState({ undo: u, links: st.links.filter(x => x.id !== c.id), confirm: null, focus: null }); return this.flash((l ? l.code : 'Ligação') + ' removida', true); }
+    const n = this.N(c.id, st); if (!n) return; const ids = [n.id].concat(this.desc(n.id, st).map(x => x.id)); const has = (id) => ids.indexOf(id) >= 0; let loose = 0; const links = [];
+    st.links.forEach(l => { const ta = has(l.a.n), tb = has(l.b.n); if (!ta && !tb) return links.push(l); if (l.kind === 'wireless' || (ta && tb)) return; const nl = Object.assign({}, l); if (ta) nl.a = { n: null, xy: this.xyOf(l.a.n, st) }; if (tb) nl.b = { n: null, xy: this.xyOf(l.b.n, st) }; if (ta && !tb) { const tmp = nl.a; nl.a = nl.b; nl.b = tmp; nl.pts = nl.pts.slice().reverse(); } loose++; links.push(nl); });
+    const back = n.parent && this.isEq(n) ? { k: 'n', id: n.parent } : null;
+    this.setState({ undo: u, nodes: st.nodes.filter(x => !has(x.id)), links: links, inner: st.inner.filter(x => !has(x.a.n) && !has(x.b.n)), confirm: null, focus: back });
+    this.flash(n.code + ' removido' + (loose ? ' · ' + loose + ' cabo(s) com ponta solta' : ''), true);
+  }
+  invert(lid) { const l = this.Lk(lid, this.state); if (!l) return; this.setLink(lid, { a: l.b, b: l.a, pts: l.pts.slice().reverse() }, 'sentido invertido'); this.flash(l.code + ': sentido invertido'); }
+
+  /* ---------- eventos do mapa ---------- */
+  drawNode(id) {
+    const st = this.state, n = this.N(id, st), dr = st.draw, mode = dr ? dr.mode : st.tool;
+    if (!dr) { if (mode === 'radio') { if (!this.isSite(n)) return this.flash('Enlace de rádio liga dois sites.'); if (!this.radios(id, st).length) return this.flash(n.code + ' não tem rádio. Adicione pelo painel do site.'); } if (mode === 'ethernet' && !this.isSite(n)) return this.flash('Ethernet liga sites.'); return this.setState({ draw: { mode: mode, from: id, pts: [] }, form: null, confirm: null, cursor: this.xyOf(id, st) }); }
+    if (id === dr.from) return this.flash('Escolha outro elemento como destino.');
+    if (dr.mode === 'radio') { if (!this.isSite(n) || !this.radios(id, st).length) return this.flash('O destino precisa ser um site com rádio.'); return this.openRadio(dr.from, id); }
+    if (dr.mode === 'ethernet' && !this.isSite(n)) return this.flash('Ethernet termina num site.');
+    this.openCable(dr.from, id, dr.pts, null, dr.mode);
+  }
+  markerDown(id, e) {
+    e.stopPropagation(); if (e.button === 2) return;
+    const st = this.state, n = this.N(id, st), tool = st.tec && st.tool !== 'area' ? 'sel' : st.tool; this.setState({ menu: null, fly: null }); this.toW(e);
+    if (tool === 'fibra' || tool === 'ethernet' || tool === 'radio') return this.drawNode(id);
+    if (tool === 'mover') { if (st.moveId !== id) return this.flash('Em edição: ' + st.moveId + '. Esc encerra.'); const w = this.toW(e); return this.setState({ drag: { kind: 'node', id: id, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, kk: w.k, snap: this.snap() } }); }
+    if (tool === 'pop' || tool === 'tower') { if (n.type === 'pop') return this.openSite(n.x, n.y, id, 'tower'); return this.flash('Já existe um site aqui.'); }
+    if (tool === 'cto' || tool === 'ceo') return this.flash('Já existe um elemento aqui. Clique num espaço vazio ou sobre um cabo (sangria).');
+    if (tool === 'res') return this.flash('A reserva vai sobre um cabo.');
+    if (tool === 'area') return;
+    this.setFocus({ k: 'n', id: id }, true);
+  }
+  markerUp(id, e) {
+    const st = this.state, d = st.drag; if (!d || d.kind !== 'end') return; e.stopPropagation();
+    const l = this.Lk(d.id, st), n = this.N(id, st); this.setState({ drag: null, cursor: null }); if (!l || !n) return;
+    const other = l[d.w === 'a' ? 'b' : 'a']; const om = other.n ? (this.isBox(this.N(other.n, st)) ? this.N(other.n, st) : this.markerOf(other.n, st)) : null;
+    if (om && om.id === id) return this.flash('As duas pontas não podem ficar no mesmo elemento.');
+    const patch = {}; patch[d.w] = { n: id, p: '' }; this.rec(l.id, 'ponta ' + d.w.toUpperCase() + ' movida para ' + n.code, d.snap); this.setLink(l.id, patch);
+    this.flash(l.code + ': ponta ' + d.w.toUpperCase() + ' agora em ' + n.code + ' · defina a porta no painel');
+  }
+  markerCtx(id, e) { e.preventDefault(); e.stopPropagation(); const w = this.toW(e); this.setFocus({ k: 'n', id: id }, true); this.setState({ menu: { x: w.vx + 10, y: w.vy + 4, k: 'n', id: id } }); }
+  lineDown(id, e) {
+    e.stopPropagation(); if (e.button === 2) return; const st = this.state, tool = st.tec && st.tool !== 'area' ? 'sel' : st.tool, w = this.toW(e), l = this.Lk(id, st); this.setState({ menu: null, fly: null }); if (!l) return;
+    if (tool === 'fibra' || tool === 'ethernet') { if (st.draw) return this.setState({ draw: Object.assign({}, st.draw, { pts: st.draw.pts.concat([[Math.round(w.x), Math.round(w.y)]]) }) }); return this.flash('Comece num site ou numa caixa.'); }
+    if (tool === 'res') { if (!this.isFiberL(l)) return this.flash('Reserva só em cabo de fibra.'); const nl = this.nearLink(w.x, w.y, st, 40, id); return this.openRes(id, nl ? nl.pt : [Math.round(w.x), Math.round(w.y)]); }
+    if (tool === 'cto' || tool === 'ceo') { if (!this.isFiberL(l)) return this.flash('Sangria só em cabo de fibra.'); const nl = this.nearLink(w.x, w.y, st, 40, id); return this.openBox(tool, nl ? nl.pt[0] : Math.round(w.x), nl ? nl.pt[1] : Math.round(w.y), nl); }
+    if (tool === 'area' || tool === 'mover' || tool === 'radio') return;
+    if (tool === 'pop' || tool === 'tower') return this.openSite(Math.round(w.x), Math.round(w.y), null, tool);
+    this.setFocus({ k: 'l', id: id }, true);
+  }
+  lineCtx(id, e) { e.preventDefault(); e.stopPropagation(); const w = this.toW(e); this.setFocus({ k: 'l', id: id }, true); this.setState({ menu: { x: w.vx + 10, y: w.vy + 4, k: 'l', id: id, wx: w.x, wy: w.y } }); }
+  vpDown(e) { if (e.button === 2) return; const st = this.state, w = this.toW(e); this.setState({ menu: null, fly: null, lyOpen: false, drag: { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: st.panX, oy: st.panY, moved: false, wx: w.x, wy: w.y, k: w.k } }); }
+  vpMove(e) {
+    const st = this.state, d = st.drag; if (!d && !st.draw && st.tool !== 'area') return; const w = this.toW(e);
+    if (d && d.kind === 'pan') { const dx = (e.clientX - d.sx) / d.k, dy = (e.clientY - d.sy) / d.k; if (!d.moved && Math.hypot(dx, dy) < 4) return; return this.setState({ panX: d.ox + dx, panY: d.oy + dy, drag: Object.assign({}, d, { moved: true }) }); }
+    if (d && d.kind === 'node') { const nx = Math.round(d.ox + (e.clientX - d.sx) / d.kk / st.zoom), ny = Math.round(d.oy + (e.clientY - d.sy) / d.kk / st.zoom); const cur = this.N(d.id, st); if (!cur) return; const ddx = nx - cur.x, ddy = ny - cur.y; if (!ddx && !ddy) return; const kids = this.desc(d.id, st).map(x => x.id); return this.setState({ nodes: st.nodes.map(n => (n.id === d.id || (kids.indexOf(n.id) >= 0 && n.x != null)) ? Object.assign({}, n, { x: n.x + ddx, y: n.y + ddy }) : n) }); }
+    if (d && d.kind === 'vtx') return this.setState({ links: st.links.map(l => { if (l.id !== d.id) return l; const pts = l.pts.slice(); pts[d.i] = [Math.round(w.x), Math.round(w.y)]; return Object.assign({}, l, { pts: pts }); }) });
+    this.setState({ cursor: [w.x, w.y] });
+  }
+  vpUp(e, leave) {
+    const st = this.state, d = st.drag; if (!d) return;
+    if (d.kind === 'pan') { this.setState({ drag: null }); if (!d.moved && !leave) this.mapClick(d.wx, d.wy); return; }
+    if (d.kind === 'end') { const l = this.Lk(d.id, st); if (l && !l[d.w].n && st.cursor && !leave) { const patch = {}; patch[d.w] = { n: null, xy: [Math.round(st.cursor[0]), Math.round(st.cursor[1])] }; this.setLink(l.id, patch); } else if (!leave) this.flash('Solte a ponta sobre um site ou caixa para trocar a ligação.'); return this.setState({ drag: null, cursor: null }); }
+    if ((d.kind === 'node' || d.kind === 'vtx') && d.snap) this.rec(d.id, d.kind === 'node' ? 'posição alterada' : 'traçado ajustado', d.snap);
+    this.setState({ drag: null });
+  }
+  mapClick(x, y) {
+    const st = this.state, tool = st.tec && st.tool !== 'area' ? 'sel' : st.tool;
+    if (tool === 'pop' || tool === 'tower') { const p = this.nearNode(x, y, st, 20, n => n.type === 'pop'); return p && tool === 'tower' ? this.openSite(p.x, p.y, p.id, 'tower') : this.openSite(Math.round(x), Math.round(y), null, tool); }
+    if (tool === 'cto' || tool === 'ceo') { const nl = this.nearLink(x, y, st, 22); return this.openBox(tool, nl ? nl.pt[0] : Math.round(x), nl ? nl.pt[1] : Math.round(y), nl); }
+    if (tool === 'fibra' || tool === 'ethernet') { if (st.draw) return this.setState({ draw: Object.assign({}, st.draw, { pts: st.draw.pts.concat([[Math.round(x), Math.round(y)]]) }) }); return this.flash('Comece clicando no site ou na caixa de origem.'); }
+    if (tool === 'radio') return this.flash(st.draw ? 'Clique no site de destino.' : 'Clique no site do rádio A.');
+    if (tool === 'res') { const nl = this.nearLink(x, y, st, 14); if (nl) return this.openRes(nl.l.id, nl.pt); return this.flash('Clique sobre um cabo.'); }
+    if (tool === 'area') { const P = (st.poly || []).concat([[Math.round(x), Math.round(y)]]); return this.setState({ poly: P }); }
+    if (tool === 'mover') return;
+    if (st.focus && st.focus.k !== 'cons') this.setFocus(null);
+  }
+  vpDbl(e) {
+    const st = this.state; const w = this.toW(e);
+    if (st.tool === 'area' && st.poly) { const P = st.poly.slice(); while (P.length > 1 && Math.hypot(P[P.length - 1][0] - P[P.length - 2][0], P[P.length - 1][1] - P[P.length - 2][1]) * st.zoom < 8) P.pop(); if (P.length < 3) return this.flash('Marque pelo menos 3 pontos.'); this.setState({ poly: P, tool: 'sel' }); return this.setFocus({ k: 'poly', pts: P }, true); }
+    if (!st.draw || st.draw.mode !== 'fibra') return;
+    const pts = st.draw.pts.slice(); while (pts.length && Math.hypot(pts[pts.length - 1][0] - w.x, pts[pts.length - 1][1] - w.y) * st.zoom < 10) pts.pop();
+    this.openCable(st.draw.from, null, pts, [Math.round(w.x), Math.round(w.y)], 'fibra');
+  }
+  vpKey(e) {
+    const st = this.state, k = e.key || '';
+    if (k === 'Escape') return this.setState({ diag: null, tool: 'sel', draw: null, form: null, confirm: null, menu: null, drag: null, cursor: null, fly: null, moveId: null, poly: st.tool === 'area' ? null : st.poly });
+    if (k === 'Backspace' && (st.draw || (st.tool === 'area' && st.poly))) { e.preventDefault(); if (st.draw) return this.setState({ draw: st.draw.pts.length ? Object.assign({}, st.draw, { pts: st.draw.pts.slice(0, -1) }) : null }); return this.setState({ poly: st.poly.slice(0, -1) }); }
+    if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return this.undoLast(); }
+    if (k === 'Delete' && st.focus && !st.tec && (st.focus.k === 'n' || st.focus.k === 'l')) return this.askRemove(st.focus.k, st.focus.id);
+    const map = { v: 'sel', c: 'cto', e: 'ceo', r: 'res', f: 'fibra', p: 'pop', a: 'area' }; const tl = map[k.toLowerCase()];
+    if (tl && !e.ctrlKey && !e.metaKey) this.pickTool(tl);
+  }
+  vpWheel(e) { const st = this.state, w = this.toW(e); const z = Math.min(2.5, Math.max(0.15, st.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); this.setState({ zoom: z, panX: w.vx - w.x * z, panY: w.vy - w.y * z }); }
+  zoomBy(f) { const st = this.state; const z = Math.min(2.5, Math.max(0.15, st.zoom * f)); const cx = (this._vw || 1000) / 2, cy = (this._vh || 840) / 2; const wx = (cx - st.panX) / st.zoom, wy = (cy - st.panY) / st.zoom; this.setState({ zoom: z, panX: cx - wx * z, panY: cy - wy * z }); }
+
+  menuItems(m, st) {
+    const it = (txt, fn, danger) => ({ txt: txt, isBtn: true, isLink: false, fg: danger ? this.T.danger : this.T.ink, pick: () => { this.setState({ menu: null }); fn(); } });
+    const g = !st.tec, out = [];
+    if (m.k === 'n') {
+      const n = this.N(m.id, st); if (!n) return { title: '', items: [] };
+      if (this.isBox(n)) out.push(it('Abrir diagrama', () => this.setState({ diag: n.id })));
+      if (g && this.isSite(n)) { out.push(it('+ Equipamento / DIO', () => this.openEq(n.id))); if (n.type === 'pop') out.push(it('+ Torre dentro deste POP', () => this.openSite(n.x, n.y, n.id, 'tower'))); }
+      if (g && this.isBox(n)) out.push(it('+ Splitter', () => this.openSpl(n.id)));
+      if (g) out.push(it('Ligar a partir daqui (fibra)', () => { this.setState({ tool: 'fibra', draw: { mode: 'fibra', from: n.id, pts: [] }, cursor: [n.x, n.y] }); }));
+      if (g) out.push(it('Mover', () => this.setState({ tool: 'mover', moveId: n.id })));
+      out.push(it('Como chegar', () => this.flash('No sistema: abre o mapa do celular até ' + this.coord(n.x, n.y))));
+      if (!g) out.push(it('Registrar pendência aqui', () => this.openPend(n.id)));
+      if (g) out.push(it('Remover', () => this.askRemove('n', n.id), true));
+      return { title: this.k.TAG[n.type] + ' — ' + n.code, items: out };
+    }
+    const l = this.Lk(m.id, st); if (!l) return { title: '', items: [] };
+    if (g && this.isFiberL(l)) { const nl = this.nearLink(m.wx, m.wy, st, 40, l.id); const pt = nl ? nl.pt : [Math.round(m.wx), Math.round(m.wy)]; out.push(it('+ Reserva aqui', () => this.openRes(l.id, pt))); out.push(it('Sangria: inserir CTO aqui', () => this.openBox('cto', pt[0], pt[1], nl))); out.push(it('Sangria: inserir CEO aqui', () => this.openBox('ceo', pt[0], pt[1], nl))); out.push(it('Editar traçado', () => this.setState({ tool: 'mover', moveId: l.id }))); out.push(it('Inverter sentido', () => this.invert(l.id))); }
+    if (!g) out.push(it('Registrar pendência aqui', () => this.openPend(l.id)));
+    if (g) out.push(it('Remover', () => this.askRemove('l', l.id), true));
+    return { title: this.k.LKTAG[l.kind] + ' — ' + l.code, items: out };
+  }
+
+  /* ---------- trilha ---------- */
+  trail(boxId, st, ob, hiLink, avg) {
+    const steps = []; let cur = boxId, g = 0; const T = this.T;
+    const boxStep = (n, legTxt) => ({ k: 'n', id: n.id, title: n.code, sub: (n.name || '') + (legTxt ? ' · sai por ' + legTxt : (n.id === boxId && n.type === 'cto' && this.real(n.id, st) != null ? ' · técnico ' + (n.medWhen || '') : '')), box: true, prev: n.type === 'cto' ? this.prevAt(n, st) : this.boxIn(n.id, st, 0), real: n.type === 'cto' ? this.real(n.id, st) : null, obs: !!ob.boxes[n.id], proj: n.life === 'projeto' });
+    steps.push(boxStep(this.N(cur, st), ''));
+    while (cur && g++ < 30) {
+      const l = this.feedLink(cur, st); if (!l) { steps.push({ k: 'none', title: 'origem não definida', warn: true }); break; }
+      steps.push({ k: 'l', id: l.id, title: l.code + ' · ' + this.km(this.lenInfo(l, st).total), cable: true, obs: !!ob.links[l.id], hi: hiLink === l.id, col: (st.routes.find(r => r.id === l.route) || {}).color || '#64748b' });
+      const a = l.a, an = a.n ? this.N(a.n, st) : null; if (!an) break;
+      if (this.isBox(an)) { steps.push(boxStep(an, a.p === 'pass' ? 'passante' : (a.p ? this.legTxt(an, a.p) : '?'))); cur = an.id; continue; }
+      if (an.type === 'dio') { steps.push({ k: 'n', id: an.id, title: an.code + ' ' + (a.p || '').toUpperCase(), right: this.fmt(this.srcPow(a, st, 0)) }); const c = st.inner.find(x => (x.b.n === an.id && x.b.p === a.p) || (x.a.n === an.id && x.a.p === a.p)); if (c) { const o = c.b.n === an.id ? c.a : c.b; steps.push({ k: 'pon', id: o.n, pon: o.p, title: this.portTxt(o, st), right: this.fmt(this.srcPow(o, st, 0)), olt: true }); } }
+      else steps.push({ k: 'pon', id: an.id, pon: a.p, title: this.portTxt(a, st), right: this.fmt(this.srcPow(a, st, 0)), olt: an.type === 'olt' });
+      break;
+    }
+    const X = (v) => Math.max(0, Math.min(100, (v + 32) / 27 * 100));
+    return steps.map((s, i) => {
+      const last = i === steps.length - 1, first = i === 0, hero = first && !!s.box;
+      if (s.cable) return { bw: 92, rfs: 12, hasR2: false, right2: '', r2fg: '', hasAvg: false, ax: 0, h: 26, lw: s.hi ? 7 : 5, line: s.obs ? '#f59e0b' : s.col, hasDot: false, title: s.title, hasSub: false, sub: '', fs: 11.5, fw: 600, fg: s.obs ? T.cautionInk : T.muted, hasBar: false, right: '', bg: s.hi ? T.activeBg : 'transparent', rad: '', dot: '', fill: '', px: 0, rx: 0, hasReal: false, rfill: '', pick: () => this.setFocus({ k: 'l', id: s.id }) };
+      const st2 = this.stat(s.prev);
+      const hasAvg = hero && avg != null;
+      return { bw: hero ? 120 : 92, rfs: hero ? 15 : 12, hasR2: hero && s.real != null, right2: s.real != null ? this.fmt(s.real) : '', r2fg: s.obs ? '#b45309' : '#15803d', hasAvg: hasAvg, ax: hasAvg ? X(avg) : 0,
+        h: hero ? 54 : (s.box ? 40 : 32), lw: first || last ? 0 : 3, line: '#c9ced6', hasDot: true, rad: s.box ? '999px' : '3px', dot: s.warn ? T.danger : (s.obs ? '#b45309' : '#1c2430'), fill: s.olt ? '#1c2430' : (s.obs ? '#f59e0b' : '#ffffff'),
+        title: s.title, hasSub: !!s.sub, sub: s.sub || '', fs: s.box ? 13 : 12, fw: 700, fg: s.warn ? T.danger : T.ink,
+        hasBar: !!s.box && s.prev != null, px: s.prev != null ? X(s.prev) : 0, hasReal: s.real != null, rx: s.real != null ? X(s.real) : 0, rfill: s.obs ? '#f59e0b' : '#22c55e',
+        right: s.box ? this.fmt(s.prev) : (s.right || ''), bg: s.obs ? T.cautionBg : (hero ? T.activeBg : 'transparent'),
+        pick: s.k === 'none' ? () => {} : () => this.setFocus(s.k === 'pon' ? { k: 'pon', id: s.id, pon: s.pon } : { k: s.k, id: s.id }) };
+    });
+  }
+
+  /* ---------- render ---------- */
+  renderVals() {
+    const st = this.state, K = this.k, t = this.T, g = !st.tec, tool = st.tec && st.tool !== 'area' ? 'sel' : st.tool;
+    const z = st.zoom, px = st.panX, py = st.panY; const S = (p) => [p[0] * z + px, p[1] * z + py];
+    const fs = this.focusSet(st.focus, st); const ob = this.obsMap(st);
+    const inF = (kind, id) => !fs || (kind === 'l' ? !!fs.L[id] : !!fs.N[id]);
+    const hide = !!(fs && st.only);
+
+    // linhas
+    const lines = [], ends = [], wlabels = [], reserves = [], clabels = [];
+    st.links.forEach(l => {
+      const wire = l.kind === 'wireless'; if (wire && !st.layers.radio) return; if (!wire && !st.layers.fibra) return;
+      const on = inF('l', l.id); if (hide && !on) return;
+      const Pw = this.poly(l, st), P = Pw.map(S); const d = 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
+      const R = st.routes.find(r => r.id === l.route); const col = wire ? '#6d28d9' : (l.kind === 'ethernet' ? '#475569' : (R ? R.color : '#475569'));
+      const w = wire ? 3 : ({ backbone: 5, distribuicao: 3.5, drop: 2, ethernet: 2.5 }[l.kind] || 3);
+      const lit = !!(fs && on), dim = !!(fs && !on), isObs = !!ob.links[l.id];
+      lines.push({ d: d, col: col, w: lit ? w + 1.5 : w, dash: wire ? '1 7' : (l.life === 'projeto' ? '10 7' : 'none'), cap: wire ? 'round' : 'butt', op: dim ? 0.25 : 1,
+        cw: lit ? w + 10 : w + 2, cop: lit ? 0.22 : (dim ? 0 : (wire ? 0 : 0.3)), cc: lit ? col : '#1c2430', ow: w + 7, oop: isObs && !dim ? 0.55 : 0,
+        down: (e) => this.lineDown(l.id, e), ctx: (e) => this.lineCtx(l.id, e) });
+      if (!wire && (!l.a.n || !l.b.n)) { const e0 = !l.b.n ? P[P.length - 1] : P[0]; ends.push({ x: e0[0] - 8, y: e0[1] - 8, op: dim ? 0.4 : 1, aria: l.code + ' · ponta solta', down: (ev) => { ev.stopPropagation(); this.setFocus({ k: 'l', id: l.id }, true); } }); }
+      if (wire) { const m = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2]; wlabels.push({ x: m[0], y: m[1], op: dim ? 0.3 : 1, txt: l.code + ' · ' + this.km(this.plen(Pw) * K.MPX) }); }
+      if (!wire && st.layers.res) (l.res || []).forEach(r => { const q = S(this.resXY(l, r, st)); reserves.push({ x: q[0] - 10, y: q[1] - 10, col: col, op: dim ? 0.3 : 1, title: 'Reserva técnica · ' + r.m + ' m · ' + l.code + ' · clique para editar', down: (ev) => { ev.stopPropagation(); this.setFocus({ k: 'l', id: l.id }, true); if (g) this.openRes(l.id, null, r.id); } }); });
+      const showLbl = !wire && st.focus && st.focus.k === 'l' && st.focus.id === l.id;
+      if (showLbl) { let bi = 1, bl = -1; for (let i = 1; i < P.length; i++) { const sl = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (sl > bl) { bl = sl; bi = i; } } clabels.push({ x: (P[bi][0] + P[bi - 1][0]) / 2, y: (P[bi][1] + P[bi - 1][1]) / 2, txt: l.code + (isObs ? ' · em observação' : ' · ' + this.km(this.lenInfo(l, st).total)), bg: isObs ? '#f59e0b' : '#1c2430', fg: isObs ? '#1c2430' : '#ffffff' }); }
+    });
+
+    // marcadores
+    const fNode = st.focus && (st.focus.k === 'n' || st.focus.k === 'cli' || st.focus.k === 'pon') ? (st.focus.k === 'cli' ? (st.clients.find(c => c.id === st.focus.id) || {}).cto : st.focus.id) : null;
+    const fMark = fNode ? (this.isBox(this.N(fNode, st)) ? fNode : (this.markerOf(fNode, st) || {}).id) : null;
+    const markers = [];
+    st.nodes.forEach(n => {
+      if (n.x == null || (n.type === 'tower' && n.parent)) return; if (this.isSite(n) && !st.layers.sites) return; if (this.isBox(n) && !st.layers.caixas) return;
+      const on = inF('n', n.id) || fMark === n.id; if (hide && !on) return;
+      const p = S([n.x, n.y]); const s = { pop: 28, tower: 26, ceo: 20, cto: 26 }[n.type] || 26; const mw = n.type === 'ceo' ? 36 : (n.type === 'cto' ? 22 : s); const selected = fMark === n.id || (st.moveId === n.id);
+      const pv = this.isBox(n) ? this.boxPow(n, st) : null; const ps = this.stat(pv); const isObs = !!ob.boxes[n.id];
+      markers.push({ x: p[0], y: p[1], lx: -mw / 2, lt: -s / 2, w: mw, h: s, rad: n.type === 'tower' ? '999px' : (n.type === 'ceo' ? '999px' : (n.type === 'cto' ? '4px' : '6px')), rot: 'none', dbl: (e) => { e.stopPropagation(); if (this.isBox(n)) this.setState({ diag: n.id }); },
+        bd: '2px ' + (n.life === 'projeto' ? 'dashed' : 'solid') + ' #1c2430', sh: selected ? '0 0 0 3px #ffffff, 0 0 0 6px ' + t.primary : '0 1px 3px rgba(0,0,0,.3)', op: fs && !on ? 0.4 : 1,
+        isPop: n.type === 'pop', isTower: n.type === 'tower', isCto: n.type === 'cto', isCeo: n.type === 'ceo', hasTower: n.type === 'pop' && st.nodes.some(c => c.parent === n.id && c.type === 'tower'), obs: isObs,
+        code: n.code, ly: s / 2 + 4, potOn: this.isBox(n) && st.layers.pot && pv != null, potTxt: this.fmt(pv), potBg: isObs ? '#f59e0b' : ps.bg, potFg: isObs ? '#1c2430' : ps.fg,
+        aria: this.k.TAG[n.type] + ' ' + n.code + (pv != null ? ' · previsto ' + this.fmt(pv) + ' dBm' : '') + (isObs ? ' · em observação' : ''),
+        cur: (tool === 'fibra' || tool === 'ethernet' || tool === 'radio') ? 'crosshair' : (tool === 'mover' ? 'move' : 'pointer'),
+        down: (e) => this.markerDown(n.id, e), up: (e) => this.markerUp(n.id, e), ctx: (e) => this.markerCtx(n.id, e) });
+    });
+
+    // desenho, polígono, fantasma, alças
+    let temp = { on: false, d: '', col: t.primary, dots: [] };
+    if (st.draw) { const from = this.xyOf(st.draw.from, st); const Pw = st.draw.mode === 'radio' ? [from] : [from].concat(st.draw.pts); if (st.cursor) Pw.push(st.cursor); const P = Pw.map(S); temp = { on: P.length > 1, d: 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L'), col: st.draw.mode === 'radio' ? '#6d28d9' : t.primary, dots: st.draw.pts.map(q => { const s2 = S(q); return { x: s2[0] - 4, y: s2[1] - 4 }; }) }; }
+    let poly = { on: false, d: '' }; const PP = st.focus && st.focus.k === 'poly' ? st.focus.pts : st.poly;
+    if (PP && PP.length) { const P = PP.concat(st.tool === 'area' && st.cursor ? [st.cursor] : []).map(S); poly = { on: true, d: 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') + (st.focus && st.focus.k === 'poly' ? ' Z' : '') }; }
+    let ghost = { on: false }; if (st.form && (st.form.kind === 'site' || st.form.kind === 'box' || st.form.kind === 'res')) { const q = S([st.form.x, st.form.y]); ghost = { on: true, x: q[0] - 13, y: q[1] - 13, tx: q[0], ty: q[1] + 16, txt: st.form.kind === 'res' ? 'reserva' : st.form.code }; }
+    const handles = []; const mvL = st.tool === 'mover' && st.moveId ? this.Lk(st.moveId, st) : null;
+    if (g && mvL && mvL.kind !== 'wireless') {
+      const Pw = this.poly(mvL, st), P = Pw.map(S);
+      for (let i = 0; i < P.length - 1; i++) { const mw = [(Pw[i][0] + Pw[i + 1][0]) / 2, (Pw[i][1] + Pw[i + 1][1]) / 2], ms = S(mw); handles.push({ x: ms[0] - 7, y: ms[1] - 7, s: 14, rad: '999px', bd: t.primary, bg: '#ffffff', txt: '+', cur: 'copy', title: 'Arraste para criar uma dobra', down: (e) => { e.stopPropagation(); const pts = mvL.pts.slice(); pts.splice(i, 0, [Math.round(mw[0]), Math.round(mw[1])]); this.setState({ links: st.links.map(x => x.id === mvL.id ? Object.assign({}, x, { pts: pts }) : x), drag: { kind: 'vtx', id: mvL.id, i: i, snap: this.snap() } }); }, ctx: (e) => { e.preventDefault(); e.stopPropagation(); } }); }
+      for (let i = 1; i < P.length - 1; i++) handles.push({ x: P[i][0] - 6, y: P[i][1] - 6, s: 12, rad: '2px', bd: '#1c2430', bg: '#ffffff', txt: '', cur: 'move', title: 'Arraste o ponto · botão direito remove', down: (e) => { e.stopPropagation(); if (e.button === 2) return; this.setState({ drag: { kind: 'vtx', id: mvL.id, i: i - 1, snap: this.snap() } }); }, ctx: (e) => { e.preventDefault(); e.stopPropagation(); const pts = mvL.pts.slice(); pts.splice(i - 1, 1); this.setLink(mvL.id, { pts: pts }, 'ponto removido do traçado'); } });
+      [['a', 0], ['b', P.length - 1]].forEach(pr => { const q = P[pr[1]]; handles.push({ x: q[0] - 9, y: q[1] - 9, s: 18, rad: '999px', bd: t.primary, bg: t.activeBg, txt: pr[0].toUpperCase(), cur: 'grab', title: 'Ponta ' + pr[0].toUpperCase() + ': solte em outra caixa ou site para trocar', down: (e) => { e.stopPropagation(); this.setState({ drag: { kind: 'end', id: mvL.id, w: pr[0], snap: this.snap() }, cursor: Pw[pr[1]] }); }, ctx: (e) => { e.preventDefault(); e.stopPropagation(); } }); });
+    }
+
+    // ferramentas
+    const IC = K.IC; const groups = [
+      { id: 'sel', label: 'Selecionar', fly: null },
+      { id: 'ponto', label: 'Ponto', fly: 'PONTOS NO MAPA', items: [['cto', 'CTO', 'C'], ['ceo', 'CEO', 'E'], ['res', 'Reserva técnica', 'R']], note: 'CTO/CEO sobre um cabo = sangria. Reserva gruda no cabo. Futuro: poste, cliente.' },
+      { id: 'lig', label: 'Ligação', fly: 'LIGAÇÕES', items: [['fibra', 'Cabo de fibra', 'F'], ['ethernet', 'Ethernet', ''], ['radio', 'Enlace de rádio', '']], note: 'Fibra: clique na origem, nos pontos e no destino. Rádio: site A → site B.' },
+      { id: 'site', label: 'Site', fly: 'SITES', items: [['pop', 'POP', 'P'], ['tower', 'Torre', '']], note: 'Torre sobre um POP fica dentro dele. Equipamentos entram pelo painel do site.' },
+      { id: 'area', label: 'Área', fly: null }
+    ];
+    const tools = groups.filter(gr => g || gr.id === 'sel' || gr.id === 'area').map(gr => {
+      const cur = gr.items ? st.last[gr.id] : gr.id; const act = gr.items ? this.groupOf(tool) === gr.id : (tool === gr.id || (gr.id === 'sel' && tool === 'mover'));
+      const curLbl = gr.items ? (gr.items.find(x => x[0] === cur) || [0, gr.label])[1] : gr.label;
+      return { title: gr.items ? gr.label + ': ' + curLbl : gr.label, label: gr.label, icon: IC[cur] || IC.sel, hasFly: !!gr.items, flyOpen: st.fly === gr.id, flyTitle: gr.fly || '', flyNote: gr.note || '',
+        bg: act ? t.activeBg : 'transparent', fg: act ? t.activeFg : t.ink, bd: act ? t.activeFg : 'transparent',
+        pick: () => { if (gr.items) { this.pickTool(cur); this.setState({ fly: st.fly === gr.id ? null : gr.id }); } else this.pickTool(gr.id); },
+        items: (gr.items || []).map(x => ({ t: x[1], key: x[2], icon: IC[x[0]], bg: tool === x[0] ? t.activeBg : 'transparent', fg: tool === x[0] ? t.activeFg : t.ink, pick: () => this.pickTool(x[0]) })) };
+    });
+
+    // faixa de instrução (só quando há ferramenta)
+    const fromN = st.draw ? this.N(st.draw.from, st) : null;
+    const dist = st.draw && st.draw.mode !== 'radio' ? this.km(this.plen([this.xyOf(st.draw.from, st)].concat(st.draw.pts).concat(st.cursor ? [st.cursor] : [])) * K.MPX) : '';
+    const BT = {
+      cto: 'CTO · clique no mapa; sobre um cabo faz sangria · Esc volta', ceo: 'CEO · clique no mapa; sobre um cabo faz sangria · Esc volta', res: 'Reserva técnica · clique sobre um cabo · Esc volta',
+      fibra: st.draw ? 'De ' + fromN.code + ' · ' + dist + ' · clique para dobrar · clique no destino · duplo clique deixa a ponta solta · Backspace desfaz · Esc cancela' : 'Cabo de fibra · clique no site ou caixa de origem',
+      ethernet: st.draw ? 'De ' + fromN.code + ' · ' + dist + ' · clique no site de destino · Esc cancela' : 'Ethernet · clique no site de origem',
+      radio: st.draw ? 'De ' + fromN.code + ' · clique no site do rádio B · Esc cancela' : 'Enlace de rádio · clique no site do rádio A',
+      pop: 'POP · clique no mapa · Esc volta', tower: 'Torre · clique no mapa ou sobre um POP (fica dentro dele) · Esc volta',
+      area: 'Área · clique para marcar os cantos · duplo clique fecha e mostra tudo dentro · Backspace desfaz · Esc cancela',
+      mover: mvL ? 'Editando ' + mvL.code + ' · arraste os pontos ▫ · “+” cria dobra · botão direito remove ponto · arraste A/B para outra caixa · Esc encerra' : 'Movendo ' + (st.moveId || '') + ' · arraste o marcador (o site leva tudo o que está dentro) · Esc encerra'
+    };
+    const band = { on: !!BT[tool], txt: BT[tool] || '', bg: t.activeBg, fg: t.ink, bd: t.primary };
+
+    // chip do foco
+    let chip = { on: false };
+    if (st.focus) { const nf = fs ? Object.keys(fs.N).length : 0, nl = fs ? Object.keys(fs.L).length : 0; chip = { on: true, txt: 'Foco: ' + this.focusTitle(st.focus, st) + ' · ' + nf + ' elemento(s), ' + nl + ' ligação(ões)', toggleTxt: st.only ? 'Mostrar o resto' : 'Só o foco', toggle: () => this.setState({ only: !st.only }), clear: () => { this.setFocus(null); this.fit(); } }; }
+
+    // escala, camadas
+    const mpp = K.MPX / z; let sm = 20; [20, 50, 100, 200, 500, 1000, 2000, 5000].forEach(v => { if (v / mpp <= 130) sm = v; });
+    const scale = { w: Math.round(sm / mpp), txt: sm >= 1000 ? (sm / 1000) + ' km' : sm + ' m' };
+    const LY = [['sites', 'Sites (POP, torre)', ''], ['caixas', 'Caixas (CTO, CEO)', ''], ['fibra', 'Cabos', 'cor da rota'], ['radio', 'Enlaces de rádio', ''], ['pot', 'Potência prevista', 'sob a caixa'], ['res', 'Reservas técnicas', '']];
+    const layers = LY.map(x => ({ t: x[1], sub: x[2], on: !!st.layers[x[0]], pick: () => { const L2 = Object.assign({}, st.layers); L2[x[0]] = !L2[x[0]]; this.setState({ layers: L2 }); } }));
+
+    // busca
+    const items = st.srOpen ? this.searchItems(st.q, st) : [];
+    const sr = { q: st.q, open: st.srOpen && !!st.q.trim(), none: st.srOpen && !!st.q.trim() && !items.length, bd: st.srOpen ? t.primary : t.border,
+      items: items.map((it, i) => ({ tag: it.tag, label: it.label, sub: it.sub, bg: i === st.srIdx ? t.activeBg : 'transparent', pick: (e) => { if (e) e.preventDefault(); this.setState({ q: it.label }); this.setFocus(it.f); } })),
+      onQ: (e) => this.setState({ q: e.target.value, srOpen: true, srIdx: 0 }), onFocus: () => this.setState({ srOpen: true, fly: null }), onBlur: () => { clearTimeout(this._bt); this._bt = setTimeout(() => this.setState({ srOpen: false }), 150); },
+      onKey: (e) => { const L2 = this.searchItems(this.state.q, this.state); if (e.key === 'ArrowDown') { e.preventDefault(); this.setState({ srIdx: Math.min(L2.length - 1, this.state.srIdx + 1) }); } else if (e.key === 'ArrowUp') { e.preventDefault(); this.setState({ srIdx: Math.max(0, this.state.srIdx - 1) }); } else if (e.key === 'Enter') { const it = L2[this.state.srIdx] || L2[0]; if (it) { this.setState({ q: it.label }); this.setFocus(it.f); e.target.blur(); } } else if (e.key === 'Escape') { this.setState({ q: '', srOpen: false }); } } };
+
+    // painel
+    const pp = this.panel(st, fs, ob, g);
+    let menu = { open: false }; if (st.menu) { const mi = this.menuItems(st.menu, st); menu = { open: true, x: st.menu.x, y: st.menu.y, title: mi.title, items: mi.items }; }
+    const cursor = st.drag && st.drag.kind === 'pan' && st.drag.moved ? 'grabbing' : ({ sel: 'default', area: 'crosshair', fibra: 'crosshair', ethernet: 'crosshair', radio: 'crosshair', mover: 'default' }[tool] || 'copy');
+
+    return {
+      dg: { on: !!st.diag, title: st.diag ? ((this.N(st.diag, st) || {}).code + ' ' + ((this.N(st.diag, st) || {}).name || '')) : '', close: () => this.setState({ diag: null }), closeBg: () => this.setState({ diag: null }) },
+      undoBtn: { act: () => this.undoLast(), n: (st.hist || []).length ? String((st.hist || []).length) : '', fg: (st.hist || []).length ? t.ink : t.muted },
+      t: t, tec: st.tec, tecAria: st.tec ? 'true' : 'false', sw: { bg: st.tec ? t.primary : '#c7ccd3', x: st.tec ? 16 : 2 },
+      toggleTec: () => this.setState({ tec: !st.tec, tool: 'sel', draw: null, form: null, confirm: null, menu: null, fly: null, moveId: null }),
+      openConsulta: () => { if (st.cons) { this.setState({ cons: null }); this.setFocus(null); } else this.setState({ cons: { area: '', src: '', route: '', ocup: '', life: '', obs: '' }, focus: null, form: null, confirm: null }, () => this.applyCons()); },
+      consBg: st.cons ? t.activeBg : t.card, consBd: st.cons ? t.primary : t.border,
+      tools: tools, band: band, chip: chip, sr: sr, lines: lines, ends: ends, wlabels: wlabels, reserves: reserves, clabels: clabels, markers: markers, temp: temp, poly: poly, ghost: ghost, handles: handles,
+      bg: { g: Math.max(12, Math.round(250 / K.MPX * z)), pos: px.toFixed(0) + 'px ' + py.toFixed(0) + 'px' },
+      scale: scale, lyOpen: st.lyOpen, toggleLy: () => this.setState({ lyOpen: !st.lyOpen }), layers: layers, pp: pp, menu: menu,
+      toast: { on: !!st.toast, txt: st.toast ? st.toast.txt : '', undo: !!(st.toast && st.toast.undo && st.undo), act: () => this.doUndo() },
+      stop: (e) => e.stopPropagation(),
+      zoom: { pct: Math.round(z * 100) + '%', in: () => this.zoomBy(1.25), out: () => this.zoomBy(1 / 1.25), fit: () => (st.focus ? this.fitFocus() : this.fit()) },
+      vp: { ref: (el) => { if (el) { this._vw = el.offsetWidth; this._vh = el.offsetHeight; } }, down: (e) => this.vpDown(e), move: (e) => this.vpMove(e), up: (e) => this.vpUp(e, false), leave: (e) => this.vpUp(e, true), wheel: (e) => this.vpWheel(e), key: (e) => this.vpKey(e), dbl: (e) => this.vpDbl(e), ctx: (e) => { e.preventDefault(); this.setState({ menu: null }); }, cursor: cursor }
+    };
+  }
+
+  focusTitle(f, st) {
+    if (f.k === 'n') return (this.N(f.id, st) || {}).code || f.id;
+    if (f.k === 'l') return (this.Lk(f.id, st) || {}).code || f.id;
+    if (f.k === 'pon') return f.id + ' ' + f.pon.toUpperCase().replace('PON', 'PON ');
+    if (f.k === 'cli') return (st.clients.find(c => c.id === f.id) || {}).name || '';
+    if (f.k === 'route') { const r = st.routes.find(x => x.id === f.id); return r ? r.id + ' ' + r.name : f.id; }
+    if (f.k === 'area') return 'área ' + f.id;
+    if (f.k === 'poly') return 'área desenhada';
+    if (f.k === 'cons') return 'consulta';
+    return '';
+  }
+  consMatch(n, c, st) {
+    if (!this.isBox(n)) return false;
+    if (c.area && (n.area || '') !== c.area) return false;
+    if (c.life && n.life !== c.life) return false;
+    if (c.src) { const sp = this.srcOf(n.id, st); const q = c.src.split('|'); if (!sp || sp.olt !== q[0] || (q[1] && sp.pon !== q[1])) return false; }
+    if (c.route) { const o = this.origin(n.id, st); if (c.route && !Object.keys(o.ids).some(id => (this.Lk(id, st) || {}).route === c.route) && !st.links.some(l => l.b.n === n.id && l.route === c.route)) return false; }
+    if (c.ocup) { if (n.type !== 'cto') return false; const occ = st.clients.filter(x => x.cto === n.id).length, r = n.cap ? occ / n.cap : 0; if (c.ocup === 'livre' && r >= 0.8) return false; if (c.ocup === 'quase' && (r < 0.8 || r >= 1)) return false; if (c.ocup === 'cheia' && r < 1) return false; }
+    if (c.obs === 'obs' && !this.obsMap(st).boxes[n.id]) return false;
+    if (c.obs === 'semprev' && !(n.type === 'cto' && this.portPow(n, st) == null)) return false;
+    return true;
+  }
+  srcOf(id, st) { let cur = id, g = 0; while (cur && g++ < 40) { const l = this.feedLink(cur, st); if (!l || !l.a.n) return null; const an = this.N(l.a.n, st); if (this.isBox(an)) { cur = an.id; continue; } if (an.type === 'olt') return { olt: an.id, pon: l.a.p }; if (an.type === 'dio') { const c = st.inner.find(x => (x.b.n === an.id && x.b.p === l.a.p) || (x.a.n === an.id && x.a.p === l.a.p)); if (!c) return null; const o = c.b.n === an.id ? c.a : c.b; return { olt: o.n, pon: o.p }; } return null; } return null; }
+  applyCons() { const st = this.state; if (!st.cons) return; const ids = st.nodes.filter(n => this.consMatch(n, st.cons, st)).map(n => n.id); const L = {}; ids.forEach(id => Object.assign(L, this.origin(id, st).ids)); if (st.cons.route) st.links.forEach(l => { if (l.route === st.cons.route) L[l.id] = 1; }); this.setState({ focus: { k: 'cons', ids: ids, L: L } }); }
+
+  panel(st, fs, ob, g) {
+    const K = this.k, t = this.T; const lifeC = (lf) => lf === 'projeto' ? { bg: t.cautionBg, fg: t.cautionInk } : (lf === 'desativado' ? { bg: t.page, fg: t.muted } : { bg: t.okBg, fg: t.okInk });
+    const f = st.form;
+    if (st.confirm) {
+      const c = st.confirm; let code = '', txt = '';
+      if (c.k === 'l') { const l = this.Lk(c.id, st); code = l ? l.code : ''; txt = l && l.kind === 'wireless' ? 'O enlace some; os rádios continuam.' : 'O cabo e suas reservas somem; as caixas continuam.'; }
+      else { const n = this.N(c.id, st); code = n ? n.code : ''; const ids = n ? [n.id].concat(this.desc(n.id, st).map(x => x.id)) : []; const nl = st.links.filter(l => ids.indexOf(l.a.n) >= 0 || ids.indexOf(l.b.n) >= 0).length; txt = (ids.length > 1 ? (ids.length - 1) + ' item(ns) dentro saem junto. ' : '') + (nl ? nl + ' ligação(ões): cabos ficam com ponta solta; rádios são removidos.' : 'Nada depende dele.') + ' Depois, “Desfazer” por alguns segundos.'; }
+      return { isConfirm: true, cCode: code, cTxt: txt, cYes: () => this.doRemove(), cNo: () => this.setState({ confirm: null }) };
+    }
+    if (f) return this.formPanel(st, f);
+    if (st.cons) {
+      const c = st.cons; const areas = []; st.nodes.forEach(n => { if (n.area && areas.indexOf(n.area) < 0) areas.push(n.area); });
+      const mk = (id, txt, key, opts) => ({ id: 'cf-' + key, t: txt, v: c[key] || '', opts: [{ v: '', t: 'Todos' }].concat(opts), on: (e) => { const nc = Object.assign({}, this.state.cons); nc[key] = e.target.value; this.setState({ cons: nc }, () => this.applyCons()); } });
+      const filters = [
+        mk(1, 'Área', 'area', areas.map(a => ({ v: a, t: a }))), mk(2, 'OLT / PON', 'src', (() => { const o = []; st.nodes.filter(n => n.type === 'olt').forEach(n => { o.push({ v: n.id + '|', t: n.code + ' (todas as PON)' }); this.ports(n).filter(p => p.fam === 'pon' && this.linksFromEq(n, st, p.p).length).forEach(p => o.push({ v: n.id + '|' + p.p, t: n.code + ' · ' + p.t })); }); return o; })()),
+        mk(3, 'Rota', 'route', st.routes.map(r => ({ v: r.id, t: r.id + ' ' + r.name }))), mk(4, 'Ocupação', 'ocup', [{ v: 'livre', t: 'Com porta livre (< 80%)' }, { v: 'quase', t: 'Quase cheia (≥ 80%)' }, { v: 'cheia', t: 'Cheia' }]),
+        mk(5, 'Situação', 'life', [{ v: 'ativo', t: 'Ativo' }, { v: 'projeto', t: 'Projeto' }]), mk(6, 'Sinal', 'obs', [{ v: 'obs', t: 'Em observação' }, { v: 'semprev', t: 'Sem previsto' }])
+      ];
+      const ids = st.focus && st.focus.k === 'cons' ? st.focus.ids : [];
+      const res = ids.map(id => { const n = this.N(id, st); const pv = this.boxPow(n, st), ps = this.stat(pv), isO = !!ob.boxes[n.id]; const occ = st.clients.filter(x => x.cto === n.id).length; return { tag: K.TAG[n.type], code: n.code, sub: (n.name || '') + (n.type === 'cto' ? ' · ' + occ + '/' + n.cap : ''), bTxt: isO ? 'obs' : this.fmt(pv), bBg: isO ? '#f59e0b' : ps.bg, bFg: isO ? '#1c2430' : ps.fg, pick: () => this.setFocus({ k: 'n', id: n.id }) }; });
+      return { isCons: true, filters: filters, res: res, nRes: res.length, clearF: () => this.setState({ cons: { area: '', src: '', route: '', ocup: '', life: '', obs: '' } }, () => this.applyCons()), close: () => { this.setState({ cons: null }); this.setFocus(null); } };
+    }
+    if (!st.focus || !fs) {
+      const fib = st.links.filter(l => this.isFiberL(l)); const obsL = [];
+      Object.keys(ob.boxes).forEach(id => { const n = this.N(id, st); const p = this.prevAt(n, st), r = this.real(id, st); obsL.push({ code: n.code, title: n.name, txt: 'Medido ' + this.fmt(r) + ' dBm; previsto ' + this.fmt(p) + ' (' + this.fmt(r - p) + ' dB). Caminho suspeito: ' + (Object.keys(ob.links).filter(k => ob.links[k] === id).join(', ') || '—') + '.', pick: () => this.setFocus({ k: 'n', id: id }) }); });
+      const pend = []; st.links.forEach(l => { if (l.kind !== 'wireless' && (!l.a.n || !l.b.n)) pend.push({ code: l.code, txt: 'cabo com ponta solta', pick: () => this.setFocus({ k: 'l', id: l.id }) }); });
+      st.nodes.forEach(n => { if (n.type === 'cto' && n.life !== 'projeto' && this.portPow(n, st) == null) pend.push({ code: n.code, txt: (n.spl || []).length ? 'origem do sinal não definida (sem previsto)' : 'sem splitter', pick: () => this.setFocus({ k: 'n', id: n.id }) }); });
+      return { isHome: true, nBox: st.nodes.filter(n => this.isBox(n)).length, km: this.km(fib.reduce((a, l) => a + this.lenInfo(l, st).total, 0)), nCli: st.clients.length, obs: obsL, nObs: obsL.length, noObs: !obsL.length, pend: pend, nPend: pend.length };
+    }
+    const LIFE = [{ v: 'ativo', t: 'Ativo' }, { v: 'projeto', t: 'Projeto' }, { v: 'desativado', t: 'Desativado' }];
+    const PAL = [['#2563eb', 'Azul'], ['#c2410c', 'Laranja'], ['#0e7490', 'Petróleo'], ['#7c3aed', 'Roxo'], ['#db2777', 'Rosa'], ['#15803d', 'Verde'], ['#92400e', 'Marrom'], ['#475569', 'Cinza']];
+    const efS = (id, tt, v, opts, on) => ({ id: 'ed-' + id, t: tt, v: String(v == null ? '' : v), isSel: true, isTxt: false, opts: opts, on: on });
+    const efT = (id, tt, v, on) => ({ id: 'ed-' + id, t: tt, v: String(v == null ? '' : v), isSel: false, isTxt: true, opts: [], on: on });
+    const nodeEdits = (n) => g ? [efT('cd', 'Código', n.code, (e) => this.setNode(n.id, { code: e.target.value }, 'código alterado')), efT('nm', 'Nome', n.name || '', (e) => this.setNode(n.id, { name: e.target.value }, 'nome alterado')), efT('ds', 'Descrição', n.desc || '', (e) => this.setNode(n.id, { desc: e.target.value }, 'descrição alterada')), efS('lf', 'Situação', n.life, LIFE, (e) => this.setNode(n.id, { life: e.target.value }, 'situação: ' + e.target.value))] : [];
+    const linkEdits = (l) => { if (!g || l.kind === 'wireless') return []; const R = st.routes.find(r => r.id === l.route); const out = [efT('cd', 'Código', l.code, (e) => this.setLink(l.id, { code: e.target.value }, 'código alterado')), efT('ds', 'Descrição', l.desc || '', (e) => this.setLink(l.id, { desc: e.target.value }, 'descrição alterada'))];
+      if (l.kind !== 'ethernet') { out.push(efS('tp', 'Tipo', l.kind, [{ v: 'backbone', t: 'Backbone' }, { v: 'distribuicao', t: 'Distribuição' }, { v: 'drop', t: 'Drop' }], (e) => this.setLink(l.id, { kind: e.target.value }, 'tipo: ' + e.target.value)));
+        out.push(efS('fo', 'Fibras', l.fo, ['1', '2', '4', '6', '12', '24', '36', '48'].map(v => ({ v: v, t: v + 'FO' })), (e) => this.setLink(l.id, { fo: +e.target.value }, 'fibras: ' + e.target.value + 'FO')));
+        out.push(efS('rt', 'Rota', l.route || '', [{ v: '', t: 'Sem rota' }].concat(st.routes.map(r => ({ v: r.id, t: r.id + ' ' + r.name }))).concat([{ v: '__new', t: '+ Nova rota' }]), (e) => { const v = e.target.value; if (v === '__new') { const n = st.routes.length + 1; const id = 'R-' + String(n).padStart(2, '0'); this.setState({ routes: st.routes.concat([{ id: id, name: 'Rota ' + n, color: PAL[n % PAL.length][0] }]) }); this.setLink(l.id, { route: id }, 'nova rota ' + id); } else this.setLink(l.id, { route: v }, 'rota: ' + (v || 'nenhuma')); }));
+        if (R) out.push(efS('cr', 'Cor da rota', R.color, PAL.map(p => ({ v: p[0], t: p[1] })), (e) => { this.rec(l.id, 'cor da rota ' + R.id); this.setState({ routes: st.routes.map(r => r.id === R.id ? Object.assign({}, r, { color: e.target.value }) : r) }); }));
+        if (R) out.push(efT('rn', 'Nome da rota', R.name, (e) => { this.rec(l.id, 'nome da rota ' + R.id); this.setState({ routes: st.routes.map(r => r.id === R.id ? Object.assign({}, r, { name: e.target.value }) : r) }); }));
+        out.push(efT('fg', 'Folga %', l.folga, (e) => this.setLink(l.id, { folga: +e.target.value || 0 }, 'folga alterada'))); }
+      out.push(efS('lf', 'Situação', l.life, LIFE, (e) => this.setLink(l.id, { life: e.target.value }, 'situação: ' + e.target.value)));
+      return out; };
+    const H = st.hist || []; const logOf = (id) => { const out = []; for (let i = H.length - 1; i >= 0; i--) if (H[i].id === id) out.push({ when: H[i].when, who: st.tec ? 'técnico' : 'você', what: H[i].what, canUndo: i === H.length - 1, undo: () => this.undoLast() }); const all = out.concat((st.log[id] || []).map(x => Object.assign({ canUndo: false, undo: () => {} }, x))).slice(0, 6); return all.length ? all : [{ when: '—', who: '', what: 'sem alterações registradas', canUndo: false, undo: () => {} }]; };
+    const fo = st.focus; const base = { isFocus: true, openDiag: () => this.setState({ diag: fo.k === 'n' ? fo.id : (fo.k === 'cli' ? null : null) }), close: () => { this.setFocus(null); }, hasLife: false, acts: [], hasGo: false, diag: false, diagNote: false, canPend: false, hasAvgLeg: false, hasPrTxt: false };
+    const sumOf = () => {
+      const bx = Object.keys(fs.N).map(id => this.N(id, st)).filter(n => this.isBox(n)); const ctos = bx.filter(n => n.type === 'cto');
+      const km = Object.keys(fs.L).map(id => this.Lk(id, st)).filter(l => l && this.isFiberL(l)).reduce((a, l) => a + this.lenInfo(l, st).total, 0);
+      const cap = ctos.reduce((a, n) => a + this.freePorts(n, st), 0);
+      let worst = null; ctos.forEach(n => { const p = this.portPow(n, st); if (p != null && (worst == null || p < worst)) worst = p; }); const nob = bx.filter(n => ob.boxes[n.id]).length;
+      return [{ t: 'caixas', v: String(bx.length), fg: t.ink }, { t: 'de cabo de fibra', v: this.km(km), fg: t.ink }, { t: 'portas livres', v: String(cap), fg: t.ink }, { t: nob ? 'em observação' : 'pior previsto', v: nob ? String(nob) : this.fmt(worst), fg: nob ? t.cautionInk : t.ink }];
+    };
+    const rowsDownUnused = (startIds, d0) => {
+      const rows = [], vl = {}, vb = {};
+      const chain = (l, d) => { if (vl[l.id] || d > 14) return; vl[l.id] = 1; const R = st.routes.find(r => r.id === l.route); rows.push({ pad: d * 12, tag: K.LKTAG[l.kind], label: l.code, sub: (l.fo ? l.fo + 'FO · ' : '') + this.km(this.lenInfo(l, st).total) + (ob.links[l.id] ? ' · observação' : '') + (!l.b.n ? ' · ponta solta' : ''), hasSw: true, sw: R ? R.color : '#475569', hasBadge: false, bg: 'transparent', hasCaret: false, noCaret: true, pick: () => this.setFocus({ k: 'l', id: l.id }) });
+        const b = l.b.n ? this.N(l.b.n, st) : null; if (b && this.isBox(b) && !vb[b.id]) { vb[b.id] = 1; const pv = this.boxPow(b, st), ps = this.stat(pv), isO = !!ob.boxes[b.id]; const kids = st.links.filter(x => x.a.n === b.id && this.isFiberL(x)); rows.push({ pad: (d + 1) * 12, tag: K.TAG[b.type], label: b.code, sub: b.name || '', hasSw: false, hasBadge: true, bTxt: isO ? 'obs' : this.fmt(pv), bBg: isO ? '#f59e0b' : ps.bg, bFg: isO ? '#1c2430' : ps.fg, bg: 'transparent', hasCaret: kids.length > 0, noCaret: !kids.length, caret: st.coll[b.id] ? '▸' : '▾', caretAria: 'Expandir/recolher ' + b.code, toggle: () => { const c = Object.assign({}, st.coll); c[b.id] = !c[b.id]; this.setState({ coll: c }); }, pick: () => this.setFocus({ k: 'n', id: b.id }) }); if (!st.coll[b.id]) kids.forEach(x => chain(x, d + 2)); } };
+      startIds.forEach(id => { const l = this.Lk(id, st); if (l && this.isFiberL(l)) chain(l, d0); });
+      return rows;
+    };
+
+    if (fo.k === 'n' || fo.k === 'cli') {
+      const n = this.N(fo.k === 'cli' ? (st.clients.find(c => c.id === fo.id) || {}).cto : fo.id, st); if (!n) return { isHome: true, obs: [], pend: [] };
+      const common = Object.assign(base, { hasEdit: g && (this.isBox(n) || this.isSite(n)), edits: (this.isBox(n) || this.isSite(n)) ? nodeEdits(n) : [], tag: K.TAG[n.type] + (n.parent && this.isSite(n) ? ' · DENTRO DE ' + n.parent : ''), code: n.code, name: n.name || n.model || '', hasLife: !!n.life, life: K.LIFE[n.life] || '', lifeBg: lifeC(n.life).bg, lifeFg: lifeC(n.life).fg,
+        hasLog: true, log: logOf(n.id), hasLog: true, hasGo: n.x != null || this.isEq(n), chegar: () => { const xy = this.xyOf(n.id, st); this.flash('No sistema: abre o mapa do celular até ' + this.coord(xy[0], xy[1])); },
+        canPend: !g, pendencia: () => this.openPend(n.id) });
+      if (this.isBox(n)) {
+        const pv = n.type === 'cto' ? this.prevAt(n, st) : this.boxIn(n.id, st, 0), r = n.type === 'cto' ? this.real(n.id, st) : null; const isO = !!ob.boxes[n.id];
+        const cli = st.clients.filter(c => c.cto === n.id);
+        const avg = cli.length ? cli.filter(c => c.on).reduce((a, c) => a + c.rx, 0) / Math.max(1, cli.filter(c => c.on).length) : null;
+        let prTxt = '', prBg = t.page, prBd = t.border, dFg = t.ink; const ref = avg != null ? avg : r;
+        if (pv != null && ref != null && ref - pv <= K.OBS) { prTxt = 'Atenção: ' + this.dec(ref - pv) + ' dB abaixo do previsto. Suspeito: ' + (Object.keys(ob.links).filter(k => ob.links[k] === n.id).join(', ') || 'trecho de entrada') + '.'; prBg = t.cautionBg; prBd = '#f3c969'; dFg = t.cautionInk; }
+        const spl = (n.spl || []).map(s => ({ title: s.id + ' · ' + (s.k === 'bal' ? '1x' + s.r + ' balanceado' : s.r + '/' + (100 - s.r) + ' desbalanceado'), sub: 'entrada: ' + (s.in === 'entrada' ? 'cabo que chega' : s.in.split(':')[0] + ' ' + this.legTxt(n, s.in)) + ' · ' + this.fmt(this.splIn(n, s.id, st, 0)) + ' dBm', hasRight: false, diag: false, rm: g, rmAria: 'Remover ' + s.id, del: () => { const spl2 = (n.spl || []).filter(x => x.id !== s.id); this.setNode(n.id, { spl: spl2 }); this.addLog(n.id, s.id + ' removido'); }, pick: () => {} }));
+        return Object.assign(common, { sub: (n.type === 'cto' ? this.freePorts(n, st) + ' porta(s) livre(s) · ' : '') + 'Área ' + (n.area || '—') + ' · ' + this.coord(n.x, n.y), isObs: isO,
+          hasPR: n.type === 'cto', prev: this.fmt(pv), real: this.fmt(r), medWhen: r != null ? (n.medWhen || 'última do técnico') : '', avg: this.fmt(avg), avgN: avg != null ? cli.length + ' cliente(s)' : '', dFg: dFg, hasPrTxt: !!prTxt, prTxt: prTxt, prBg: prBg, prBd: prBd,
+          hasTrail: true, trail: this.trail(n.id, st, ob, null, avg), hasAvgLeg: avg != null, hasSum: false,
+          hasChips: st.links.some(l => l.a.n === n.id && this.isFiberL(l)), chipsTitle: 'CABOS QUE SAEM DAQUI', chips: this.chipsOut(st, ob, st.links.filter(l => l.a.n === n.id && this.isFiberL(l)).map(l => l.id)),
+          hasDetail: false, hint2: true,
+          hasCli: cli.length > 0, nCli: cli.length, cli: cli.map(c => ({ name: c.name, sub: c.login + ' · porta ' + c.porta + (c.ont > 1 ? ' · ONT com ' + c.ont + ' clientes' : '') + (c.on ? '' : ' · offline'), rx: c.on ? this.fmt(c.rx) : 'off', dot: c.on ? '#16a34a' : '#9ca3af', fg: c.on && c.rx < K.ONU ? t.danger : t.ink, bg: st.selCli === c.id ? t.activeBg : 'transparent' })),
+          diag: true, diagNote: n.id !== 'CTO-014', acts: g ? (!this.feedLink(n.id, st) && this.nearestCable(n, st) ? [{ t: 'Encaixar no ' + this.nearestCable(n, st).l.code + ' (sangria)', fg: t.primary, bd: t.primary, pick: () => this.attachToCable(n.id) }] : []).concat([{ t: 'Mover', fg: t.ink, bd: t.border, pick: () => this.setState({ tool: 'mover', moveId: n.id }) }, { t: 'Remover', fg: t.danger, bd: t.danger, pick: () => this.askRemove('n', n.id) }]) : [] });
+      }
+      if (this.isSite(n)) {
+        const kids = this.desc(n.id, st); const u = this.usedSet(st);
+        const det = kids.map(c => ({ title: K.TAG[c.type] + ' ' + c.code + (c.type === 'tower' ? ' · ' + (c.name || '') : ' · ' + (c.model || '')), sub: c.type === 'radio' ? (st.links.filter(l => l.kind === 'wireless' && (l.a.n === c.id || l.b.n === c.id)).map(l => l.code + ' ⇢ ' + (this.markerOf(l.a.n === c.id ? l.b.n : l.a.n, st) || {}).code).join(', ') || 'sem enlace') : (c.type === 'tower' ? 'torre dentro do POP' : this.ports(c).filter(p => u[c.id + '|' + p.p]).length + ' de ' + this.ports(c).length + ' portas em uso'), hasRight: false, diag: c.type === 'dio' || c.type === 'olt', rm: g, rmAria: 'Remover ' + c.code, del: () => this.askRemove('n', c.id), pick: () => this.setFocus({ k: 'n', id: c.id }) }));
+        const start = []; kids.forEach(e => { if (this.isEq(e)) this.linksFromEq(e, st).forEach(x => start.push(x)); });
+        return Object.assign(common, { sub: 'Área ' + (n.area || '—') + ' · ' + this.coord(n.x, n.y), hasSum: true, sum: sumOf(), hasDetail: true, detTitle: 'DENTRO DESTE SITE (' + kids.length + ')', detail: det, canAdd: g, addTxt: '+ Equipamento / DIO', add: () => this.openEq(n.id),
+          hasChips: start.length > 0, chipsTitle: 'CABOS QUE SAEM DAQUI', chips: this.chipsOut(st, ob, start), acts: g ? [{ t: 'Mover', fg: t.ink, bd: t.border, pick: () => this.setState({ tool: 'mover', moveId: n.id }) }, { t: 'Remover', fg: t.danger, bd: t.danger, pick: () => this.askRemove('n', n.id) }] : [] });
+      }
+      const site = this.holder(n.id, st); const u = this.usedSet(st);
+      const ports = this.ports(n).filter(p => u[n.id + '|' + p.p]).map(p => { const uso = []; st.inner.forEach(x => { if (x.a.n === n.id && x.a.p === p.p) uso.push('→ ' + this.portTxt(x.b, st)); if (x.b.n === n.id && x.b.p === p.p) uso.push('← ' + this.portTxt(x.a, st)); }); st.links.forEach(l => { if ((l.a.n === n.id && l.a.p === p.p) || (l.b.n === n.id && l.b.p === p.p)) uso.push(l.code); }); return { title: p.t + (p.fam === 'pon' ? ' · ' + this.fmt(n.tx != null ? n.tx : 3) + ' dBm' : ''), sub: uso.join(' · '), hasRight: false, diag: false, rm: false, pick: p.fam === 'pon' ? () => this.setFocus({ k: 'pon', id: n.id, pon: p.p }) : () => {} }; });
+      st.links.filter(l => l.kind === 'wireless' && (l.a.n === n.id || l.b.n === n.id)).forEach(l => { const o = l.a.n === n.id ? l.b.n : l.a.n; ports.push({ title: 'sem fio · ' + l.code, sub: '⇢ ' + o + ' (' + (this.markerOf(o, st) || {}).code + ') · ' + this.km(this.plen(this.poly(l, st)) * K.MPX), hasRight: false, diag: false, rm: false, pick: () => this.setFocus({ k: 'l', id: l.id }) }); });
+      const start = this.linksFromEq(n, st);
+      return Object.assign(common, { sub: 'Dentro de ' + (site ? site.code : '') + ' · sem coordenada própria', hasSum: start.length > 0, sum: sumOf(), hasDetail: true, detTitle: 'PORTAS EM USO (' + ports.length + ')', detail: ports, canAdd: false,
+        hasChips: start.some(id => this.isFiberL(this.Lk(id, st) || {})), chipsTitle: 'CABOS QUE SAEM DAQUI', chips: this.chipsOut(st, ob, start), diag: n.type === 'dio' || n.type === 'olt', diagNote: n.type === 'dio' || n.type === 'olt',
+        acts: [{ t: '← ' + (site ? site.code : ''), fg: t.ink, bd: t.border, pick: () => this.setFocus({ k: 'n', id: site.id }) }].concat(g ? [{ t: 'Remover', fg: t.danger, bd: t.danger, pick: () => this.askRemove('n', n.id) }] : []) });
+    }
+    if (fo.k === 'pon') {
+      const n = this.N(fo.id, st); const start = this.linksFromEq(n, st, fo.pon);
+      return Object.assign(base, { tag: 'PON', code: n.code + ' · ' + fo.pon.replace('pon', 'PON '), name: n.model, sub: 'Potência de saída ' + this.fmt(n.tx != null ? n.tx : 3) + ' dBm · em ' + (this.markerOf(n.id, st) || {}).code, hasSum: true, sum: sumOf(), hasChips: true, chipsTitle: 'CABOS QUE SAEM DESTA PON', chips: this.chipsOut(st, ob, start), hasLog: false, acts: [{ t: '← ' + n.code, fg: t.ink, bd: t.border, pick: () => this.setFocus({ k: 'n', id: n.id }) }] });
+    }
+    if (fo.k === 'l') {
+      const l = this.Lk(fo.id, st); if (!l) return { isHome: true, obs: [], pend: [] }; const wire = l.kind === 'wireless'; const R = st.routes.find(r => r.id === l.route); const li = this.lenInfo(l, st);
+      const common = Object.assign(base, { hasEdit: g && l.kind !== 'wireless', edits: linkEdits(l), tag: K.LKTAG[l.kind] + (l.fo ? ' · ' + l.fo + 'FO' : ''), code: l.code, name: wire ? '' : (R ? R.id + ' ' + R.name : 'sem rota'), hasLife: true, life: K.LIFE[l.life] || '', lifeBg: lifeC(l.life).bg, lifeFg: lifeC(l.life).fg, isObs: !!ob.links[l.id], hasLog: !wire, log: logOf(l.id), canPend: !g, pendencia: () => this.openPend(l.id) });
+      if (wire) { return Object.assign(common, { sub: this.portTxt(l.a, st).split(' ·')[0] + ' (' + (this.markerOf(l.a.n, st) || {}).code + ') ⇢ ' + this.portTxt(l.b, st).split(' ·')[0] + ' (' + (this.markerOf(l.b.n, st) || {}).code + ') · ' + this.km(this.plen(this.poly(l, st)) * K.MPX) + ' em linha reta · sem traçado', acts: g ? [{ t: 'Remover', fg: t.danger, bd: t.danger, pick: () => this.askRemove('l', l.id) }] : [] }); }
+      const an = l.a.n ? this.N(l.a.n, st) : null; const dn = this.down(this.isFiberL(l) ? [l.id] : [], st);
+      const bn = l.b.n ? this.N(l.b.n, st) : null; const trail = bn && this.isBox(bn) ? this.trail(bn.id, st, ob, l.id) : (an && this.isBox(an) ? this.trail(an.id, st, ob) : []);
+      const det = [
+        { title: 'Ponta A · ' + this.portTxt(l.a, st), sub: 'sai com ' + this.fmt(this.srcPow(l.a, st, 0)) + ' dBm (previsto)', hasRight: false, diag: false, rm: false, pick: () => { if (l.a.n) this.setFocus({ k: 'n', id: l.a.n }); } },
+        { title: 'Ponta B · ' + this.portTxt(l.b, st), sub: l.b.n ? 'chega com ' + this.fmt(this.endPow(l, st, 0)) + ' dBm (previsto)' : 'pendente: arraste a ponta até uma caixa (Editar traçado)', hasRight: false, diag: false, rm: false, pick: () => { if (l.b.n) this.setFocus({ k: 'n', id: l.b.n }); } },
+        { title: 'Comprimento ' + this.km(li.total), sub: 'traçado ' + this.km(li.trac) + ' + reservas ' + li.res + ' m + folga ' + li.folga + '%' + (l.manual ? ' · manual' : ''), hasRight: false, diag: false, rm: false, pick: () => {} }
+      ].concat((l.res || []).map(r => ({ title: 'Reserva ' + r.m + ' m', sub: (() => { const q = this.resXY(l, r, st); return this.coord(q[0], q[1]); })(), hasRight: false, diag: false, rm: g, rmAria: 'Remover reserva', del: () => this.setLink(l.id, { res: l.res.filter(x => x.id !== r.id) }, 'reserva removida'), pick: () => {} })));
+      return Object.assign(common, { sub: this.km(li.total) + ' · ' + K.LK[l.kind] + (dn.nodes ? ' · ' + Object.keys(dn.nodes).length + ' caixa(s) dependem' : ''),
+        hasTrail: trail.length > 0, trail: trail, hasSum: true, sum: sumOf(), hasChips: false, hasFib: l.kind !== 'ethernet' && l.fo > 0, fibs: (() => { const ABNT = [['verde', '#16a34a'], ['amarelo', '#facc15'], ['branco', '#ffffff'], ['azul', '#2563eb'], ['vermelho', '#dc2626'], ['violeta', '#7c3aed'], ['marrom', '#8b5a2b'], ['rosa', '#ec4899'], ['preto', '#111111'], ['cinza', '#9ca3af'], ['laranja', '#f97316'], ['aqua', '#22d3ee']]; const pw = this.endPow(l, st, 0); const act = pw != null ? (l.fib || [1]) : []; const out = []; for (let i = 1; i <= Math.min(l.fo, 48); i++) { const c = ABNT[(i - 1) % 12]; const on = act.indexOf(i) >= 0; out.push({ n: String(i), col: c[1], fg: ['amarelo', 'branco', 'aqua'].indexOf(c[0]) >= 0 ? '#1c2430' : '#ffffff', op: on ? 1 : 0.35, ring: on ? '0 0 0 2px #ffffff, 0 0 0 4px #127a5b' : 'none', title: 'F' + i + ' ' + c[0] + (i > 12 ? ' (tubo ' + Math.ceil(i / 12) + ')' : '') + (on ? ' · ativa · chega com ' + this.fmt(pw) + ' dBm (previsto)' : ' · livre'), pick: () => {} }); } return out; })(), fibTxt: (() => { const ABNT = ['verde', 'amarelo', 'branco', 'azul', 'vermelho', 'violeta', 'marrom', 'rosa', 'preto', 'cinza', 'laranja', 'aqua']; const pw2 = this.endPow(l, st, 0); const act = pw2 != null ? (l.fib || [1]) : []; const bb = l.b.n ? (this.isBox(this.N(l.b.n, st)) ? this.N(l.b.n, st) : this.markerOf(l.b.n, st)) : null; return act.length ? act.map(i => 'F' + i + ' ' + ABNT[(i - 1) % 12]).join(', ') + ' → ' + (bb ? bb.code : 'ponta solta') + ' · chega com ' + this.fmt(pw2) + ' dBm (previsto) · ' + (l.fo - act.length) + ' livre(s)' : 'Nenhuma fibra com sinal: o cabo não está ligado a uma OLT.'; })(), hasDetail: true, detTitle: 'DETALHES', detail: det, canAdd: g, addTxt: '+ Reserva no meio do cabo', add: () => { const P = this.poly(l, st); const m = P[Math.floor(P.length / 2)]; this.openRes(l.id, P.length === 2 ? [Math.round((P[0][0] + P[1][0]) / 2), Math.round((P[0][1] + P[1][1]) / 2)] : m); },
+        acts: g ? [{ t: 'Editar traçado', fg: t.ink, bd: t.border, pick: () => this.setState({ tool: 'mover', moveId: l.id }) }, { t: 'Inverter sentido', fg: t.ink, bd: t.border, pick: () => this.invert(l.id) }, { t: 'Remover', fg: t.danger, bd: t.danger, pick: () => this.askRemove('l', l.id) }] : [] });
+    }
+    // rota, área, polígono
+    const ns = Object.keys(fs.N).map(id => this.N(id, st)).filter(Boolean);
+    const det = ns.filter(n => this.isBox(n) || this.isSite(n)).map(n => { const pv = this.isBox(n) ? this.boxPow(n, st) : null, ps = this.stat(pv), isO = !!ob.boxes[n.id]; return { title: K.TAG[n.type] + ' ' + n.code, sub: n.name || '', hasRight: this.isBox(n), right: isO ? 'obs' : this.fmt(pv), rBg: isO ? '#f59e0b' : ps.bg, rFg: isO ? '#1c2430' : ps.fg, diag: false, rm: false, pick: () => this.setFocus({ k: 'n', id: n.id }) }; });
+    const R = fo.k === 'route' ? st.routes.find(r => r.id === fo.id) : null;
+    return Object.assign(base, { tag: fo.k === 'route' ? 'ROTA' : 'ÁREA', code: fo.k === 'route' ? R.id : (fo.k === 'area' ? fo.id : 'Área desenhada'), name: R ? R.name : '', sub: fo.k === 'poly' ? 'Polígono com ' + fo.pts.length + ' cantos · salvar como área (cidade › bairro) é novo no backend' : (fo.k === 'area' ? 'Elementos cadastrados nesta área' : 'Cabos e caixas desta rota'),
+      hasSum: true, sum: sumOf(), hasDetail: true, detTitle: 'ELEMENTOS (' + det.length + ')', detail: det, canAdd: fo.k === 'poly' && g, addTxt: 'Salvar como área…', add: () => this.flash('No sistema: nomeia a área (ex.: Centro) e ela vira filtro e projeto'),
+      acts: [{ t: 'Exportar KML', fg: t.ink, bd: t.border, pick: () => this.flash('No sistema: exporta os elementos desta seleção em KML/CSV') }] });
+  }
+
+  chipsOut(st, ob, ids) {
+    const seen = {};
+    return ids.map(id => this.Lk(id, st)).filter(l => l && !seen[l.id] && (seen[l.id] = 1)).map(l => {
+      const R = st.routes.find(r => r.id === l.route); const b = l.b.n ? (this.isBox(this.N(l.b.n, st)) ? this.N(l.b.n, st) : this.markerOf(l.b.n, st)) : null;
+      return { code: l.code, name: this.k.LK[l.kind] + (l.fo ? ' ' + l.fo + 'FO' : ''), txt: '→ ' + (b ? b.code : 'ponta solta'), dot: l.kind === 'wireless' ? '#6d28d9' : (R ? R.color : '#64748b'), bd: 'solid', pick: () => this.setFocus({ k: 'l', id: l.id }) };
+    });
+  }
+  chipsDown(st, ob, startIds) {
+    const d = this.down(startIds, st); const t = this.T;
+    return Object.keys(d.nodes).map(id => this.N(id, st)).filter(n => n && (this.isBox(n) || this.isSite(n))).map(n => {
+      const pv = this.isBox(n) ? this.prevAt(n, st) : null, ps = this.stat(pv), isO = !!ob.boxes[n.id];
+      return { code: n.code, name: n.name || '', txt: this.isBox(n) ? this.fmt(pv) : 'site', dot: isO ? '#f59e0b' : (ps.k === 'ok' ? '#16a34a' : (ps.k === 'baixa' ? '#d97706' : (ps.k === 'abaixo' ? '#dc2626' : '#9ca3af'))), bd: n.life === 'projeto' ? 'dashed' : 'solid', pick: () => this.setFocus({ k: 'n', id: n.id }) };
+    });
+  }
+  formPanel(st, f) {
+    const K = this.k, u = this.usedSet(st);
+    const set = (k) => (e) => { const o = {}; o[k] = e.target.value; this.setState({ form: Object.assign({}, this.state.form, o) }); };
+    const S = (id, t, k, opts) => ({ id: 'ff-' + id, t: t, v: f[k] == null ? '' : String(f[k]), isSel: true, isTxt: false, opts: opts, on: set(k) });
+    const X = (id, t, k) => ({ id: 'ff-' + id, t: t, v: f[k] == null ? '' : String(f[k]), isSel: false, isTxt: true, opts: [], on: set(k) });
+    const LIFE = [{ v: 'ativo', t: 'Ativo' }, { v: 'projeto', t: 'Projeto' }];
+    let title = '', sub = '', fields = [], note = '', fLen = '';
+    if (f.kind === 'site') { title = f.stype === 'pop' ? 'NOVO POP' : 'NOVA TORRE'; sub = f.parent ? 'Dentro de ' + f.parent + '.' : 'Coordenada ' + this.coord(f.x, f.y) + '.'; fields = [X('cod', 'Código (novo campo)', 'code'), X('nome', 'Nome', 'name'), X('area', 'Área (cidade › bairro)', 'area'), S('sit', 'Situação', 'life', LIFE)]; }
+    if (f.kind === 'box') { title = f.bt === 'cto' ? 'NOVA CTO' : 'NOVA CEO'; sub = 'Coordenada ' + this.coord(f.x, f.y) + '.'; fields = [X('cod', 'Código (novo campo)', 'code'), X('nome', 'Nome', 'name')].concat(f.bt === 'cto' ? [S('cap', 'Capacidade', 'cap', [{ v: '4', t: '4 portas' }, { v: '8', t: '8 portas' }, { v: '16', t: '16 portas' }])] : []).concat([S('spl', 'Splitter inicial', 'spl', f.bt === 'cto' ? [{ v: '', t: 'Nenhum' }, { v: 'b8', t: '1x8 balanceado' }, { v: 'b16', t: '1x16 balanceado' }, { v: 'd10', t: '10/90 desbalanceado' }, { v: 'd30', t: '30/70 desbalanceado' }] : [{ v: '', t: 'Nenhum' }, { v: 'd10', t: '10/90' }, { v: 'd20', t: '20/80' }, { v: 'd50', t: '50/50' }, { v: 'b2', t: '1x2' }, { v: 'b4', t: '1x4' }]), X('area', 'Área (cidade › bairro)', 'area'), S('sit', 'Situação', 'life', LIFE)]);
+      if (f.near) { fields.push(S('sang', 'Sangria em ' + f.near.code, 'sang', [{ v: 'sim', t: 'Sim: dividir o cabo nesta caixa' }, { v: 'nao', t: 'Não: só colocar a caixa' }])); note = 'Sangria: o cabo vira ' + f.near.code + '-A e ' + f.near.code + '-B, com a caixa no meio. Novo no backend.'; } }
+    if (f.kind === 'cable') { const an = this.N(f.a, st), bn = f.b ? this.N(f.b, st) : null; title = f.mode === 'ethernet' ? 'NOVA LIGAÇÃO ETHERNET' : 'NOVO CABO DE FIBRA'; sub = 'Portas filtradas pelas regras: PON e DIO só em fibra; RJ45 só em ethernet; ocupada não aparece.';
+      fields = [X('cod', 'Código', 'code')].concat(f.mode === 'ethernet' ? [] : [S('lk', 'Tipo', 'lk', [{ v: 'backbone', t: 'Backbone' }, { v: 'distribuicao', t: 'Distribuição' }, { v: 'drop', t: 'Drop' }]), S('fo', 'Fibras', 'fo', ['1', '2', '6', '12', '24', '36', '48'].map(v => ({ v: v, t: v + 'FO' })))]).concat([S('pa', 'Ponta A · ' + an.code, 'ap', this.endOpts(f.a, 'a', f.mode, st))]).concat(bn ? [S('pb', 'Ponta B · ' + bn.code, 'bp', this.endOpts(f.b, 'b', f.mode, st))] : []).concat(f.mode === 'ethernet' ? [] : [S('rota', 'Rota (nova)', 'route', [{ v: '', t: 'Sem rota' }].concat(st.routes.map(r => ({ v: r.id, t: r.id + ' ' + r.name })))), X('folga', 'Folga %', 'folga'), S('rua', 'Traçado', 'rua', [{ v: 'estrada', t: 'Seguir a estrada (sugestão automática)' }, { v: 'livre', t: 'Livre (pelos pontos clicados)' }])]).concat([S('sit', 'Situação', 'life', LIFE)]);
+      note = (f.rua === 'estrada' && f.mode !== 'ethernet' ? 'Seguir a estrada: no sistema, o traçado é sugerido pelo serviço de rotas (OSRM, já existe no backend) e você ajusta os pontos. No protótipo não há mapa de ruas, então fica o traçado clicado. ' : '') + (!bn ? 'Ponta B solta: o cabo fica pendente até ser ligado a uma caixa (novo no backend).' : '');
+      const tmp = { kind: f.lk, a: { n: f.a }, b: f.b ? { n: f.b } : { n: null, xy: f.xy }, pts: f.pts, res: [], folga: f.folga, manual: null }; fLen = this.km(this.lenInfo(tmp, st).total); }
+    if (f.kind === 'radio') { title = 'NOVO ENLACE DE RÁDIO'; sub = 'Sem traçado e sem porta de fibra.'; fields = [X('cod', 'Código', 'code'), S('ra', 'Rádio em ' + f.a, 'ra', this.radios(f.a, st).map(r => ({ v: r.id, t: r.code + ' · ' + r.model }))), S('rb', 'Rádio em ' + f.b, 'rb', this.radios(f.b, st).map(r => ({ v: r.id, t: r.code + ' · ' + r.model }))), S('sit', 'Situação', 'life', LIFE)]; fLen = this.km(Math.hypot(this.xyOf(f.a, st)[0] - this.xyOf(f.b, st)[0], this.xyOf(f.a, st)[1] - this.xyOf(f.b, st)[1]) * K.MPX) + ' em linha reta'; }
+    if (f.kind === 'res') { title = f.rid ? 'RESERVA TÉCNICA' : 'NOVA RESERVA TÉCNICA'; sub = 'No cabo ' + f.lid + '; os metros somam no comprimento. A reserva acompanha o cabo se o traçado mudar.'; fields = [X('m', 'Metros', 'm')]; }
+    if (f.kind === 'eq') { title = 'NOVO EQUIPAMENTO NO SITE'; sub = 'Em ' + f.site + '. Portas vêm do modelo do catálogo; sem coordenada própria.'; const pOpts = [{ v: f.site, t: f.site }].concat(this.desc(f.site, st).filter(x => x.type === 'tower').map(x => ({ v: x.id, t: x.code + ' (torre)' })));
+      fields = [{ id: 'ff-et', t: 'Tipo', v: f.et, isSel: true, isTxt: false, opts: [['olt', 'OLT'], ['switch', 'Switch'], ['router', 'Roteador'], ['radio', 'Rádio'], ['server', 'Servidor'], ['dio', 'DIO'], ['other', 'Outro']].map(x => ({ v: x[0], t: x[1] })), on: (e) => { const v = e.target.value; const M = K.MODELS[v] || [['Outro', 1]]; this.setState({ form: Object.assign({}, this.state.form, { et: v, model: M[Math.min(1, M.length - 1)][0], code: this.nextCode(K.PFX[v], this.state, 2) }) }); } },
+        S('mod', 'Modelo (catálogo)', 'model', (K.MODELS[f.et] || []).map(m => ({ v: m[0], t: m[0] }))), X('cod', 'Código', 'code'), S('par', 'Dentro de', 'parent', pOpts)]; }
+    if (f.kind === 'spl') { const box = this.N(f.box, st); title = 'NOVO SPLITTER'; sub = 'Em ' + f.box + '.'; const inOpts = [{ v: 'entrada', t: 'Cabo que chega na caixa' }]; (box.spl || []).forEach(s => { if (s.k === 'desb') ['o1', 'o2'].forEach(o => { if (!u[box.id + '|' + s.id + ':' + o]) inOpts.push({ v: s.id + ':' + o, t: s.id + ' · saída ' + (o === 'o1' ? s.r : 100 - s.r) + '%' }); }); else for (let i = 1; i <= s.r; i++) if (!u[box.id + '|' + s.id + ':p' + i]) inOpts.push({ v: s.id + ':p' + i, t: s.id + ' · porta ' + i }); });
+      fields = [{ id: 'ff-sk', t: 'Tipo', v: f.sk, isSel: true, isTxt: false, opts: [{ v: 'bal', t: 'Balanceado' }, { v: 'desb', t: 'Desbalanceado' }], on: (e) => { const v = e.target.value; this.setState({ form: Object.assign({}, this.state.form, { sk: v, r: v === 'bal' ? '8' : '10' }) }); } },
+        S('r', 'Razão', 'r', f.sk === 'desb' ? [5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map(r => ({ v: String(r), t: r + '/' + (100 - r) + ' (' + this.dec(K.DESB[r][0]) + ' / ' + this.dec(K.DESB[r][1]) + ' dB)' })) : [2, 4, 8, 16, 32, 64].map(r => ({ v: String(r), t: '1x' + r + ' (' + this.dec(K.BAL[r]) + ' dB)' }))), S('in', 'Entrada', 'inn', inOpts)]; }
+    if (f.kind === 'pend') { title = 'PENDÊNCIA DE CAMPO'; sub = 'Em ' + f.ref + '. Vai para a fila do gestor; a rede não é alterada.'; fields = [S('tp', 'Tipo', 'tipo', [{ v: 'divergencia', t: 'Divergência com o cadastro' }, { v: 'dano', t: 'Caixa ou cabo danificado' }, { v: 'sugestao', t: 'Sugestão' }]), X('tx', 'Descrição', 'txt')]; note = 'Novo no backend (decidido em 23/11): o técnico registra, o gestor corrige.'; }
+    const hasDel = f.kind === 'res' && !!f.rid;
+    return { hasDel: hasDel, del: () => { const l = this.Lk(f.lid, st); this.rec(f.lid, 'reserva removida'); this.setLink(f.lid, { res: (l.res || []).filter(x => x.id !== f.rid) }); this.setState({ form: null }); }, isForm: true, fTitle: title, fSub: sub, fields: fields, hasNote: !!note, note: note, fLenOn: !!fLen, fLen: fLen, save: () => this.saveForm(), cancel: () => this.setState({ form: null, tool: st.tool === 'mover' ? 'sel' : st.tool }) };
+  }
+}
+</script>
+</body>
+</html>

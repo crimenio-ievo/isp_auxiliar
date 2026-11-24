@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editor da caixa — CTO-014</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#127a5b}a:hover{color:#0d5c44}
+button,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: {{t.page}}; color: {{t.ink}}">
+
+  <header style="height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 16px; box-sizing: border-box; border-bottom: 1px solid {{t.border}}; background: {{t.card}}">
+    <a href="MapaV3.dc.html" style="height: 36px; display: inline-flex; align-items: center; box-sizing: border-box; padding: 0 12px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer">← Voltar ao mapa</a>
+    <div style="display: flex; flex-direction: column; min-width: 0">
+      <span style="font-size: 11px; color: {{t.muted}}">Mapa › Rede Centro › Rota R-03</span>
+      <span style="font-size: 16px; font-weight: 700; white-space: nowrap">CTO-014 <span style="font-weight: 400; font-size: 13px; color: {{t.muted}}">· caixa de atendimento (exemplo)</span></span>
+    </div>
+    <div role="tablist" aria-label="Vista" style="display: flex; gap: 2px; padding: 3px; margin-left: 12px; border-radius: 8px; border: 1px solid {{t.border}}; background: {{t.page}}">
+      <button role="tab" onClick="{{tabs.editor.pick}}" style="height: 30px; padding: 0 14px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: {{tabs.editor.bg}}; color: {{tabs.editor.fg}}">Editor</button>
+      <button role="tab" onClick="{{tabs.plan.pick}}" style="height: 30px; padding: 0 14px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: {{tabs.plan.bg}}; color: {{tabs.plan.fg}}">Planilha de fusão</button>
+    </div>
+    <div style="flex: 1"></div>
+    <span style="height: 26px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{status.bg}}; color: {{status.fg}}">{{status.txt}}</span>
+    <button onClick="{{salvar}}" style="height: 36px; padding: 0 18px; border-radius: 6px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; font-size: 13px; font-weight: 700; cursor: pointer">Salvar</button>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: flex">
+
+    <sc-if value="{{isEditor}}" hint-placeholder-val="{{ true }}">
+    <nav aria-label="Ferramentas do editor" style="width: 76px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; box-sizing: border-box; border-right: 1px solid {{t.border}}; background: {{t.card}}">
+      <button title="Selecionar (V)" aria-label="Selecionar" onClick="{{tb.select.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.select.bd}}; background: {{tb.select.bg}}; color: {{tb.select.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l13 8-6 1.5L9 19z"></path></svg>Selecionar</button>
+      <div style="width: 40px; height: 1px; margin: 4px 0; background: {{t.border}}"></div>
+      <button title="Fusão (F)" aria-label="Fusão" onClick="{{tb.fusao.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.fusao.bd}}; background: {{tb.fusao.bg}}; color: {{tb.fusao.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12h7M15 12h7"></path><rect x="9" y="9" width="6" height="6" rx="1"></rect></svg>Fusão</button>
+      <button title="Conector (C)" aria-label="Conector" onClick="{{tb.conector.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.conector.bd}}; background: {{tb.conector.bg}}; color: {{tb.conector.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12h7M15 12h7M8 7h2v10H8M16 7h-2v10h2"></path></svg>Conector</button>
+      <button title="Passante (P)" aria-label="Passante" onClick="{{tb.passante.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.passante.bd}}; background: {{tb.passante.bg}}; color: {{tb.passante.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12h20"></path><circle cx="12" cy="12" r="2" fill="currentColor"></circle></svg>Passante</button>
+      <div style="width: 40px; height: 1px; margin: 4px 0; background: {{t.border}}"></div>
+      <button title="Splitter (S)" aria-label="Splitter" onClick="{{tb.splitter.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.splitter.bd}}; background: {{tb.splitter.bg}}; color: {{tb.splitter.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L17 5v14z M17 8h4M17 16h4"></path></svg>Splitter</button>
+      <button title="Cabo da caixa" aria-label="Cabo" onClick="{{tb.cabo.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.cabo.bd}}; background: {{tb.cabo.bg}}; color: {{tb.cabo.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="2"></rect><path d="M15 9h3M15 12h3M15 15h3M20 6v4M18 8h4"></path></svg>Cabo</button>
+      <div style="width: 40px; height: 1px; margin: 4px 0; background: {{t.border}}"></div>
+      <button title="Remover (R)" aria-label="Remover" onClick="{{tb.remover.pick}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid {{tb.remover.bd}}; background: {{tb.remover.bg}}; color: {{tb.remover.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>Remover</button>
+      <div style="flex: 1"></div>
+      <button title="Volta à disposição automática" aria-label="Reorganizar" onClick="{{reorg}}" style="width: 62px; height: 54px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: {{t.ink}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1"></rect><rect x="14" y="4" width="7" height="7" rx="1"></rect><rect x="14" y="13" width="7" height="7" rx="1"></rect></svg>Reorganizar</button>
+    </nav>
+    </sc-if>
+
+    <main style="flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column">
+
+      <sc-if value="{{isEditor}}" hint-placeholder-val="{{ true }}">
+      <div tabIndex="0" aria-label="Diagrama da caixa — arraste de um pino a outro para ligar" onMouseDown="{{vp.down}}" onMouseMove="{{vp.move}}" onMouseUp="{{vp.up}}" onMouseLeave="{{vp.up}}" onWheel="{{vp.wheel}}" onKeyDown="{{vp.key}}" style="flex: 1; position: relative; overflow: hidden; outline: none; user-select: none; cursor: {{vp.cursor}}; background-color: {{t.canvas}}; background-image: radial-gradient({{t.dots}} 1px, transparent 1.3px); background-size: {{vp.grid}}px {{vp.grid}}px; background-position: {{vp.gridPos}}">
+
+        <div style="position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: translate({{vp.panX}}px, {{vp.panY}}px) scale({{vp.zoom}})">
+
+          <sc-for list="{{lines}}" as="l" hint-placeholder-count="6">
+            <svg width="2400" height="1600" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none">
+              <path d="{{l.d}}" fill="none" stroke="{{l.halo}}" style="stroke-width: {{l.hw}}px; opacity: {{l.hop}}; stroke-linejoin: round; stroke-linecap: round"></path>
+              <path d="{{l.d1}}" fill="none" stroke="{{l.c1}}" style="stroke-width: {{l.w}}px; opacity: {{l.op}}; stroke-linejoin: round"></path>
+              <path d="{{l.d2}}" fill="none" stroke="{{l.c2}}" style="stroke-width: {{l.w}}px; opacity: {{l.op}}; stroke-linejoin: round"></path>
+              <path d="{{l.d}}" fill="none" stroke="transparent" onMouseDown="{{l.down}}" onContextMenu="{{l.ctx}}" style="stroke-width: 14px; pointer-events: stroke; cursor: pointer"></path>
+            </svg>
+          </sc-for>
+          <sc-if value="{{temp.on}}" hint-placeholder-val="{{ false }}">
+            <svg width="2400" height="1600" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none">
+              <path d="{{temp.d}}" fill="none" stroke="{{t.primary}}" style="stroke-width: 2.5px; stroke-dasharray: 6 5"></path>
+            </svg>
+          </sc-if>
+
+          <sc-for list="{{blocks}}" as="b" hint-placeholder-count="3">
+            <div onMouseDown="{{b.down}}" style="position: absolute; left: {{b.x}}px; top: {{b.y}}px; width: 230px; height: {{b.h}}px; box-sizing: border-box; cursor: move; border-radius: 10px; border: {{b.bd}}; background: {{t.card}}; box-shadow: 0 1px 3px {{t.shadow}}">
+              <div style="height: 52px; box-sizing: border-box; padding: 8px 12px 0; border-bottom: 1px solid {{t.border}}">
+                <div style="display: flex; align-items: center; gap: 6px">
+                  <span style="font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 1px 6px; border-radius: 999px; background: {{t.page}}; color: {{t.muted}}">{{b.tag}}</span>
+                  <span style="font-size: 14px; font-weight: 700">{{b.code}}</span>
+                </div>
+                <div style="font-size: 11px; margin-top: 3px; color: {{t.muted}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.sub}}</div>
+              </div>
+              <sc-for list="{{b.rows}}" as="r" hint-placeholder-count="12">
+                <div style="height: 28px; display: flex; flex-direction: {{b.flow}}; align-items: center; gap: 6px; padding: 0 18px 0 12px; box-sizing: border-box; font-size: 11.5px; opacity: {{r.op}}">
+                  <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: {{b.align}}"><b style="font-weight: 600">{{r.name}}</b> <span style="color: {{t.muted}}">{{r.dest}}</span></span>
+                  <span style="width: 40px; flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 600; text-align: {{b.dbAlign}}; color: {{t.signal}}">{{r.dbm}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+
+          <sc-for list="{{splitters}}" as="s" hint-placeholder-count="1">
+            <div onMouseDown="{{s.down}}" style="position: absolute; left: {{s.x}}px; top: {{s.y}}px; width: 110px; height: {{s.h}}px; cursor: move">
+              <svg width="110" height="{{s.h}}" style="position: absolute; left: 0; top: 0; overflow: visible" aria-hidden="true">
+                <polygon points="{{s.pts}}" fill="{{t.splitFill}}" stroke="{{s.bd}}" style="stroke-width: {{s.sw}}px; stroke-linejoin: round"></polygon>
+              </svg>
+              <span style="position: absolute; left: 0; top: -22px; white-space: nowrap; font-size: 11px; font-weight: 700; color: {{t.split}}">{{s.code}} · balanceado</span>
+              <span style="position: absolute; left: 52px; top: {{s.mid}}px; font-size: 14px; font-weight: 700; color: {{t.split}}">{{s.ratio}}</span>
+              <sc-if value="{{s.inOn}}" hint-placeholder-val="{{ true }}">
+                <span style="position: absolute; left: -58px; top: {{s.inY}}px; width: 50px; text-align: right; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; color: {{t.signal}}">{{s.inTxt}}</span>
+              </sc-if>
+              <sc-for list="{{s.outs}}" as="o" hint-placeholder-count="8">
+                <span style="position: absolute; left: 116px; top: {{o.y}}px; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; padding: 0 3px; border-radius: 3px; background: {{t.labelBg}}; color: {{t.signal}}">{{o.txt}}</span>
+              </sc-for>
+            </div>
+          </sc-for>
+
+          <sc-for list="{{marks}}" as="m" hint-placeholder-count="6">
+            <sc-if value="{{m.fus}}" hint-placeholder-val="{{ true }}">
+              <button aria-label="{{m.aria}}" title="{{m.aria}}" onMouseDown="{{m.down}}" onContextMenu="{{m.ctx}}" style="position: absolute; left: {{m.bx}}px; top: {{m.by}}px; width: 16px; height: 16px; padding: 0; box-sizing: border-box; border-radius: 3px; border: 2px solid {{m.ring}}; background: {{t.card}}; cursor: pointer; opacity: {{m.op}}; box-shadow: {{m.sh}}"></button>
+            </sc-if>
+            <sc-if value="{{m.con}}" hint-placeholder-val="{{ false }}">
+              <button aria-label="{{m.aria}}" title="{{m.aria}}" onMouseDown="{{m.down}}" onContextMenu="{{m.ctx}}" style="position: absolute; left: {{m.bx}}px; top: {{m.by}}px; width: 18px; height: 16px; padding: 0; box-sizing: border-box; border: 0; border-left: 3px solid {{m.ring}}; border-right: 3px solid {{m.ring}}; background: {{t.card}}; cursor: pointer; opacity: {{m.op}}; box-shadow: {{m.sh}}"></button>
+            </sc-if>
+            <sc-if value="{{m.pas}}" hint-placeholder-val="{{ false }}">
+              <button aria-label="{{m.aria}}" title="{{m.aria}}" onMouseDown="{{m.down}}" onContextMenu="{{m.ctx}}" style="position: absolute; left: {{m.bx}}px; top: {{m.by}}px; width: 10px; height: 10px; padding: 0; box-sizing: border-box; border-radius: 999px; border: 0; background: {{m.ring}}; cursor: pointer; opacity: {{m.op}}; box-shadow: {{m.sh}}"></button>
+            </sc-if>
+          </sc-for>
+
+          <sc-for list="{{pins}}" as="p" hint-placeholder-count="12">
+            <button aria-label="{{p.aria}}" title="{{p.aria}}" onMouseDown="{{p.down}}" onMouseUp="{{p.up}}" style="position: absolute; left: {{p.l}}px; top: {{p.tp}}px; width: 20px; height: 20px; padding: 0; box-sizing: border-box; border-radius: 999px; border: {{p.bd}}; background: {{p.bg}}; color: {{p.fg}}; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: crosshair; opacity: {{p.op}}; box-shadow: {{p.sh}}">{{p.num}}</button>
+          </sc-for>
+        </div>
+
+        <div style="position: absolute; left: 12px; top: 10px; max-width: 70%; padding: 6px 10px; border-radius: 6px; font-size: 12px; pointer-events: none; background: {{t.card}}; color: {{t.muted}}; border: 1px solid {{t.border}}">{{hint}}</div>
+
+        <div style="position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 8px; background: {{t.card}}; border: 1px solid {{t.border}}">
+          <button aria-label="Diminuir zoom" onClick="{{zoom.out}}" style="width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 18px; cursor: pointer">−</button>
+          <span style="min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: {{t.muted}}">{{zoom.pct}}</span>
+          <button aria-label="Aumentar zoom" onClick="{{zoom.in}}" style="width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 18px; cursor: pointer">+</button>
+          <button onClick="{{zoom.fit}}" style="height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: {{t.ink}}; font-size: 12px; font-weight: 600; cursor: pointer">Enquadrar</button>
+        </div>
+
+        <sc-if value="{{cabos.open}}" hint-placeholder-val="{{ false }}">
+          <div onMouseDown="{{stop}}" style="position: absolute; left: 10px; top: 46px; width: 320px; padding: 12px; box-sizing: border-box; border-radius: 10px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 8px 24px {{t.shadow}}">
+            <div style="font-size: 13px; font-weight: 700">Cabos que chegam nesta caixa</div>
+            <div style="font-size: 11.5px; margin: 2px 0 10px; color: {{t.muted}}">Vêm do mapa. Cabo que não está ligado à caixa no mapa não entra aqui.</div>
+            <sc-for list="{{cabos.list}}" as="c" hint-placeholder-count="3">
+              <div style="display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid {{t.border}}">
+                <div style="flex: 1; min-width: 0">
+                  <div style="font-size: 13px; font-weight: 600">{{c.code}}</div>
+                  <div style="font-size: 11.5px; color: {{t.muted}}">{{c.desc}}</div>
+                </div>
+                <sc-if value="{{c.canAdd}}" hint-placeholder-val="{{ false }}">
+                  <button onClick="{{c.add}}" style="height: 30px; padding: 0 10px; border-radius: 6px; border: 0; background: {{t.primary}}; color: {{t.onPrimary}}; font-size: 12px; font-weight: 700; cursor: pointer">Posicionar</button>
+                </sc-if>
+                <sc-if value="{{c.inBox}}" hint-placeholder-val="{{ true }}">
+                  <span style="font-size: 11.5px; color: {{t.muted}}">no diagrama</span>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{menu.open}}" hint-placeholder-val="{{ false }}">
+          <div role="menu" onMouseDown="{{stop}}" style="position: absolute; left: {{menu.x}}px; top: {{menu.y}}px; width: 230px; padding: 6px; box-sizing: border-box; border-radius: 8px; background: {{t.card}}; border: 1px solid {{t.border}}; box-shadow: 0 8px 24px {{t.shadow}}">
+            <div style="padding: 4px 8px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">EMENDA — {{menu.atual}}</div>
+            <sc-for list="{{menu.items}}" as="it" hint-placeholder-count="3">
+              <button role="menuitem" onClick="{{it.pick}}" style="width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: 6px; text-align: left; font-size: 13px; cursor: pointer; background: {{it.bg}}; color: {{t.ink}}"><span style="width: 14px; font-weight: 700; color: {{t.primary}}">{{it.check}}</span>{{it.txt}}</button>
+            </sc-for>
+            <div style="height: 1px; margin: 6px 4px; background: {{t.border}}"></div>
+            <button role="menuitem" onClick="{{menu.del}}" style="width: 100%; height: 32px; display: flex; align-items: center; padding: 0 8px 0 30px; border: 0; border-radius: 6px; text-align: left; font-size: 13px; cursor: pointer; background: transparent; color: {{t.danger}}">Excluir conexão</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{toast.on}}" hint-placeholder-val="{{ false }}">
+          <div role="status" style="position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 80%; padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; pointer-events: none; background: {{t.ink}}; color: {{t.card}}">{{toast.txt}}</div>
+        </sc-if>
+      </div>
+      </sc-if>
+
+      <sc-if value="{{isPlan}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; overflow: auto; padding: 24px 28px; box-sizing: border-box">
+        <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 14px">
+          <h2 style="margin: 0; font-size: 18px">Planilha de fusão — CTO-014</h2>
+          <span style="font-size: 13px; color: {{t.muted}}">{{plan.resumo}}</span>
+          <div style="flex: 1"></div>
+          <button onClick="{{imprimir}}" style="height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}; font-size: 13px; font-weight: 600; cursor: pointer">Imprimir</button>
+        </div>
+        <div style="overflow-x: auto; border-radius: 10px; border: 1px solid {{t.border}}; background: {{t.card}}">
+          <div style="min-width: 760px; display: grid; grid-template-columns: 44px 1.3fr 1.3fr 130px 80px 110px 110px; align-items: center; height: 36px; padding: 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: {{t.muted}}">
+            <span>#</span><span>PONTA A</span><span>PONTA B</span><span>EMENDA</span><span>PERDA</span><span>dBm EST. (B)</span><span></span>
+          </div>
+          <sc-for list="{{plan.rows}}" as="r" hint-placeholder-count="10">
+            <div style="min-width: 760px; display: grid; grid-template-columns: 44px 1.3fr 1.3fr 130px 80px 110px 110px; align-items: center; height: 34px; padding: 0 12px; font-size: 13px; border-top: 1px solid {{t.border}}; color: {{r.fg}}">
+              <span style="font-variant-numeric: tabular-nums">{{r.n}}</span>
+              <span>{{r.a}}</span>
+              <span>{{r.b}}</span>
+              <span>{{r.tipo}}</span>
+              <span style="font-variant-numeric: tabular-nums">{{r.perda}}</span>
+              <span style="font-variant-numeric: tabular-nums; font-weight: 600">{{r.dbm}}</span>
+              <button onClick="{{r.ver}}" style="justify-self: end; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid {{t.border}}; background: transparent; color: {{t.ink}}; font-size: 12px; cursor: pointer">Ver no editor</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+    </main>
+
+    <aside aria-label="Propriedades" style="width: 300px; flex-shrink: 0; overflow: auto; padding: 18px 18px 24px; box-sizing: border-box; border-left: 1px solid {{t.border}}; background: {{t.card}}">
+
+      <sc-if value="{{panel.none}}" hint-placeholder-val="{{ true }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">CAIXA</div>
+        <div style="font-size: 18px; font-weight: 700; margin-top: 2px">CTO-014</div>
+        <div style="font-size: 13px; color: {{t.muted}}">{{panel.capTxt}}</div>
+        <div style="margin-top: 16px; padding: 12px; border-radius: 10px; background: {{t.page}}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">POTÊNCIA DE ENTRADA (EST.)</div>
+          <div style="font-size: 22px; font-weight: 700; margin-top: 2px; color: {{t.signal}}">{{panel.entrada}} <span style="font-size: 13px; font-weight: 600">dBm</span></div>
+          <div style="font-size: 12px; color: {{t.muted}}">CB-002 · F1 verde → SP-1</div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px">
+          <div style="padding: 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 20px; font-weight: 700">{{panel.nFus}}</div><div style="font-size: 12px; color: {{t.muted}}">fusões</div></div>
+          <div style="padding: 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 20px; font-weight: 700">{{panel.nCon}}</div><div style="font-size: 12px; color: {{t.muted}}">conectores</div></div>
+          <div style="padding: 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 20px; font-weight: 700">{{panel.nPas}}</div><div style="font-size: 12px; color: {{t.muted}}">passantes</div></div>
+          <div style="padding: 10px; border-radius: 8px; border: 1px solid {{t.border}}"><div style="font-size: 20px; font-weight: 700">{{panel.nLivres}}</div><div style="font-size: 12px; color: {{t.muted}}">portas livres</div></div>
+        </div>
+        <p style="font-size: 13px; line-height: 19px; margin: 16px 0 0; color: {{t.muted}}">Clique numa fibra, marcador, cabo ou splitter para ver os detalhes. Botão direito no marcador troca o tipo de emenda.</p>
+        <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid {{t.border}}">
+          <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-bottom: 8px; color: {{t.muted}}">LEGENDA</div>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; height: 24px"><span style="width: 12px; height: 12px; box-sizing: border-box; border: 2px solid {{t.ink}}; border-radius: 2px"></span>fusão · 0,2 dB</div>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; height: 24px"><span style="width: 12px; height: 12px; box-sizing: border-box; border-left: 3px solid {{t.ink}}; border-right: 3px solid {{t.ink}}"></span>conectorizado · 0,35 dB</div>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; height: 24px"><span style="width: 12px; display: flex; justify-content: center"><span style="width: 7px; height: 7px; border-radius: 999px; background: {{t.ink}}"></span></span>passante · 0 dB, linha fina</div>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; height: 24px"><span style="width: 12px; height: 12px; box-sizing: border-box; border: 2px dashed {{t.muted}}; border-radius: 999px"></span>fibra livre</div>
+          <div style="font-size: 11.5px; line-height: 16px; margin-top: 6px; color: {{t.muted}}">Passe o mouse no símbolo para ver tipo e perda. dBm estimado por perdas de catálogo; não é leitura da ONU.</div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{panel.isLink}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">LIGAÇÃO</div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px">
+          <div><div style="font-size: 11px; color: {{t.muted}}">Função</div><div style="font-size: 14px; font-weight: 600">{{panel.funcao}}</div></div>
+          <div><div style="font-size: 11px; color: {{t.muted}}">Perda aplicada</div><div style="font-size: 14px; font-weight: 600">{{panel.perda}}</div></div>
+        </div>
+        <div style="margin-top: 12px; font-size: 11px; color: {{t.muted}}">Ponto A</div>
+        <div style="font-size: 14px; font-weight: 600">{{panel.a}}</div>
+        <div style="font-size: 12px; color: {{t.signal}}">{{panel.pa}}</div>
+        <div style="margin-top: 10px; font-size: 11px; color: {{t.muted}}">Ponto B</div>
+        <div style="font-size: 14px; font-weight: 600">{{panel.b}}</div>
+        <div style="font-size: 12px; color: {{t.signal}}">{{panel.pb}}</div>
+        <label for="tipo-emenda" style="display: block; margin-top: 16px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">COMO ESTÁ EMENDADO</label>
+        <select id="tipo-emenda" value="{{panel.type}}" onChange="{{panel.onType}}" style="width: 100%; height: 36px; margin-top: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}">
+          <option value="fusao">Fusão (0,2 dB)</option>
+          <option value="conector">Conectorizado (0,35 dB)</option>
+          <option value="passante">Passante / sem emenda (0 dB)</option>
+        </select>
+        <div style="margin-top: 16px; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 18px; background: {{t.page}}; color: {{t.ink}}">{{panel.caminho}}</div>
+        <button onClick="{{panel.del}}" style="width: 100%; height: 36px; margin-top: 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: transparent; border: 1px solid {{t.danger}}; color: {{t.danger}}">Excluir conexão</button>
+      </sc-if>
+
+      <sc-if value="{{panel.isSplitter}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">SPLITTER</div>
+        <div style="font-size: 18px; font-weight: 700; margin-top: 2px">{{panel.code}}</div>
+        <div style="font-size: 13px; color: {{t.muted}}">Balanceado · {{panel.usadas}}</div>
+        <label for="razao-splitter" style="display: block; margin-top: 16px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">RAZÃO</label>
+        <select id="razao-splitter" value="{{panel.ratio}}" onChange="{{panel.onRatio}}" style="width: 100%; height: 36px; margin-top: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}">
+          <option value="2">1x2 (3,7 dB)</option>
+          <option value="4">1x4 (7,3 dB)</option>
+          <option value="8">1x8 (10,5 dB)</option>
+          <option value="16">1x16 (13,7 dB)</option>
+        </select>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px">
+          <div><div style="font-size: 11px; color: {{t.muted}}">Entrada (est.)</div><div style="font-size: 14px; font-weight: 600; color: {{t.signal}}">{{panel.pin}}</div></div>
+          <div><div style="font-size: 11px; color: {{t.muted}}">Cada saída (est.)</div><div style="font-size: 14px; font-weight: 600; color: {{t.signal}}">{{panel.pout}}</div></div>
+        </div>
+        <button onClick="{{panel.del}}" style="width: 100%; height: 36px; margin-top: 18px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: transparent; border: 1px solid {{t.danger}}; color: {{t.danger}}">Remover splitter</button>
+      </sc-if>
+
+      <sc-if value="{{panel.isBlock}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">{{panel.kindTxt}}</div>
+        <div style="font-size: 18px; font-weight: 700; margin-top: 2px">{{panel.code}}</div>
+        <div style="font-size: 13px; color: {{t.muted}}">{{panel.title}}</div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px">
+          <div><div style="font-size: 11px; color: {{t.muted}}">Fibras / portas</div><div style="font-size: 14px; font-weight: 600">{{panel.foTxt}}</div></div>
+          <div><div style="font-size: 11px; color: {{t.muted}}">Ocupadas</div><div style="font-size: 14px; font-weight: 600">{{panel.ocup}}</div></div>
+        </div>
+        <sc-if value="{{panel.isPorts}}" hint-placeholder-val="{{ false }}">
+          <label for="qtd-portas" style="display: block; margin-top: 16px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: {{t.muted}}">CAPACIDADE DA CTO</label>
+          <select id="qtd-portas" value="{{panel.fo}}" onChange="{{panel.onPorts}}" style="width: 100%; height: 36px; margin-top: 6px; padding: 0 8px; border-radius: 6px; font-size: 13px; border: 1px solid {{t.border}}; background: {{t.card}}; color: {{t.ink}}">
+            <option value="4">4 portas</option>
+            <option value="8">8 portas</option>
+            <option value="16">16 portas</option>
+          </select>
+        </sc-if>
+        <p style="font-size: 12.5px; line-height: 18px; margin: 14px 0 0; color: {{t.muted}}">Arraste o bloco para mover. Reorganizar devolve à disposição automática.</p>
+        <sc-if value="{{panel.canRemove}}" hint-placeholder-val="{{ true }}">
+          <button onClick="{{panel.del}}" style="width: 100%; height: 36px; margin-top: 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; background: transparent; border: 1px solid {{t.danger}}; color: {{t.danger}}">Tirar da caixa</button>
+          <div style="font-size: 11.5px; margin-top: 6px; color: {{t.muted}}">O cabo continua no mapa; só sai deste diagrama.</div>
+        </sc-if>
+      </sc-if>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["claro","escuro"],"default":"claro"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.k = {
+      FIB: [['verde','#15803d'],['amarelo','#facc15'],['branco','#ffffff'],['azul','#2563eb'],['vermelho','#dc2626'],['violeta','#7c3aed'],['marrom','#8b5a2b'],['rosa','#ec4899'],['preto','#111111'],['cinza','#9ca3af'],['laranja','#f97316'],['aqua','#22d3ee']],
+      LOSS: { fusao: 0.2, conector: 0.35, passante: 0 },
+      NOME: { fusao: 'Fusão', conector: 'Conectorizado', passante: 'Passante / sem emenda' },
+      CURTO: { fusao: 'fusão', conector: 'conector', passante: 'passante' },
+      SPL: { 2: 3.7, 4: 7.3, 8: 10.5, 16: 13.7 },
+      BASE: { in: { 1: -10.0, 2: -12.4, 3: -11.8 } },
+      CLI: ['cliente-01', 'cliente-02', 'cliente-03', 'cliente-04', 'cliente-05'],
+      CABOS: [
+        { id: 'in', code: 'CB-002', desc: '12FO · vem da CEO-03' },
+        { id: 'out', code: 'CB-004', desc: '12FO · segue p/ CTO-015' },
+        { id: 'cb7', code: 'CB-007', desc: '6FO · segue p/ CTO-016', spec: { id: 'cb7', kind: 'cable', code: 'CB-007', title: 'Saída · segue p/ CTO-016', fo: 6, dir: 'out' } }
+      ],
+      HINT: {
+        select: 'Arraste de um pino a outro para ligar · clique numa fibra para ver o caminho · botão direito no marcador troca o tipo',
+        fusao: 'Fusão ativa — arraste pino → pino, ou clique numa ligação para virar fusão · Esc volta',
+        conector: 'Conector ativo — arraste pino → pino, ou clique numa ligação para conectorizar · Esc volta',
+        passante: 'Passante ativo — fibra que atravessa sem emenda (0 dB) · Esc volta',
+        splitter: 'Clique num espaço vazio para posicionar um splitter 1x2 · Esc cancela',
+        remover: 'Clique numa ligação para excluir · cabo e splitter se removem pelo painel à direita'
+      }
+    };
+    this.state = this.fresh();
+  }
+
+  componentWillUnmount() { clearTimeout(this._tt); }
+
+  fresh() {
+    const links = [{ id: 'L1', a: 'in:1', b: 'sp1:in', type: 'fusao' }];
+    for (let k = 2; k <= 12; k++) links.push({ id: 'L' + k, a: 'in:' + k, b: 'out:' + k, type: 'passante' });
+    for (let k = 1; k <= 5; k++) links.push({ id: 'S' + k, a: 'sp1:o' + k, b: 'ports:' + k, type: 'conector' });
+    return {
+      tool: 'select', view: 'editor', zoom: 1, panX: 24, panY: 16,
+      blocks: this.layoutBlocks(), splitters: [{ id: 'sp1', code: 'SP-1', ratio: 8, x: 470, y: 490 }], links: links,
+      sel: null, menu: null, drag: null, cursor: null, toast: null, seq: 1, pending: null, cabos: false, dirty: false
+    };
+  }
+
+  layoutBlocks() {
+    return [
+      { id: 'in', kind: 'cable', code: 'CB-002', title: 'Entrada · vem da CEO-03', fo: 12, dir: 'in', side: 'right', x: 40, y: 30 },
+      { id: 'out', kind: 'cable', code: 'CB-004', title: 'Saída · segue p/ CTO-015', fo: 12, dir: 'out', side: 'left', x: 780, y: 30 },
+      { id: 'ports', kind: 'ports', code: 'CTO-014', title: 'Portas de atendimento · SC/APC', fo: 8, dir: 'out', side: 'left', x: 780, y: 452 }
+    ];
+  }
+
+  /* ---------- geometria e regras ---------- */
+  bh(b) { return 52 + b.fo * 28 + 10; }
+  sh(s) { return s.ratio * 28 + 28; }
+  blk(id, st) { return st.blocks.find(b => b.id === id) || null; }
+  spl(id, st) { return st.splitters.find(s => s.id === id) || null; }
+  pos(pid, st) {
+    const parts = pid.split(':'), o = parts[0], k = parts[1];
+    const b = this.blk(o, st);
+    if (b) return { x: b.side === 'right' ? b.x + 230 : b.x, y: b.y + 66 + 28 * (+k - 1) };
+    const s = this.spl(o, st);
+    if (s) return k === 'in' ? { x: s.x, y: s.y + this.sh(s) / 2 } : { x: s.x + 110, y: s.y + 28 * (+k.slice(1)) };
+    return { x: 0, y: 0 };
+  }
+  role(pid, st) {
+    const parts = pid.split(':'); const b = this.blk(parts[0], st);
+    if (b) return b.dir === 'in' ? 'src' : 'snk';
+    return parts[1] === 'in' ? 'snk' : 'src';
+  }
+  color(pid, st, t) {
+    const parts = pid.split(':'); const b = this.blk(parts[0], st);
+    if (b) return b.kind === 'ports' ? t.neutral : this.k.FIB[(+parts[1] - 1) % 12][1];
+    return t.split;
+  }
+  label(pid, st) {
+    const parts = pid.split(':'), o = parts[0], k = parts[1]; const b = this.blk(o, st);
+    if (b) {
+      if (b.kind === 'ports') return 'Porta ' + k + (this.k.CLI[+k - 1] ? ' · ' + this.k.CLI[+k - 1] : '');
+      return b.code + ' · F' + k + ' ' + this.k.FIB[(+k - 1) % 12][0];
+    }
+    const s = this.spl(o, st); if (!s) return pid;
+    return s.code + (k === 'in' ? ' · entrada' : ' · S' + k.slice(1));
+  }
+  short(pid, st) {
+    const parts = pid.split(':'), o = parts[0], k = parts[1]; const b = this.blk(o, st);
+    if (b) return b.kind === 'ports' ? 'P' + k : b.code + ' F' + k;
+    const s = this.spl(o, st); if (!s) return pid;
+    return k === 'in' ? s.code : s.code + ' S' + k.slice(1);
+  }
+  power(pid, st, d) {
+    d = d || 0; if (d > 40) return null;
+    const parts = pid.split(':'), o = parts[0], k = parts[1];
+    const b = this.blk(o, st);
+    if (b && b.dir === 'in') { const m = this.k.BASE[b.id]; return m && m[k] != null ? m[k] : null; }
+    const s = this.spl(o, st);
+    if (s && k !== 'in') { const p = this.power(o + ':in', st, d + 1); return p == null ? null : p - this.k.SPL[s.ratio]; }
+    const l = st.links.find(x => x.b === pid); if (!l) return null;
+    const p = this.power(l.a, st, d + 1); return p == null ? null : p - this.k.LOSS[l.type];
+  }
+  fmt(p) { return p == null ? '' : p.toFixed(1).replace('.', ',').replace('-', '−'); }
+  dbl(v) { return String(v).replace('.', ','); }
+  inkOn(hex) {
+    const n = parseInt(hex.slice(1), 16); const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? '#111827' : '#ffffff';
+  }
+  light(hex) { const n = parseInt(hex.slice(1), 16); return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.7; }
+
+  trace(id, st) {
+    const L = st.links, set = {}; set[id] = 1;
+    const up = (pid) => {
+      const parts = pid.split(':'); const s = this.spl(parts[0], st);
+      if (s && parts[1] !== 'in') { const l = L.find(x => x.b === s.id + ':in'); if (l && !set[l.id]) { set[l.id] = 1; up(l.a); } }
+    };
+    const down = (pid) => {
+      const parts = pid.split(':'); const s = this.spl(parts[0], st);
+      if (s && parts[1] === 'in') for (let i = 1; i <= s.ratio; i++) { const l = L.find(x => x.a === s.id + ':o' + i); if (l && !set[l.id]) { set[l.id] = 1; down(l.b); } }
+    };
+    const l = L.find(x => x.id === id); if (l) { up(l.a); down(l.b); }
+    return set;
+  }
+
+  route(l, i, st) {
+    const A = this.pos(l.a, st), B = this.pos(l.b, st);
+    if (Math.abs(A.y - B.y) < 1 && B.x > A.x) { const mx = (A.x + B.x) / 2; return { d1: 'M' + A.x + ' ' + A.y + ' H' + mx, d2: 'M' + mx + ' ' + B.y + ' H' + B.x, mx: mx, my: A.y }; }
+    const my = (A.y + B.y) / 2;
+    if (B.x < A.x + 40) {
+      const ox = A.x + 24, ix = B.x - 24, cx = (ox + ix) / 2;
+      return { d1: 'M' + A.x + ' ' + A.y + ' H' + ox + ' V' + my + ' H' + cx, d2: 'M' + cx + ' ' + my + ' H' + ix + ' V' + B.y + ' H' + B.x, mx: cx, my: my };
+    }
+    const mx = (A.x + B.x) / 2 + (((i * 3) % 7) - 3) * 9;
+    return { d1: 'M' + A.x + ' ' + A.y + ' H' + mx + ' V' + my, d2: 'M' + mx + ' ' + my + ' V' + B.y + ' H' + B.x, mx: mx, my: my };
+  }
+
+  /* ---------- ações ---------- */
+  flash(msg) { clearTimeout(this._tt); this.setState({ toast: msg }); this._tt = setTimeout(() => this.setState({ toast: null }), 2800); }
+  changed(patch, msg) { this.setState(Object.assign({ dirty: true }, patch)); if (msg) this.flash(msg); }
+  setType(id, type) {
+    const st = this.state;
+    this.changed({ links: st.links.map(l => l.id === id ? Object.assign({}, l, { type: type }) : l), sel: { kind: 'link', id: id }, menu: null },
+      'Ligação marcada como ' + this.k.NOME[type] + ' (' + this.dbl(this.k.LOSS[type]) + ' dB)');
+  }
+  delLink(id) { this.changed({ links: this.state.links.filter(l => l.id !== id), sel: null, menu: null }, 'Conexão excluída'); }
+  onLink(id) {
+    const tool = this.state.tool;
+    if (tool === 'fusao' || tool === 'conector' || tool === 'passante') return this.setType(id, tool);
+    if (tool === 'remover') return this.delLink(id);
+    this.setState({ sel: { kind: 'link', id: id }, menu: null, cabos: false });
+  }
+  openMenu(id, mx, my, e) {
+    e.preventDefault(); e.stopPropagation();
+    const st = this.state;
+    this.setState({ sel: { kind: 'link', id: id }, cabos: false, menu: { id: id, x: mx * st.zoom + st.panX + 14, y: my * st.zoom + st.panY + 6 } });
+  }
+  connect(p1, p2) {
+    const st = this.state;
+    if (p1.split(':')[0] === p2.split(':')[0]) return this.flash('Ligação inválida: as duas pontas estão no mesmo elemento.');
+    const r1 = this.role(p1, st), r2 = this.role(p2, st);
+    if (r1 === r2) return this.flash(r1 === 'src' ? 'Ligação inválida: as duas pontas trazem sinal.' : 'Ligação inválida: as duas pontas recebem sinal.');
+    const a = r1 === 'src' ? p1 : p2, b = r1 === 'src' ? p2 : p1;
+    if (st.links.some(l => l.a === a || l.b === b)) return this.flash('Pino já ocupado — exclua a ligação existente antes.');
+    const type = (st.tool === 'fusao' || st.tool === 'conector' || st.tool === 'passante') ? st.tool : 'fusao';
+    const id = 'N' + st.seq;
+    this.changed({ links: st.links.concat([{ id: id, a: a, b: b, type: type }]), seq: st.seq + 1, sel: { kind: 'link', id: id } },
+      this.k.NOME[type] + ' criada: ' + this.short(a, st) + ' → ' + this.short(b, st));
+  }
+  pinDown(pid, e) {
+    e.stopPropagation(); e.preventDefault();
+    const st = this.state;
+    if (st.tool === 'remover') { const l = st.links.find(x => x.a === pid || x.b === pid); if (l) this.delLink(l.id); return; }
+    this.setState({ menu: null, cabos: false, drag: { kind: 'link', from: pid }, cursor: this.pos(pid, st) });
+  }
+  pinUp(pid, e) {
+    e.stopPropagation();
+    const st = this.state, d = st.drag;
+    if (!d || d.kind !== 'link') return;
+    this.setState({ drag: null, cursor: null });
+    if (d.from === pid) {
+      const l = st.links.find(x => x.a === pid || x.b === pid);
+      if (l) this.onLink(l.id); else this.flash('Fibra livre: ' + this.label(pid, st));
+      return;
+    }
+    this.connect(d.from, pid);
+  }
+  objDown(kind, id, e) {
+    e.stopPropagation();
+    const st = this.state; const o = kind === 'block' ? this.blk(id, st) : this.spl(id, st);
+    if (!o) return;
+    this.setState({ sel: { kind: kind, id: id }, menu: null, cabos: false, drag: { kind: kind, id: id, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y } });
+  }
+  scaleOf(el) { const r = el.getBoundingClientRect(); return { r: r, k: (el.offsetWidth ? r.width / el.offsetWidth : 1) || 1 }; }
+  vpDown(e) {
+    const st = this.state; const g = this.scaleOf(e.currentTarget);
+    const vx = (e.clientX - g.r.left) / g.k, vy = (e.clientY - g.r.top) / g.k;
+    const x = (vx - st.panX) / st.zoom, y = (vy - st.panY) / st.zoom;
+    if (st.pending) {
+      const c = Object.assign({}, st.pending, { x: Math.round(x), y: Math.round(y), side: x < 500 ? 'right' : 'left' });
+      this.changed({ blocks: st.blocks.concat([c]), pending: null, sel: { kind: 'block', id: c.id } }, c.code + ' posicionado na caixa');
+      return;
+    }
+    if (st.tool === 'splitter') {
+      const n = Math.max(0, ...st.splitters.map(s => +s.code.slice(3) || 0)) + 1;
+      const s = { id: 'sp' + (st.seq + 1), code: 'SP-' + n, ratio: 2, x: Math.round(x), y: Math.round(y - 42) };
+      this.changed({ splitters: st.splitters.concat([s]), seq: st.seq + 1, tool: 'select', sel: { kind: 'splitter', id: s.id } }, s.code + ' (1x2) adicionado — troque a razão no painel');
+      return;
+    }
+    this.setState({ sel: null, menu: null, cabos: false, drag: { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: st.panX, oy: st.panY } });
+  }
+  vpMove(e) {
+    const st = this.state, d = st.drag; if (!d) return;
+    const g = this.scaleOf(e.currentTarget);
+    if (d.kind === 'pan') return this.setState({ panX: d.ox + (e.clientX - d.sx) / g.k, panY: d.oy + (e.clientY - d.sy) / g.k });
+    if (d.kind === 'link') {
+      const vx = (e.clientX - g.r.left) / g.k, vy = (e.clientY - g.r.top) / g.k;
+      return this.setState({ cursor: { x: (vx - st.panX) / st.zoom, y: (vy - st.panY) / st.zoom } });
+    }
+    const nx = Math.round(d.ox + (e.clientX - d.sx) / g.k / st.zoom), ny = Math.round(d.oy + (e.clientY - d.sy) / g.k / st.zoom);
+    if (nx === d.ox && ny === d.oy) return;
+    if (d.kind === 'block') this.setState({ dirty: true, blocks: st.blocks.map(b => b.id === d.id ? Object.assign({}, b, { x: nx, y: ny }) : b) });
+    if (d.kind === 'splitter') this.setState({ dirty: true, splitters: st.splitters.map(s => s.id === d.id ? Object.assign({}, s, { x: nx, y: ny }) : s) });
+  }
+  vpUp() { if (this.state.drag) this.setState({ drag: null, cursor: null }); }
+  vpWheel(e) {
+    const st = this.state; const g = this.scaleOf(e.currentTarget);
+    const vx = (e.clientX - g.r.left) / g.k, vy = (e.clientY - g.r.top) / g.k;
+    const z = Math.min(2, Math.max(0.4, st.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    const cx = (vx - st.panX) / st.zoom, cy = (vy - st.panY) / st.zoom;
+    this.setState({ zoom: z, panX: vx - cx * z, panY: vy - cy * z });
+  }
+  vpKey(e) {
+    const st = this.state, key = e.key || '';
+    if (key === 'Escape') return this.setState({ tool: 'select', menu: null, drag: null, cursor: null, pending: null, cabos: false });
+    if ((key === 'Delete' || key === 'Backspace') && st.sel && st.sel.kind === 'link') return this.delLink(st.sel.id);
+    const map = { v: 'select', f: 'fusao', c: 'conector', p: 'passante', s: 'splitter', r: 'remover' };
+    const tl = map[key.toLowerCase()];
+    if (tl) this.setState({ tool: tl, cabos: false, pending: null, menu: null });
+  }
+  zoomBy(f) {
+    const st = this.state; const z = Math.min(2, Math.max(0.4, st.zoom * f));
+    const cx = 520, cy = 400; const wx = (cx - st.panX) / st.zoom, wy = (cy - st.panY) / st.zoom;
+    this.setState({ zoom: z, panX: cx - wx * z, panY: cy - wy * z });
+  }
+  reorg() {
+    const st = this.state; const D = {}; this.layoutBlocks().forEach(b => { D[b.id] = b; }); D.cb7 = { x: 40, y: 470 };
+    let j = 0;
+    this.setState({
+      blocks: st.blocks.map(b => D[b.id] ? Object.assign({}, b, { x: D[b.id].x, y: D[b.id].y }) : b),
+      splitters: st.splitters.map(s => s.id === 'sp1' ? Object.assign({}, s, { x: 470, y: 490 }) : Object.assign({}, s, { x: 300, y: 760 + 110 * (j++) })),
+      zoom: 1, panX: 24, panY: 16, menu: null
+    });
+    this.flash('Disposição automática restaurada');
+  }
+  delBlock(id) {
+    const st = this.state; const b = this.blk(id, st);
+    this.changed({ blocks: st.blocks.filter(x => x.id !== id), links: st.links.filter(l => l.a.split(':')[0] !== id && l.b.split(':')[0] !== id), sel: null },
+      (b ? b.code : 'Cabo') + ' saiu do diagrama (continua no mapa)');
+  }
+  delSplitter(id) {
+    const st = this.state; const s = this.spl(id, st);
+    this.changed({ splitters: st.splitters.filter(x => x.id !== id), links: st.links.filter(l => l.a.split(':')[0] !== id && l.b.split(':')[0] !== id), sel: null },
+      (s ? s.code : 'Splitter') + ' removido');
+  }
+  setPorts(id, n) {
+    const st = this.state; n = +n;
+    this.changed({
+      blocks: st.blocks.map(b => b.id === id ? Object.assign({}, b, { fo: n }) : b),
+      links: st.links.filter(l => { const p = l.b.split(':'); return !(p[0] === id && +p[1] > n); })
+    }, 'CTO com ' + n + ' portas');
+  }
+  setRatio(id, n) {
+    const st = this.state; n = +n;
+    this.changed({
+      splitters: st.splitters.map(s => s.id === id ? Object.assign({}, s, { ratio: n }) : s),
+      links: st.links.filter(l => { const p = l.a.split(':'); return !(p[0] === id && p[1] !== 'in' && +p[1].slice(1) > n); })
+    }, 'Splitter alterado para 1x' + n);
+  }
+
+  /* ---------- render ---------- */
+  renderVals() {
+    const st = this.state, K = this.k;
+    const dark = this.props.tema === 'escuro';
+    const t = dark ? {
+      page: '#0b0f14', card: '#151a21', ink: '#e6edf3', muted: '#9aa4b2', border: '#2a313c', canvas: '#0d1117', dots: '#232b36',
+      primary: '#3fb68b', onPrimary: '#0b0f14', activeBg: '#123b2e', activeFg: '#6ee7b7', danger: '#f87171',
+      casing: '#8b95a5', casingOp: 0.45, halo: '#ffffff', split: '#45d0bf', splitFill: '#0f2a28', neutral: '#94a3b8',
+      pinBorder: '#cbd5e1', signal: '#6ee7b7', labelBg: 'rgba(21,26,33,.92)', shadow: 'rgba(0,0,0,.45)',
+      cautionBg: '#3a2f0b', cautionInk: '#fde68a', okBg: '#123b2e', okInk: '#6ee7b7'
+    } : {
+      page: '#f6f3ee', card: '#ffffff', ink: '#1c2430', muted: '#5f6672', border: '#e2e5ea', canvas: '#f1efe9', dots: '#d3cdc1',
+      primary: '#127a5b', onPrimary: '#ffffff', activeBg: '#e2f3e8', activeFg: '#127a5b', danger: '#b42318',
+      casing: '#1c2430', casingOp: 0.5, halo: '#1c2430', split: '#0f766e', splitFill: '#e6f4f1', neutral: '#64748b',
+      pinBorder: '#1c2430', signal: '#127a5b', labelBg: 'rgba(255,255,255,.92)', shadow: 'rgba(28,36,48,.12)',
+      cautionBg: '#fff4cc', cautionInk: '#5f4300', okBg: '#e2f3e8', okInk: '#1f6b3a'
+    };
+
+    const selLink = st.sel && st.sel.kind === 'link' ? st.links.find(l => l.id === st.sel.id) : null;
+    const path = selLink ? this.trace(selLink.id, st) : null;
+    const pinOn = {}, used = {};
+    st.links.forEach(l => { used[l.a] = l.id; used[l.b] = l.id; if (path && path[l.id]) { pinOn[l.a] = 1; pinOn[l.b] = 1; } });
+
+    const lines = [], marks = [];
+    st.links.forEach((l, i) => {
+      const R = this.route(l, i, st);
+      const on = !!(path && path[l.id]), dim = !!(path && !on);
+      const pas = l.type === 'passante', w = pas ? 2 : 3;
+      const ctx = (e) => this.openMenu(l.id, R.mx, R.my, e);
+      const down = (e) => { e.stopPropagation(); this.onLink(l.id); };
+      lines.push({
+        d: R.d1 + ' ' + R.d2, d1: R.d1, d2: R.d2, c1: this.color(l.a, st, t), c2: this.color(l.b, st, t),
+        w: on ? w + 1 : w, op: dim ? 0.16 : 1,
+        halo: on ? t.halo : t.casing, hw: on ? w + 9 : w + 2, hop: dim ? 0.06 : (on ? 1 : t.casingOp),
+        down: down, ctx: ctx
+      });
+      const isSel = !!(selLink && selLink.id === l.id);
+      const size = pas ? 10 : (l.type === 'conector' ? 18 : 16);
+      marks.push({
+        fus: l.type === 'fusao', con: l.type === 'conector', pas: pas, showLabel: !pas,
+        bx: R.mx - size / 2, by: R.my - (pas ? 5 : 8), lx: R.mx + 11, ly: R.my - 8,
+        ring: pas ? t.muted : t.ink, label: K.CURTO[l.type], op: dim ? 0.25 : 1,
+        sh: isSel ? ('0 0 0 3px ' + t.primary) : 'none',
+        aria: K.NOME[l.type] + ' · ' + this.dbl(K.LOSS[l.type]) + ' dB — ' + this.label(l.a, st) + ' → ' + this.label(l.b, st),
+        down: down, ctx: ctx
+      });
+    });
+
+    const pins = [];
+    const addPin = (pid) => {
+      const p = this.pos(pid, st), c = this.color(pid, st, t), isUsed = !!used[pid], on = !!pinOn[pid];
+      const k = pid.split(':')[1];
+      const num = k === 'in' ? '' : (k[0] === 'o' ? k.slice(1) : k);
+      const needLine = !dark && this.light(c) || dark && c === '#111111';
+      pins.push({
+        l: p.x - 10, tp: p.y - 10, num: num,
+        bg: isUsed ? c : t.card, fg: isUsed ? this.inkOn(c) : (needLine ? t.muted : c),
+        bd: isUsed ? ('1.5px solid ' + t.pinBorder) : ('2px dashed ' + (needLine ? t.muted : c)),
+        sh: on ? ('0 0 0 3px ' + t.halo) : 'none',
+        op: path && !on ? 0.35 : 1,
+        aria: this.label(pid, st) + (isUsed ? '' : ' (livre)'),
+        down: (e) => this.pinDown(pid, e), up: (e) => this.pinUp(pid, e)
+      });
+    };
+
+    const blocks = st.blocks.map(b => {
+      const rows = []; let livres = 0;
+      for (let i = 1; i <= b.fo; i++) {
+        const pid = b.id + ':' + i; addPin(pid);
+        const l = used[pid] ? st.links.find(x => x.id === used[pid]) : null;
+        if (!l) livres++;
+        let name, dest;
+        if (b.kind === 'ports') { name = 'P' + i; dest = K.CLI[i - 1] ? (K.CLI[i - 1] + (l ? '' : ' · sem ligação')) : 'livre'; }
+        else { name = 'F' + i + ' ' + K.FIB[(i - 1) % 12][0]; dest = l ? ((b.dir === 'in' ? '→ ' : '← ') + this.short(b.dir === 'in' ? l.b : l.a, st) + (l.type === 'passante' ? '' : ' · ' + K.CURTO[l.type])) : 'livre'; }
+        const pw = this.power(pid, st);
+        rows.push({ name: name, dest: dest, dbm: this.fmt(pw), op: path && !pinOn[pid] ? 0.4 : 1 });
+      }
+      const isSel = !!(st.sel && st.sel.kind === 'block' && st.sel.id === b.id);
+      return {
+        x: b.x, y: b.y, h: this.bh(b), code: b.code, rows: rows,
+        tag: b.kind === 'ports' ? 'PORTAS' : (b.dir === 'in' ? 'ENTRADA' : 'SAÍDA'),
+        sub: b.kind === 'ports' ? (b.fo + ' portas SC/APC · ' + livres + ' livres') : (b.fo + 'FO · ' + b.title.split('· ')[1] + ' · ' + livres + ' livres'),
+        flow: b.side === 'right' ? 'row' : 'row-reverse', align: b.side === 'right' ? 'left' : 'right', dbAlign: b.side === 'right' ? 'right' : 'left',
+        bd: isSel ? ('2px solid ' + t.primary) : ('1px solid ' + t.border),
+        down: (e) => this.objDown('block', b.id, e)
+      };
+    });
+
+    const splitters = st.splitters.map(s => {
+      const h = this.sh(s); addPin(s.id + ':in');
+      for (let i = 1; i <= s.ratio; i++) addPin(s.id + ':o' + i);
+      const isSel = !!(st.sel && st.sel.kind === 'splitter' && st.sel.id === s.id);
+      const pIn = this.power(s.id + ':in', st), pOut = this.power(s.id + ':o1', st);
+      const outs = [];
+      if (pOut != null) for (let i = 1; i <= s.ratio; i++) outs.push({ y: 28 * i - 19, txt: this.fmt(pOut) });
+      return { inOn: pIn != null, inTxt: this.fmt(pIn), inY: h / 2 - 20, outs: outs, x: s.x, y: s.y, h: h, pts: '1,' + (h / 2) + ' 109,1 109,' + (h - 1), mid: h / 2 - 10, code: s.code, ratio: '1x' + s.ratio,
+        bd: isSel ? t.primary : t.split, sw: isSel ? 2.5 : 1.5, down: (e) => this.objDown('splitter', s.id, e) };
+    });
+
+    let temp = { on: false, d: '' };
+    if (st.drag && st.drag.kind === 'link' && st.cursor) { const A = this.pos(st.drag.from, st); temp = { on: true, d: 'M' + A.x + ' ' + A.y + ' L' + st.cursor.x + ' ' + st.cursor.y }; }
+
+    const tb = {};
+    ['select', 'fusao', 'conector', 'passante', 'splitter', 'cabo', 'remover'].forEach(id => {
+      const act = id === 'cabo' ? st.cabos : (st.tool === id && !st.cabos);
+      const fgA = id === 'remover' ? t.danger : t.activeFg;
+      tb[id] = { bg: act ? (id === 'remover' ? 'transparent' : t.activeBg) : 'transparent', fg: act ? fgA : t.ink, bd: act ? fgA : 'transparent',
+        pick: () => id === 'cabo' ? this.setState({ cabos: !st.cabos, pending: null, menu: null }) : this.setState({ tool: id, cabos: false, pending: null, menu: null }) };
+    });
+
+    let menu = { open: false };
+    if (st.menu) {
+      const ml = st.links.find(l => l.id === st.menu.id);
+      if (ml) menu = {
+        open: true, x: st.menu.x, y: st.menu.y, atual: K.CURTO[ml.type].toUpperCase(),
+        items: ['fusao', 'conector', 'passante'].map(ty => ({ txt: K.NOME[ty] + ' (' + this.dbl(K.LOSS[ty]) + ' dB)', check: ml.type === ty ? '✓' : '', bg: ml.type === ty ? t.page : 'transparent', pick: () => this.setType(ml.id, ty) })),
+        del: () => this.delLink(ml.id)
+      };
+    }
+
+    const cabos = { open: st.cabos, list: K.CABOS.map(c => {
+      const inBox = st.blocks.some(b => b.code === c.code);
+      return { code: c.code, desc: c.desc, inBox: inBox, canAdd: !inBox && !!c.spec, add: () => { this.setState({ pending: c.spec, cabos: false, tool: 'select' }); } };
+    }) };
+
+    const count = (ty) => st.links.filter(l => l.type === ty).length;
+    const portBlk = this.blk('ports', st);
+    const portsLivres = portBlk ? Array.from({ length: portBlk.fo }, (_, i) => 'ports:' + (i + 1)).filter(p => !used[p]).length : 0;
+
+    let panel = { none: true, capTxt: 'Caixa de atendimento · ' + (portBlk ? portBlk.fo : 0) + ' portas', entrada: this.fmt(this.power('in:1', st)), nFus: count('fusao'), nCon: count('conector'), nPas: count('passante'), nLivres: portsLivres };
+    if (selLink) {
+      const n = Object.keys(path).length;
+      panel = {
+        isLink: true, funcao: K.NOME[selLink.type].split(' /')[0].toLowerCase(), perda: this.dbl(K.LOSS[selLink.type]) + ' dB',
+        a: this.label(selLink.a, st), b: this.label(selLink.b, st),
+        pa: this.power(selLink.a, st) == null ? 'sem sinal' : this.fmt(this.power(selLink.a, st)) + ' dBm (est.)',
+        pb: this.power(selLink.b, st) == null ? 'sem sinal' : this.fmt(this.power(selLink.b, st)) + ' dBm (est.)',
+        type: selLink.type, onType: (e) => this.setType(selLink.id, e.target.value), del: () => this.delLink(selLink.id),
+        caminho: n > 1 ? ('Caminho destacado: ' + n + ' ligações, da entrada às portas que dependem desta fibra.') : 'Caminho destacado: só esta ligação (não passa por splitter).'
+      };
+    } else if (st.sel && st.sel.kind === 'splitter') {
+      const s = this.spl(st.sel.id, st);
+      if (s) {
+        let uso = 0; for (let i = 1; i <= s.ratio; i++) if (used[s.id + ':o' + i]) uso++;
+        const pin = this.power(s.id + ':in', st), pout = this.power(s.id + ':o1', st);
+        panel = { isSplitter: true, code: s.code, ratio: String(s.ratio), usadas: uso + ' de ' + s.ratio + ' saídas usadas',
+          pin: pin == null ? 'sem sinal' : this.fmt(pin) + ' dBm', pout: pout == null ? 'sem sinal' : this.fmt(pout) + ' dBm',
+          onRatio: (e) => this.setRatio(s.id, e.target.value), del: () => this.delSplitter(s.id) };
+      }
+    } else if (st.sel && st.sel.kind === 'block') {
+      const b = this.blk(st.sel.id, st);
+      if (b) {
+        let oc = 0; for (let i = 1; i <= b.fo; i++) if (used[b.id + ':' + i]) oc++;
+        panel = { isBlock: true, kindTxt: b.kind === 'ports' ? 'PORTAS DA CAIXA' : (b.dir === 'in' ? 'CABO DE ENTRADA' : 'CABO DE SAÍDA'),
+          code: b.code, title: b.title, fo: String(b.fo), foTxt: b.kind === 'ports' ? b.fo + ' portas' : b.fo + ' fibras', ocup: oc + ' de ' + b.fo,
+          isPorts: b.kind === 'ports', onPorts: (e) => this.setPorts(b.id, e.target.value),
+          canRemove: b.kind !== 'ports', del: () => this.delBlock(b.id) };
+      }
+    }
+
+    const order = { fusao: 0, conector: 1, passante: 2 };
+    const planRows = st.links.slice().sort((x, y) => order[x.type] - order[y.type]).map((l, i) => {
+      const pb = this.power(l.b, st);
+      return { n: i + 1, a: this.label(l.a, st), b: this.label(l.b, st), tipo: K.NOME[l.type].split(' /')[0], perda: this.dbl(K.LOSS[l.type]) + ' dB',
+        dbm: pb == null ? 'sem sinal' : this.fmt(pb), fg: l.type === 'passante' ? t.muted : t.ink,
+        ver: () => this.setState({ view: 'editor', sel: { kind: 'link', id: l.id } }) };
+    });
+
+    const vpCursor = st.drag && st.drag.kind === 'pan' ? 'grabbing' : ((st.tool === 'splitter' || st.pending) ? 'copy' : 'default');
+
+    return {
+      t: t, tb: tb, lines: lines, marks: marks, pins: pins, blocks: blocks, splitters: splitters, temp: temp, menu: menu, cabos: cabos, panel: panel,
+      isEditor: st.view === 'editor', isPlan: st.view === 'plan',
+      tabs: {
+        editor: { bg: st.view === 'editor' ? t.card : 'transparent', fg: st.view === 'editor' ? t.ink : t.muted, pick: () => this.setState({ view: 'editor' }) },
+        plan: { bg: st.view === 'plan' ? t.card : 'transparent', fg: st.view === 'plan' ? t.ink : t.muted, pick: () => this.setState({ view: 'plan', menu: null, cabos: false }) }
+      },
+      status: st.dirty ? { txt: 'Alterações não salvas', bg: t.cautionBg, fg: t.cautionInk } : { txt: 'Salvo', bg: t.okBg, fg: t.okInk },
+      hint: st.pending ? ('Clique no diagrama para posicionar o ' + st.pending.code + ' · Esc cancela') : (st.cabos ? 'Escolha um cabo que chega nesta caixa' : K.HINT[st.tool]),
+      toast: { on: !!st.toast, txt: st.toast || '' },
+      vp: {
+        down: (e) => this.vpDown(e), move: (e) => this.vpMove(e), up: () => this.vpUp(), wheel: (e) => this.vpWheel(e), key: (e) => this.vpKey(e),
+        cursor: vpCursor, panX: st.panX, panY: st.panY, zoom: st.zoom, grid: 20 * st.zoom, gridPos: st.panX + 'px ' + st.panY + 'px'
+      },
+      zoom: { pct: Math.round(st.zoom * 100) + '%', in: () => this.zoomBy(1.2), out: () => this.zoomBy(1 / 1.2), fit: () => this.setState({ zoom: 1, panX: 24, panY: 16 }) },
+      plan: { rows: planRows, resumo: count('fusao') + ' fusões · ' + count('conector') + ' conectores · ' + count('passante') + ' passantes' },
+      stop: (e) => e.stopPropagation(),
+      reorg: () => this.reorg(),
+      voltar: () => this.flash('No sistema: volta ao mapa com a CTO-014 selecionada'),
+      salvar: () => { this.setState({ dirty: false }); this.flash('Mockup — no sistema, salvar grava ligações e posições (compartilhadas)'); },
+      imprimir: () => this.flash('No sistema: abre a versão para impressão da planilha')
+    };
+  }
+}
+</script>
+</body>
+</html>
