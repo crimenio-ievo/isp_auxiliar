@@ -59,6 +59,10 @@ if ($canViewLogs) {
     // Tecnico: so a lista de CTOs (somente leitura).
     $navigationItems[] = ['href' => '/rede-ctos', 'label' => 'CTOs', 'icon' => 'fibra', 'match' => ['/rede-ctos']];
 }
+// Fase A do mapa: o técnico consulta o /mapa (só leitura + medição e pendência de campo).
+if (!$canViewLogs && Features::enabled('map') && !empty($access['is_technician'])) {
+    $navigationItems[] = ['href' => '/mapa', 'label' => 'Mapa', 'icon' => 'mapa', 'match' => ['/mapa']];
+}
 
 if ($canManageSettings) {
     $navigationItems[] = ['href' => '/configuracoes', 'label' => 'Configurações', 'icon' => 'configuracoes', 'match' => ['/configuracoes']];

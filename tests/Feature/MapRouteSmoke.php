@@ -53,7 +53,8 @@ PHP;
 $gestor = $render(['is_manager' => true]);
 $assert(str_contains($gestor, 'href="/x/mapa"') && substr_count($gestor, 'href="/x/mapa"') === 2, 'gestor: Mapa na trilha e no Mais');
 $assert(str_contains($render(['is_admin' => true, 'can_search_clients' => true]), 'href="/x/mapa"'), 'admin vê o Mapa');
-$assert(!str_contains($render(['can_search_clients' => true]), '/mapa'), 'técnico não vê o Mapa');
+$assert(!str_contains($render(['can_search_clients' => true]), '/mapa'), 'sem perfil de técnico nem gestor: não vê o Mapa');
+$assert(str_contains($render(['can_search_clients' => true, 'is_technician' => true]), 'href="/x/mapa"'), 'técnico (fase A) vê o Mapa (só consulta)');
 
 // Controller: bloqueia quem não é gestor/admin.
 $controller = (string) file_get_contents($root . '/backend/Controllers/MapController.php');

@@ -815,6 +815,10 @@ final class MapController
         }
         // Remove antes de criar: a troca de razão do splitter regera as mesmas chaves (node, role, num).
         foreach ($changes['remove'] as $p) {
+            // fibra a fibra da porta sai em cascata: registra antes, para o desfazer recriar
+            foreach ($g === null ? [] : $this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'a_port_id = ? OR b_port_id = ?', [(int) $p['id'], (int) $p['id']]) as $fc) {
+                $g->touch('fiberconn', $fc);
+            }
             $g?->touch('port', (int) $p['id']);
             $this->mapRepository->deletePort($providerId, (int) $p['id']);
         }

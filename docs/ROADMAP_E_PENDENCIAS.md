@@ -1,6 +1,6 @@
 # ISP_Auxiliar — Roadmap e pendências (fonte única)
 
-Atualizado em 2026-11-11.
+Atualizado em 2026-11-24 (fase A do mapa no .89).
 
 ## Estado atual
 
@@ -22,6 +22,7 @@ Atualizado em 2026-11-11.
 10. **Gestão de equipamentos (registro genérico):** equipamento + perfil por modelo (protocolo, OIDs/escalas, ritmo seguro, confirmação de identidade, capacidades) + coletores genéricos por protocolo. Modelo novo = perfil novo, não código. Configuração de equipamentos só depois da leitura segura, com permissão, aprovação, backup e reversão.
 11. **Gráfico de tráfego por interface/rota (MikroTik)** em tempo quase real. Ranking de consumo por cliente já é possível pelo Radius; não é prioridade.
 12. **ISP Map:** frente própria em chat separado, branch feature/mapa-fase1 (persistência NODE->PORT->LINK, cadastro pela interface, depois vínculo com cliente e equipamento).
+    **Fase A do novo /mapa — FEITA no .89 em 2026-11-24 (main local, commits `1022e10`..fim, sem push):** front novo (foco, trilha até a OLT, edição inline com desfazer, sangria, reservas com posição relativa, ponta solta, consulta, modo técnico), diagrama da caixa persistido (trava, rascunho, salvar perguntado, fibra a fibra), migrations 049–051 (só .89) e rede de demonstração do protótipo. Relatório, pendências, rollback e roteiro de validação: `docs/mapa_fase_a/RELATORIO_EXECUCAO.md`. Produção (.86) ainda não: exige confirmação, backup e as migrations 049–051 junto com o código.
 
 ## Pendências técnicas
 

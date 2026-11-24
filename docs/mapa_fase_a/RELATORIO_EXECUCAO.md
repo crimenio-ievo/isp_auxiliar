@@ -3,6 +3,13 @@
 Execução autônoma iniciada em 2026-11-24, no `main` de `/var/www/html/_isp_auxiliar_unificacao` (commit inicial `4f5d8b8`).
 Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (tomada sozinho; ver também PLANO §12.2).
 
+## Resumo
+
+- O `/mapa` do .89 agora é o front novo (ESPEC rev. 4): foco com trilha até a OLT, edição inline com autosave e desfazer, sangria, reservas presas ao cabo, ponta solta, consulta, modo técnico e diagrama da caixa persistido (trava, rascunho e "Salvar alterações?").
+- Backend com código automático, rotas, áreas, histórico com desfazer, medição, pendência e leitura do técnico; migrations 049–051 aplicadas **só no .89**, com DOWN testado.
+- A potência prevista bate com a do protótipo nas 19 CTOs da demonstração (diferença < 0,01 dB).
+- Não houve push, deploy, mudança no .86/.88, na OLT ou na coleta, nem usuário de sistema ou de banco criado. Nenhuma tabela de clientes, financeiro, usuários ou telemetria foi alterada (`net_devices` só foi lida; o seed preserva os nós referenciados por ela).
+
 ## A1 — Baseline
 
 - FATO: `git worktree list` confirmou o `main` neste caminho; `git status` só mostrava `docs/mapa_fase_a/` não rastreado.
@@ -98,3 +105,130 @@ Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (to
 - DECISÃO D13 (FATO que motivou: `net_devices.map_node_id` → `map_nodes` com RESTRICT; a primeira execução falhou nisso, sem alterar nada). Os dois nós de OLT ligados à telemetria (ids 42 "OLT-001" e 1331 "OLT HIOSO .87 (provisorio)") foram **preservados**, sem tocar em `net_devices`, e movidos para dentro do POP-001 (mesmo lugar físico: a Loja). Por isso o mapa do .89 tem 57 nós (55 da demonstração + 2 preservados). `net_devices` continua apontando para os mesmos ids.
 - O script recusa APP_ENV=production, recusa se houver vínculo de cliente apontando para o mapa e é idempotente (FATO: duas execuções seguidas deram o mesmo resultado).
 - FATO: `node tests/map/power_fase_a.js` no banco do .89 → as 19 CTOs com o mesmo previsto do protótipo (< 0,01 dB), observação e trilha conferidas.
+
+## A8 — Verificação final
+
+- FATO: `php -l` em todos os 27 arquivos PHP alterados ou criados desde `4f5d8b8` sem erro; `node --check` nos JS novos.
+- FATO: `bash tests/map/run_all.sh` → 13 execuções ok (11 suítes PHP, seed e teste de potência), 361 verificações, num schema descartável removido no fim.
+- FATO: smokes `tests/Feature` de mapa e rede (Map*, Net*, FeatureFlags) → todos ok. `MapMapeamentoFlowSmoke` (regra de duplicidade nova) e `NetBindingSmoke` (o cenário "sem a 045" passa a aplicar 049–051, exigidas pelo código do mapa) foram ajustados.
+- FATO (banco REAL do .89, só leitura, `php -S` com sessões fictícias): sem sessão, `/mapa`, assets e `/api/mapa` vão para o login. Gestor: `/mapa` 200 com o front novo, assets 200, asset fora da lista 404, `/api/mapa` 200 (57 nós, 33 ligações), histórico e diagrama 200. Técnico: `/mapa` e `/api/mapa` 200 com perfil técnico; POST de topologia 403. Chromium nos dois perfis, com tiles reais de satélite, sem erro de console. Depois da verificação: 0 travas e 0 histórico das sessões de teste.
+- FATO: `tests/browser/mapa_fase_a.js` → 46 verificações ok (banco descartável).
+- Código morto removido depois de confirmar (grep) que nenhuma rota o servia: `modules/isp_map/isp-network-map.html`, `modules/isp_map/diagram.js`, a rota `/mapa/diagram.js`, os testes jsdom do front antigo, `tests/map/package*.json` e os testes de navegador antigos (`mapa_tracado.js`, `seguir_rua.js`, `scratch_up.php`). `tests/map/node_modules/` (jsdom, não versionado) ficou no disco.
+- Correção encontrada na A8: 11 smokes construíam `MapController` à mão com 2 argumentos. O construtor aceita de novo essa forma (as dependências novas são criadas a partir do repositório); em produção, o container injeta tudo.
+- Menu: o item "Mapa" passa a aparecer também para o técnico (`is_technician`), para consulta. Antes o técnico só chegava pela URL.
+
+## Commits (todos locais, no `main`, sem push)
+
+| Etapa | Commit | O quê |
+|---|---|---|
+| A1 | `1022e10` | fontes da fase A no repositório, PLANO §12 (decisões), baseline |
+| A2 | `a2790f5` | migrations 049–051 + rollbacks + conversão das reservas para t |
+| A3 | `ace4d72` | backend (códigos, rotas/áreas, ponta solta, sangria, histórico/desfazer, medição, pendência, técnico) + `suite_fase_a.php` |
+| A4 | `23ba1f8` | front novo do /mapa + motor de potência + testes em banco descartável |
+| A5 | `27af7b0` | média dos clientes (só leitura), teste de potência × protótipo, seed, teste de navegador |
+| A6 | `f53b00f` | diagrama da caixa (trava, rascunho, salvar, fibra a fibra) + `suite_diagrama.php` |
+| A7 | `657ac94` | demonstração recriada no .89 (seed idempotente, preserva nós da telemetria) |
+| A8 | `cd390bd` + commit final deste relatório | remoção do front antigo, compatibilidade do construtor, menu do técnico, relatório e roadmap |
+
+## Como testar de novo
+
+```sh
+cd /var/www/html/_isp_auxiliar_unificacao
+bash tests/map/run_all.sh                                   # suítes PHP + seed + potência, em banco descartável
+for f in tests/Feature/Map*.php tests/Feature/Net*.php tests/Feature/FeatureFlagsSmoke.php; do php "$f" | tail -1; done
+PLAYWRIGHT_PATH=<node_modules/playwright> CAPTURAS_DIR=/tmp/capturas node tests/browser/mapa_fase_a.js
+php scripts/seed_mapa_demo.php                              # simulação; --apagar-mapa-atual recria a demonstração no .89
+```
+
+Playwright não está instalado no repositório. Usei uma cópia de `playwright@1.48.2` no meu diretório temporário, com o Chromium de `~/.cache/ms-playwright`.
+
+## NÃO TESTADO
+
+- Login real (não há usuário de teste com senha conhecida; não criei usuário). Os testes usaram sessões fictícias de gestor e técnico, pelo mesmo caminho de sessão do app.
+- O vhost Apache do .89 (testes.ievo.com.br) com usuário logado. O código é o mesmo `main`, mas a conferência foi com `php -S`.
+- Celular/telas estreitas (fora do escopo da ESPEC; o CSS só tem um ajuste mínimo).
+- Duas pessoas editando o **mapa** ao mesmo tempo além do teste de revisão (409) e de desfazer bloqueado; o diagrama foi testado com dois gestores.
+- Desempenho com rede grande (só a demonstração: 57 nós).
+- Impressão real da planilha de fusão (só o CSS de impressão).
+- O caminho até a produção (.86): nada foi feito lá.
+
+## Decisões tomadas sozinho
+
+Ver PLANO §12.2 (D1–D13). Em resumo:
+
+- D1: testes em schema descartável, sem GRANT.
+- D2: sem Leaflet; renderizador próprio.
+- D3: portas do splitter externas.
+- D4: porta de DIO com cordão + cabo.
+- D5: tipo `cordao`.
+- D6: descrição do nó = `notes`.
+- D7: código editável com unicidade.
+- D8: cascata = cordão.
+- D9: catálogo completo de desbalanceados.
+- D10: sentido do sinal calculado.
+- D11: reservas em tabela.
+- D12: sem contar a fusão duas vezes no diagrama.
+- D13: seed preserva nós ligados à telemetria.
+
+Fora isso:
+
+- Duplicidade de cabo: só conflita quando os dois cabos do par estão sem porta.
+- Tipo do cabo troca entre backbone, distribuição e drop.
+- A troca de ponta vale para qualquer caixa ou site.
+- Medições da planilha sem data ficaram com a data do seed e a observação "data real não informada".
+- Seed: `client_network_bindings` só é lida; se houver vínculo apontando para o mapa, o script se recusa a rodar.
+
+## Pendências
+
+1. **Produção (.86):** não feita, por regra. Exige aplicar 049–051 junto com o código, conferir antes o schema do .86, fazer backup e não rodar o seed. Ver o caminho no PLANO §10.
+2. **Diagrama:**
+   - roteamento ortogonal com desvio de blocos e vértices editáveis (o handoff sugere JointJS; não introduzi biblioteca sem autorização);
+   - criar cabo novo dentro da caixa;
+   - aviso de "duas fontes na mesma fibra";
+   - desfazer dentro do diagrama antes de salvar (depois de salvar, o desfazer geral funciona).
+3. **Potência fibra a fibra:** o mapa calcula pela porta em que o cabo termina. Com fibras do mesmo cabo indo para destinos diferentes na mesma caixa, só uma é seguida no cálculo do mapa. O diagrama mostra o valor por pino.
+4. **"Seguir rua" (OSRM)** não foi refeito no front novo. O endpoint `/api/mapa/rota` continua; na ESPEC é o "próximo passo".
+5. **Sem tela** para os parâmetros de potência e as máscaras de código (só `provider_settings`).
+6. **Catálogo de modelos passivos** (`net_equipment_models` para CTO/CEO/DIO) não foi estendido.
+7. **Cabos com reserva antiga sem posição** (t vazio) aparecem só na lista do cabo, sem rolo no mapa. No .89 não há mais nenhum, porque a demonstração substituiu os dados.
+8. **Média dos clientes:** com a coleta do .89 parada, nenhuma CTO tem vínculo + RX recente. A regra está testada só com dados fictícios.
+9. **Medições da planilha** CTO-010, 012 e 015: confirmar a data real.
+10. **`tests/map/node_modules/`** (jsdom) sem uso no disco: pode ser apagado à mão (não apaguei).
+
+## Como reverter
+
+1. **Código** (local, sem push). Desfazer tudo, mantendo os docs da A1:
+   `git revert --no-edit HEAD cd390bd 657ac94 f53b00f 27af7b0 23ba1f8 ace4d72 a2790f5`.
+   Também dá para voltar ao início com `git reset --hard 4f5d8b8`, que descarta todos os commits locais.
+2. **Banco**, nesta ordem, com o código antigo de volta:
+   - `mysql isp_auxiliar < scripts/rollback_051_map_fase_a_diagrama.sql`
+   - `mysql isp_auxiliar < scripts/rollback_050_map_fase_a_historico_campo.sql`
+   - `mysql isp_auxiliar < scripts/rollback_049_map_fase_a_modelo.sql`
+
+   Pré-condição do 049: nenhum cabo com ponta solta (a demonstração não tem nenhum). Ele devolve as reservas para `path_json` e remove as chaves `map.*` que a 049 criou.
+3. **Dados de antes da fase A** (8 nós de teste): `zcat /root/backup_mapa_20261124_2058.sql.gz | mysql isp_auxiliar`, depois do passo 2. Esse dump recria `map_nodes`, `map_ports`, `map_links` e `audit_logs` com o schema antigo; a auditoria gerada depois dele se perde.
+4. **Só os dados** (mantendo a fase A): `/root/backup_mapa_20261124_2207_antes_seed.sql.gz` é o mapa logo antes da demonstração (já com as tabelas novas).
+
+## Roteiro de validação manual (testes.ievo.com.br/mapa)
+
+1. Entre como **gestor** e abra **Mapa** no menu. Esperado: satélite com POP-001 e as 19 CTOs na região de Coimbra; painel "REDE".
+2. Clique na **CTO-014**. Esperado: o resto esmaece e aparece a trilha **Daqui até a OLT** (CTO-014 −18,6 → CB-015 → … → CB-001 → DIO-01 DIO 6 +6,0 → OLT-01 PON 2 +7,0).
+3. No painel, escreva algo em **Descrição** e clique fora. Esperado: o campo fica verde e o topo mostra "Desfazer (1)". Aperte **Ctrl+Z**: a descrição volta.
+4. Busque "patricia" e tecle **Enter**. Busque também uma coordenada (ex.: `-20.8601, -42.8571`) ou um link do Google Maps: aparece o pino vermelho.
+5. Abra **Consulta** e escolha **Rota R-02**. Esperado: 10 caixas, destacadas no mapa.
+6. **Ponto ▸ CTO** e clique num espaço vazio. Preencha o nome e **Salvar**. Esperado: CTO-020 com splitter 1x8. Esc volta a Selecionar.
+7. Botão direito sobre o **CB-011** → "Sangria: inserir CTO aqui" → Salvar. Esperado: CB-011-A e CB-011-B com a caixa no meio. Depois clique em **↶ Desfazer**: o cabo volta inteiro.
+8. Clique no **CB-001**. Esperado: grade de fibras com F6 (violeta) ativa e "Reserva 30 m", e o rolo no mapa (arraste-o ao longo do cabo).
+9. No CB-011, clique em **Editar traçado**, arraste o "+" do meio e clique em **Concluir**. Teste também **Inverter sentido**.
+10. **CTO-016** → **Remover**. Esperado: o botão diz "Remover e soltar cabos"; ao confirmar, o CB-017 fica com "?". Desfaça.
+11. **Duplo clique na CTO-014**: abre o diagrama.
+    - Clique em **Splitter**, depois num espaço; arraste da saída 2 do SP-2 até a entrada do splitter novo.
+    - Espere "rascunho guardado" e clique em **×**. Esperado: "Salvar alterações?" → Salvar.
+    - Teste **Tela cheia** e a aba **Planilha de fusão** → Imprimir.
+12. Com o diagrama aberto, entre com **outro gestor** em outro navegador e abra a mesma caixa. Esperado: "Fulano está editando desde hh:mm" e só leitura.
+13. Faça uma alteração no diagrama e recarregue a página sem salvar. Reabra: aparece "Existem alterações não salvas de … continuar ou descartar".
+14. Entre como **técnico** e abra Mapa → CTO-011. Esperado: só leitura, trilha com −21,0 do técnico (22/06/2026).
+    - Em **Lançar medição**, lance −25: a caixa fica "em observação" (halo âmbar e "!") e o CB-012 suspeito.
+    - Em **Registrar pendência**, registre uma; o gestor a vê em "PENDÊNCIAS DE CAMPO" e clica em Resolver.
+15. **Camadas**: troque Satélite, Satélite + ruas e Mapa de ruas, e desligue Potência ou Reservas.
+16. No painel REDE (sem foco), teste **Importar cabos (KML/KMZ)** com um arquivo de teste: só prévia, e grava apenas ao confirmar.
