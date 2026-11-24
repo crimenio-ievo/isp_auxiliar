@@ -443,7 +443,15 @@ final class MapRepository
         $pdo = $this->database->pdo();
         $p = ['p' => $providerId];
 
+        try {
+            // Só leitura: portas de CTO com cliente vinculado (ocupação no painel); a tabela de vínculos não é alterada.
+            $bound = array_map('intval', array_column($this->fetch($pdo, 'SELECT DISTINCT cto_port_id FROM client_network_bindings WHERE provider_id = :p AND ativo = 1 AND cto_port_id IS NOT NULL', $p), 'cto_port_id'));
+        } catch (\Throwable) {
+            $bound = [];
+        }
+
         return [
+            'bound_ports' => $bound,
             'routes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'revision'], [], []),
                 $this->fetch($pdo, 'SELECT id, code, name, color, description, revision FROM map_routes WHERE provider_id = :p ORDER BY code, id', $p)),
             'areas' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_area_id', 'revision'], [], ['geometry_json']),

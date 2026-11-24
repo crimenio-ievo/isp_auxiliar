@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa da rede — ISP Auxiliar</title>
+<link rel="stylesheet" href="/mapa/js/app.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand"><span><a id="home-link" href="#">ISP Auxiliar</a> › Rede</span><b>Mapa</b></div>
+    <div class="search-wrap">
+      <label for="busca" class="sr">Buscar na rede</label>
+      <svg class="search-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="busca" type="search" autocomplete="off" placeholder="Buscar CTO, cabo, POP, OLT, PON, rota, área ou coordenada…">
+      <div id="busca-res" role="listbox" hidden></div>
+    </div>
+    <button id="btn-undo" class="tbtn" title="Desfazer a sua última alteração (Ctrl+Z)">↶ Desfazer <span id="undo-n"></span></button>
+    <button id="btn-cons" class="tbtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></svg>Consulta</button>
+    <span id="role-badge" class="role" hidden>Técnico · consulta</span>
+  </header>
+  <div id="body">
+    <nav id="tools" aria-label="Ferramentas do mapa"></nav>
+    <main id="main">
+      <div id="vp" tabindex="0" aria-label="Mapa da rede">
+        <div id="tiles"></div>
+        <svg id="lines" width="100%" height="100%"></svg>
+        <div id="marks"></div>
+        <svg id="overlay" width="100%" height="100%"></svg>
+        <div id="handles"></div>
+      </div>
+      <div id="band" hidden></div>
+      <div id="chip" hidden></div>
+      <div id="layers-wrap">
+        <button id="btn-layers" class="fbtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Camadas</button>
+        <div id="layers" hidden></div>
+      </div>
+      <div id="scale"><div id="scale-bar"></div><div id="scale-txt"></div></div>
+      <div id="zoombox">
+        <button data-zoom="-1" aria-label="Diminuir zoom">−</button><span id="zoom-pct"></span><button data-zoom="1" aria-label="Aumentar zoom">+</button>
+        <button data-zoom="fit">Enquadrar</button>
+      </div>
+      <div id="attrib"></div>
+      <div id="menu" role="menu" hidden></div>
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <aside id="panel" aria-label="Painel"></aside>
+  </div>
+  <div id="dg-wrap" hidden></div>
+  <div id="modal-wrap" hidden></div>
+</div>
+<script src="/mapa/js/power.js"></script>
+<script src="/mapa/js/diagrama.js"></script>
+<script src="/mapa/js/app.js"></script>
+</body>
+</html>

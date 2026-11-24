@@ -2046,6 +2046,24 @@ final class MapController
             : new Response('', 404, $headers);
     }
 
+    /** Arquivos do novo /mapa (fase A), servidos só para quem lê o mapa; lista fechada, sem caminho do cliente. */
+    private const ASSETS = ['app.js' => 'application/javascript', 'power.js' => 'application/javascript', 'diagrama.js' => 'application/javascript', 'app.css' => 'text/css'];
+
+    public function asset(Request $request): Response
+    {
+        $name = (string) $request->route('arquivo', '');
+        $headers = ['Cache-Control' => 'private, no-store'];
+        if (!$this->mapAccess()[0]) {
+            return new Response('', 403, $headers);
+        }
+        if (!isset(self::ASSETS[$name])) {
+            return new Response('', 404, $headers);
+        }
+        $body = file_get_contents(dirname(__DIR__, 2) . '/modules/isp_map/mapa/' . $name);
+
+        return is_string($body) ? new Response($body, 200, $headers + ['Content-Type' => self::ASSETS[$name] . '; charset=UTF-8']) : new Response('', 404, $headers);
+    }
+
     public function show(Request $request): Response
     {
         if (!$this->mapAccess()[0]) {
@@ -2054,7 +2072,8 @@ final class MapController
             return Response::redirect('/dashboard');
         }
 
-        $file = dirname(__DIR__, 2) . '/modules/isp_map/isp-network-map.html';
+        // Fase A: o /mapa passa a ser o front novo (decisão 1: mesma rota, front antigo sai do caminho; git é o rollback).
+        $file = dirname(__DIR__, 2) . '/modules/isp_map/mapa.html';
         $html = is_file($file) ? file_get_contents($file) : false;
 
         if (!is_string($html)) {
@@ -2066,11 +2085,11 @@ final class MapController
         $qLng = $request->query('lng');
         $pin = is_string($qLat) && is_string($qLng) && is_numeric($qLat) && is_numeric($qLng) && abs((float) $qLat) <= 90 && abs((float) $qLng) <= 180 ? ['lat' => (float) $qLat, 'lng' => (float) $qLng] : null;
         $config = json_encode(
-            ['pin' => $pin, 'csrf' => Csrf::token('map'), 'api' => Url::to('/api/mapa'), 'ctoFicha' => \App\Core\Features::enabled('net') ? Url::to('/rede-ctos/ficha') : null, 'focus' => is_string($focus) && ctype_digit($focus) && strlen($focus) < 16 ? (int) $focus : null],
+            ['pin' => $pin, 'csrf' => Csrf::token('map'), 'api' => Url::to('/api/mapa'), 'home' => Url::to('/dashboard'), 'ctoFicha' => \App\Core\Features::enabled('net') ? Url::to('/rede-ctos/ficha') : null, 'focus' => is_string($focus) && ctype_digit($focus) && strlen($focus) < 16 ? (int) $focus : null],
             JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         );
         $html = preg_replace('#</head>#i', '<script>window.ISP_MAP=' . $config . ';</script></head>', $html, 1) ?? $html;
-        $html = str_replace('src="/mapa/diagram.js"', 'src="' . htmlspecialchars(Url::to('/mapa/diagram.js'), ENT_QUOTES, 'UTF-8') . '"', $html);
+        $html = str_replace(['src="/mapa/diagram.js"', '"/mapa/js/'], ['src="' . htmlspecialchars(Url::to('/mapa/diagram.js'), ENT_QUOTES, 'UTF-8') . '"', '"' . htmlspecialchars(Url::to('/mapa/js/'), ENT_QUOTES, 'UTF-8')], $html);
 
         return Response::html($html, 200, ['Cache-Control' => 'private, no-store']);
     }

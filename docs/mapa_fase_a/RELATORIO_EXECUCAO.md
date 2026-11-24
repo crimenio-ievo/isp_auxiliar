@@ -33,3 +33,21 @@ Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (to
 - Testes: `tests/map/suite_fase_a.php` (78 verificações) cobre código, ponta solta, troca de ponta, duplicidade por porta, CTO no POP, técnico (GET 200; 13 comandos de topologia → 403; medição/pendência 200; sem CSRF 419), revisão 409, registro e desfazer (inclusive bloqueio quando outro gestor alterou depois), remover e soltar cabos com desfazer, reservas com t e inversão (t → 1 − t), sangria (tudo-ou-nada com falha simulada no meio, -A/-B, traçado, rateio do manual, reservas, desfazer, encaixar caixa existente), DIO, cordão, cascata, rotas e áreas.
 - Suítes antigas atualizadas onde a regra mudou de propósito: `suite_links.php` (troca de ponta e tipo de fibra), `suite_links_1d.php` (idem), `suite_passive.php` (25/75 passou a ser válido; portas do splitter externas), `suite_site.php` (CTO dentro de POP) e `suite_tx.php` (expectativa antiga). `tests/map/safety.php` também limpa histórico, medições e pendências das sessões fictícias e restaura `map_code_sequences`.
 - FATO: as 9 suítes PHP passam (305 verificações) e não sobra fixture.
+
+## A4 — Novo front do /mapa
+
+- `GET /mapa` agora serve `modules/isp_map/mapa.html` (decisão 1: mesma rota e mesmas permissões base, com leitura também para o técnico). Os assets saem de `GET /mapa/js/{arquivo}`, só para quem lê o mapa, com lista fechada de arquivos: `modules/isp_map/mapa/app.js`, `app.css`, `power.js` e `diagrama.js`. O front antigo (`isp-network-map.html`, `diagram.js`) ficou fora do caminho; a remoção do código morto ficou para a A8.
+- Sem dependência nova (D2): renderizador Web Mercator próprio, com os mesmos tiles do /mapa antigo (satélite Esri, satélite + ruas, OSM, sem fundo) e overzoom.
+- Implementado conforme a ESPEC rev. 4 e o protótipo:
+  - topo com busca única (CTO/CEO/POP/torre/OLT/PON/cabo/rota/área/coordenada decimal, DMS ou link do Google), "↶ Desfazer (n)", Consulta e selo do técnico;
+  - barra esquerda com 5 grupos e submenus (Selecionar · Ponto ▸ CTO/CEO/Reserva · Ligação ▸ Fibra/Ethernet/Rádio · Site ▸ POP/Torre · Área), Esc volta e atalhos V/C/E/R/F/P/A;
+  - foco com o resto esmaecido, chip "Só o foco / Mapa inteiro" e camadas;
+  - painel de foco: cabeçalho com Diagrama e Como chegar, edição inline com autosave (código, nome, descrição, situação, área, capacidade; no cabo também tipo, fibras, rota, "+ Nova rota", cor e nome da rota, folga e comprimento manual), aviso só em alerta, trilha "Daqui até a OLT", cabos que saem, splitters, medições, pendências, grade de fibras ABNT com tubos, reservas, "Encaixar no cabo (sangria)", Mover/Remover e Registro com ↶ Desfazer;
+  - consulta lateral (área, OLT/PON, rota, ocupação, situação, sinal) destacando no mapa;
+  - sangria por clique perto do cabo e pelo botão direito; reserva como rolo presa ao cabo (arrastar move o t); edição de traçado (dobras, remover ponto, arrastar ponta para outra caixa ou deixar solta); ponta solta "?";
+  - menu de botão direito em caixa e cabo; Ctrl+Z; modo técnico (só leitura + medição/pendência); importação KML/KMZ como ação secundária (com prévia); deep links `?no=` e `?lat=&lng=` preservados.
+- FATO (bug achado e corrigido no teste de navegador): `#modal-wrap` com `display:flex` ignorava o atributo `hidden` e bloqueava todos os cliques. A regra `[hidden]{display:none!important}` resolveu.
+- Testes:
+  - `tests/browser/mapa_fase_a.js` (Chromium headless; banco descartável + seed): 43 verificações, sem erro de console nos perfis gestor e técnico. Cobre carga, foco, trilha, autosave, Ctrl+Z, busca, grade de fibras, rolo, consulta, criar CTO, sangria pelo menu e desfazer, editar traçado, mover, remover e soltar cabos com desfazer, e o técnico (só leitura, pendência, 403 na API).
+  - `bash tests/map/run_all.sh`: 30 suítes ok, num schema descartável removido no fim. O banco do app não foi tocado.
+- NÃO TESTADO: tiles reais (sem internet no teste, os pedidos de tile responderam 204); celular (fora do escopo da ESPEC); OSRM "seguir rua" no front novo (não reimplementado: segue a ESPEC, "próximo passo").

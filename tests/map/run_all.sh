@@ -6,7 +6,16 @@ if [[ ! -d tests/map/node_modules/jsdom ]]; then
   echo 'Instale as dependências: cd tests/map && npm ci'
   exit 1
 fi
-php tests/map/guard_real_db.php || exit $?
+# Fase A: por padrão as suítes PHP rodam num schema descartável (isp_auxiliar_mapa_sim, criado como root pelo
+# socket local, sem usuário nem GRANT novos) e o banco do app não é tocado. MAP_TESTS_REAL_DB=1 volta ao antigo.
+if [[ "${MAP_TESTS_REAL_DB:-0}" == "1" ]]; then
+  php tests/map/guard_real_db.php || exit $?
+else
+  php tests/map/scratch_db.php down >/dev/null 2>&1
+  php tests/map/scratch_db.php up || exit 1
+  trap 'php tests/map/scratch_db.php down >/dev/null 2>&1' EXIT
+  export DB_HOST=localhost DB_DATABASE=isp_auxiliar_mapa_sim DB_USERNAME=root DB_PASSWORD=
+fi
 passed=0
 failed=0
 run() {
