@@ -110,6 +110,11 @@ return static function (Router $router): void {
     $router->post('/api/mapa/portas/editar', [MapController::class, 'updatePort'], 'api.map.ports.update');
     $router->post('/api/mapa/portas/excluir', [MapController::class, 'deletePort'], 'api.map.ports.delete');
     $router->post('/api/mapa/links/dividir', [MapController::class, 'splitLink'], 'api.map.links.split');
+    $router->get('/api/mapa/diagrama', [MapController::class, 'diagramGet'], 'api.map.diagram');
+    $router->post('/api/mapa/diagrama/trava', [MapController::class, 'diagramLock'], 'api.map.diagram.lock');
+    $router->post('/api/mapa/diagrama/rascunho', [MapController::class, 'diagramDraft'], 'api.map.diagram.draft');
+    $router->post('/api/mapa/diagrama/rascunho/descartar', [MapController::class, 'diagramDiscard'], 'api.map.diagram.discard');
+    $router->post('/api/mapa/diagrama/salvar', [MapController::class, 'diagramSave'], 'api.map.diagram.save');
     $router->post('/api/mapa/rotas', [MapOpsController::class, 'createRoute'], 'api.map.routes.create');
     $router->post('/api/mapa/rotas/editar', [MapOpsController::class, 'updateRoute'], 'api.map.routes.update');
     $router->post('/api/mapa/rotas/excluir', [MapOpsController::class, 'deleteRoute'], 'api.map.routes.delete');

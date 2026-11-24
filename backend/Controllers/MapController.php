@@ -2046,6 +2046,501 @@ final class MapController
             : new Response('', 404, $headers);
     }
 
+    /* ======================= Diagrama da caixa (A6) ======================= */
+
+    private const LOCK_MINUTES = 5;
+    private const DRAFT_DAYS = 30;
+    private const SPLICES = ['fusao', 'conector', 'passante'];
+
+    /** Caixa (CTO/CEO) do provedor ou null. @return array<string, mixed>|null */
+    private function boxOrNull(int $providerId, mixed $raw): ?array
+    {
+        $id = $this->intOrNull($raw);
+        $n = $id === null ? null : $this->mapRepository->findNode($providerId, $id);
+
+        return $n !== null && in_array($n['node_type'], self::FIELD_TYPES, true) ? $n : null;
+    }
+
+    /** @return array<string, mixed>|null trava viva da caixa */
+    private function lockOf(int $providerId, int $boxId): ?array
+    {
+        $st = $this->mapRepository->pdo()->prepare('SELECT actor_key, actor_label, token_hash, acquired_at, expires_at, expires_at > NOW() alive FROM map_diagram_locks WHERE provider_id = ? AND box_node_id = ?');
+        $st->execute([$providerId, $boxId]);
+        $r = $st->fetch();
+
+        return is_array($r) && (int) $r['alive'] === 1 ? $r : null;
+    }
+
+    /** GET /api/mapa/diagrama?caixa=ID — layout publicado, trava, meu rascunho e as ligações da caixa. */
+    public function diagramGet(Request $request): Response
+    {
+        [$canRead, $canEdit] = $this->mapAccess();
+        if (!$canRead) {
+            return $this->fail('Acesso negado.', 403);
+        }
+        $providerId = (int) $this->localRepository->currentProviderId();
+        $box = $this->boxOrNull($providerId, $request->query('caixa'));
+        if ($box === null) {
+            return $this->fail('Caixa não encontrada.', 404);
+        }
+        $pdo = $this->mapRepository->pdo();
+        // Retenção dos rascunhos (decisão 9): 30 dias.
+        $pdo->prepare('DELETE FROM map_diagram_drafts WHERE provider_id = ? AND saved_at < NOW() - INTERVAL ' . self::DRAFT_DAYS . ' DAY')->execute([$providerId]);
+        $st = $pdo->prepare('SELECT layout_json, revision, updated_by, updated_at FROM map_diagrams WHERE provider_id = ? AND box_node_id = ?');
+        $st->execute([$providerId, $box['id']]);
+        $d = $st->fetch() ?: null;
+        [$actorKey] = self::actor();
+        $lock = $this->lockOf($providerId, (int) $box['id']);
+        $draft = null;
+        if ($canEdit) {
+            $st = $pdo->prepare('SELECT base_revision, payload_json, saved_at FROM map_diagram_drafts WHERE provider_id = ? AND box_node_id = ? AND actor_key = ?');
+            $st->execute([$providerId, $box['id'], $actorKey]);
+            $r = $st->fetch();
+            $draft = is_array($r) ? ['base_revision' => (int) $r['base_revision'], 'payload' => json_decode((string) $r['payload_json'], true), 'saved_at' => $r['saved_at']] : null;
+        }
+
+        return Response::json(['ok' => true, 'data' => [
+            'box_id' => (int) $box['id'],
+            'layout' => $d ? json_decode((string) $d['layout_json'], true) : null,
+            'revision' => $d ? (int) $d['revision'] : 0,
+            'updated_by' => $d['updated_by'] ?? null, 'updated_at' => $d['updated_at'] ?? null,
+            'lock' => $lock === null ? null : ['actor' => $lock['actor_key'], 'name' => $lock['actor_label'], 'since' => $lock['acquired_at'], 'expires' => $lock['expires_at'], 'mine' => $lock['actor_key'] === $actorKey],
+            'draft' => $draft,
+            'can_edit' => $canEdit,
+        ]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * POST /api/mapa/diagrama/trava — acao=adquirir|renovar|liberar (decisão 9: 5 min, renovação a cada 30 s).
+     * Adquirir devolve um token (só o hash fica no banco). Caixa travada por outra pessoa → 409 com nome e hora.
+     */
+    public function diagramLock(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        $providerId = $guard[0];
+        $box = $this->boxOrNull($providerId, $request->input('caixa'));
+        if ($box === null) {
+            return $this->fail('Caixa não encontrada.', 404);
+        }
+        [$actorKey, $actorLabel] = self::actor();
+        $action = (string) $request->input('acao', 'adquirir');
+        $token = (string) $request->input('token', '');
+        $pdo = $this->mapRepository->pdo();
+        $pdo->beginTransaction();
+        try {
+            $st = $pdo->prepare('SELECT actor_key, actor_label, token_hash, acquired_at, expires_at, expires_at > NOW() alive FROM map_diagram_locks WHERE provider_id = ? AND box_node_id = ? FOR UPDATE');
+            $st->execute([$providerId, $box['id']]);
+            $cur = $st->fetch() ?: null;
+            $alive = $cur !== null && (int) $cur['alive'] === 1;
+            if ($action === 'liberar') {
+                if ($cur !== null && $cur['actor_key'] === $actorKey && hash_equals((string) $cur['token_hash'], hash('sha256', $token))) {
+                    $pdo->prepare('DELETE FROM map_diagram_locks WHERE provider_id = ? AND box_node_id = ?')->execute([$providerId, $box['id']]);
+                }
+                $pdo->commit();
+
+                return Response::json(['ok' => true, 'data' => ['released' => true]], 200, ['Cache-Control' => 'private, no-store']);
+            }
+            if ($action === 'renovar') {
+                if (!$alive || $cur['actor_key'] !== $actorKey || !hash_equals((string) $cur['token_hash'], hash('sha256', $token))) {
+                    $pdo->rollBack();
+
+                    return Response::json(['ok' => false, 'lost' => true, 'message' => 'A trava da caixa expirou ou foi assumida por outra pessoa: o diagrama ficou só leitura (o rascunho continua guardado).'], 409, ['Cache-Control' => 'private, no-store']);
+                }
+                $pdo->prepare('UPDATE map_diagram_locks SET expires_at = NOW() + INTERVAL ' . self::LOCK_MINUTES . ' MINUTE WHERE provider_id = ? AND box_node_id = ?')->execute([$providerId, $box['id']]);
+                $pdo->commit();
+
+                return Response::json(['ok' => true, 'data' => ['token' => $token]], 200, ['Cache-Control' => 'private, no-store']);
+            }
+            if ($alive && $cur['actor_key'] !== $actorKey) {
+                $pdo->rollBack();
+
+                return Response::json(['ok' => false, 'locked' => true, 'message' => ($cur['actor_label'] ?: $cur['actor_key']) . ' está editando desde ' . date('H:i', strtotime((string) $cur['acquired_at'])) . ': o diagrama abre só para leitura.',
+                    'lock' => ['name' => $cur['actor_label'], 'since' => $cur['acquired_at'], 'expires' => $cur['expires_at']]], 409, ['Cache-Control' => 'private, no-store']);
+            }
+            $token = bin2hex(random_bytes(24));
+            $pdo->prepare('REPLACE INTO map_diagram_locks (provider_id, box_node_id, actor_key, actor_label, token_hash, acquired_at, expires_at) VALUES (?, ?, ?, ?, ?, NOW(), NOW() + INTERVAL ' . self::LOCK_MINUTES . ' MINUTE)')
+                ->execute([$providerId, $box['id'], $actorKey, $actorLabel, hash('sha256', $token)]);
+            $pdo->commit();
+        } catch (\Throwable) {
+            $pdo->rollBack();
+
+            return $this->fail('Não foi possível travar a caixa.', 500);
+        }
+
+        return Response::json(['ok' => true, 'data' => ['token' => $token, 'expires_in' => self::LOCK_MINUTES * 60]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /** POST /api/mapa/diagrama/rascunho — guarda (ou atualiza) o rascunho do PRÓPRIO usuário nesta caixa. */
+    public function diagramDraft(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        $providerId = $guard[0];
+        $box = $this->boxOrNull($providerId, $request->input('caixa'));
+        if ($box === null) {
+            return $this->fail('Caixa não encontrada.', 404);
+        }
+        $payload = (string) $request->input('payload', '');
+        if (strlen($payload) > 500000 || !is_array(json_decode($payload, true))) {
+            return $this->fail('Rascunho inválido.', 422);
+        }
+        [$actorKey] = self::actor();
+        $this->mapRepository->pdo()->prepare('INSERT INTO map_diagram_drafts (provider_id, box_node_id, actor_key, base_revision, payload_json, saved_at) VALUES (?, ?, ?, ?, ?, NOW())
+            ON DUPLICATE KEY UPDATE base_revision = VALUES(base_revision), payload_json = VALUES(payload_json), saved_at = NOW()')
+            ->execute([$providerId, $box['id'], $actorKey, (int) $request->input('base_revision', 0), $payload]);
+
+        return Response::json(['ok' => true, 'data' => ['saved_at' => date('Y-m-d H:i:s')]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /** POST /api/mapa/diagrama/rascunho/descartar — apaga SÓ o rascunho do próprio usuário (decisão 9). */
+    public function diagramDiscard(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        $box = $this->boxOrNull($guard[0], $request->input('caixa'));
+        if ($box === null) {
+            return $this->fail('Caixa não encontrada.', 404);
+        }
+        [$actorKey] = self::actor();
+        $this->mapRepository->pdo()->prepare('DELETE FROM map_diagram_drafts WHERE provider_id = ? AND box_node_id = ? AND actor_key = ?')->execute([$guard[0], $box['id'], $actorKey]);
+
+        return Response::json(['ok' => true, 'data' => ['discarded' => true]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * POST /api/mapa/diagrama/salvar — publica o diagrama numa transação (trava válida + revisão-base atual, senão 409).
+     * payload: {layout:{...}, splitters:[{key,id|null,razao}], conns:[{a,b,splice}]}, com pontas
+     *   {t:'f', l:linkId, f:fibra} (fibra de cabo) | {t:'sp', s:key, r:'in'|'out', n} (porta de splitter) | {t:'p', p:portId}.
+     * Persiste: splitters (criar/trocar razão/remover), cordões porta a porta (map_links 'cordao'), fibra a fibra
+     * (map_fiber_connections) e a porta do cabo no mapa (a ponta do cabo na caixa passa a ser a porta do splitter
+     * em que a fibra foi ligada; sem ligação, volta a passante) — assim a potência do mapa segue o diagrama.
+     */
+    public function diagramSave(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        [$providerId, $userId, $actor] = $guard;
+        $box = $this->boxOrNull($providerId, $request->input('caixa'));
+        if ($box === null) {
+            return $this->fail('Caixa não encontrada.', 404);
+        }
+        $boxId = (int) $box['id'];
+        $payload = json_decode((string) $request->input('payload', ''), true);
+        if (!is_array($payload) || !is_array($payload['splitters'] ?? null) || !is_array($payload['conns'] ?? null)) {
+            return $this->fail('Diagrama inválido.', 422);
+        }
+        [$actorKey, $actorLabel] = self::actor();
+        $lock = $this->lockOf($providerId, $boxId);
+        if ($lock === null || $lock['actor_key'] !== $actorKey || !hash_equals((string) $lock['token_hash'], hash('sha256', (string) $request->input('token', '')))) {
+            return Response::json(['ok' => false, 'lost' => true, 'message' => 'Sem a trava da caixa (expirou ou outra pessoa assumiu): não foi salvo; o rascunho continua guardado.'], 409, ['Cache-Control' => 'private, no-store']);
+        }
+        $pdo = $this->mapRepository->pdo();
+        $pdo->beginTransaction();
+        try {
+            $st = $pdo->prepare('SELECT revision FROM map_diagrams WHERE provider_id = ? AND box_node_id = ? FOR UPDATE');
+            $st->execute([$providerId, $boxId]);
+            $rev = (int) ($st->fetchColumn() ?: 0);
+            if ((int) $request->input('base_revision', 0) !== $rev) {
+                $pdo->rollBack();
+
+                return Response::json(['ok' => false, 'conflict' => true, 'message' => 'O diagrama desta caixa foi salvo por outra pessoa depois que você abriu. Recarregue (seu rascunho continua guardado).'], 409, ['Cache-Control' => 'private, no-store']);
+            }
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'diagram.save', ($box['code'] ?? $box['name']) . ': diagrama salvo');
+            $result = $this->applyDiagram($providerId, $userId, $actor, $box, $payload, $g);
+            $layout = json_encode($payload['layout'] ?? new \stdClass(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $pdo->prepare('INSERT INTO map_diagrams (provider_id, box_node_id, layout_json, revision, updated_by, updated_at) VALUES (?, ?, ?, 1, ?, NOW())
+                ON DUPLICATE KEY UPDATE layout_json = VALUES(layout_json), revision = revision + 1, updated_by = VALUES(updated_by), updated_at = NOW()')
+                ->execute([$providerId, $boxId, $layout, $actorKey]);
+            $pdo->prepare('DELETE FROM map_diagram_drafts WHERE provider_id = ? AND box_node_id = ? AND actor_key = ?')->execute([$providerId, $boxId, $actorKey]);
+            $g->setSummary(($box['code'] ?? $box['name']) . ': diagrama salvo (' . $result['resumo'] . ')');
+            $g->commit();
+            $this->audit($userId, $actor, 'map.diagram.save', $boxId, ['resumo' => $result['resumo']]);
+            $pdo->commit();
+        } catch (\DomainException $e) {
+            $pdo->rollBack();
+
+            return $this->fail($e->getMessage(), 422);
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+
+            return $this->fail('Não foi possível salvar o diagrama; nada foi gravado.', 500);
+        }
+
+        return Response::json(['ok' => true, 'data' => ['revision' => $rev + 1, 'keys' => $result['keys'], 'resumo' => $result['resumo']]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * @param array<string, mixed> $box
+     * @param array<string, mixed> $payload
+     * @return array{keys: array<string, int>, resumo: string}
+     */
+    private function applyDiagram(int $providerId, ?int $userId, string $actor, array $box, array $payload, \App\Infrastructure\Map\MapChangeGroup $g): array
+    {
+        $boxId = (int) $box['id'];
+        $pdo = $this->mapRepository->pdo();
+        $cnt = ['spl+' => 0, 'spl-' => 0, 'cord' => 0, 'fibra' => 0];
+        // ---- splitters ----
+        $current = [];
+        foreach ($this->mapRepository->idsWhere('map_nodes', $providerId, "parent_node_id = ? AND node_type = 'splitter'", [$boxId]) as $sid) {
+            $current[$sid] = $this->mapRepository->findNode($providerId, $sid);
+        }
+        $keys = [];
+        $keep = [];
+        foreach ($payload['splitters'] as $sp) {
+            $key = (string) ($sp['key'] ?? '');
+            $razao = (string) ($sp['razao'] ?? '');
+            if ($key === '' || (!isset(self::SPLITTER_BALANCED[$razao]) && !in_array($razao, self::SPLITTER_UNBALANCED, true))) {
+                throw new \DomainException('Splitter com razão inválida no diagrama.');
+            }
+            $id = isset($sp['id']) && $sp['id'] !== null ? (int) $sp['id'] : null;
+            if ($id !== null && isset($current[$id])) {
+                $keys[$key] = $id;
+                $keep[$id] = true;
+                if (($current[$id]['attrs_json']['razao'] ?? '') !== $razao) {
+                    $attrs = json_encode(array_merge(is_array($current[$id]['attrs_json']) ? $current[$id]['attrs_json'] : [], ['razao' => $razao]), JSON_UNESCAPED_UNICODE);
+                    $e = [];
+                    $req = new Request('POST', '/x', '', [], ['attrs' => $attrs]);
+                    $fields = $this->validateNodeInput($req, $providerId, $id, false, $e);
+                    $plan = $this->validatePortPlan($req, 'splitter', $fields, $e);
+                    // As ligações da caixa que usam as portas dele são reescritas abaixo (payload): solta antes de regerar as portas.
+                    $this->dropBoxWiringOf($providerId, $id, $g, $boxId, $userId);
+                    $changes = $this->planPortChanges($providerId, $current[$id], $plan);
+                    if ($e !== [] || $changes['busy'] !== []) {
+                        throw new \DomainException('Não dá para trocar a razão de ' . $current[$id]['code'] . ': ' . ($e !== [] ? implode(' ', $e) : 'portas em uso.'));
+                    }
+                    $g->touch('node', $id);
+                    $this->mapRepository->updateNode($providerId, $id, $userId, $fields);
+                    $this->applyPortChanges($providerId, $userId, $actor, $this->mapRepository->findNode($providerId, $id), $changes, $g);
+                }
+                continue;
+            }
+            $req = new Request('POST', '/x', '', [], ['node_type' => 'splitter', 'name' => 'Splitter ' . $razao, 'parent_node_id' => (string) $boxId, 'lifecycle' => $box['lifecycle'], 'attrs' => json_encode(['razao' => $razao])]);
+            $e = [];
+            $fields = $this->validateNodeInput($req, $providerId, null, true, $e);
+            $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $this->validatePortPlan($req, 'splitter', $fields, $e), $g);
+            $keys[$key] = (int) $node['id'];
+            $cnt['spl+']++;
+        }
+        foreach ($current as $sid => $n) {
+            if (isset($keep[$sid])) {
+                continue;
+            }
+            $this->dropBoxWiringOf($providerId, $sid, $g, $boxId, $userId);
+            foreach ($this->mapRepository->portsOfNode($providerId, $sid) as $p) {
+                $g->touch('port', (int) $p['id']);
+            }
+            $g->touch('node', $sid);
+            $this->mapRepository->deleteNode($providerId, $sid);
+            $cnt['spl-']++;
+        }
+        // ---- pontas ----
+        $boxNodes = [$boxId, ...array_values($keys)];
+        $cables = [];
+        foreach ($this->mapRepository->idsWhere('map_links', $providerId, 'link_type <> \'cordao\' AND medium = \'fibra\' AND (from_node_id IN (' . implode(',', $boxNodes) . ') OR to_node_id IN (' . implode(',', $boxNodes) . '))', []) as $lid) {
+            $cables[$lid] = $this->mapRepository->findLink($providerId, $lid);
+        }
+        $resolve = function (array $e) use ($providerId, $keys, $cables, $boxId): array {
+            $t = $e['t'] ?? '';
+            if ($t === 'f') {
+                $l = $cables[(int) ($e['l'] ?? 0)] ?? null;
+                $f = (int) ($e['f'] ?? 0);
+                if ($l === null || $f < 1 || $f > (int) ($l['fiber_count'] ?? 1)) {
+                    throw new \DomainException('Fibra inválida no diagrama (cabo que não chega nesta caixa ou número de fibra fora do cabo).');
+                }
+
+                return ['f', (int) $l['id'], $f];
+            }
+            if ($t === 'sp') {
+                $sid = $keys[(string) ($e['s'] ?? '')] ?? null;
+                $port = null;
+                foreach ($sid === null ? [] : $this->mapRepository->portsOfNode($providerId, $sid) as $p) {
+                    if ((($e['r'] ?? '') === 'in' && $p['port_role'] === 'spl_in') || (($e['r'] ?? '') === 'out' && $p['port_role'] === 'spl_out' && (int) $p['port_num'] === (int) ($e['n'] ?? 0))) {
+                        $port = (int) $p['id'];
+                    }
+                }
+                if ($port === null) {
+                    throw new \DomainException('Porta de splitter inválida no diagrama.');
+                }
+
+                return ['p', $port, $sid];
+            }
+            $p = $this->mapRepository->findPort($providerId, (int) ($e['p'] ?? 0));
+            if ($p === null || (int) $p['node_id'] !== $boxId) {
+                throw new \DomainException('Porta inválida no diagrama.');
+            }
+
+            return ['p', (int) $p['id'], $boxId];
+        };
+        $used = [];
+        $want = ['cord' => [], 'fc' => []];
+        foreach ($payload['conns'] as $c) {
+            $a = $resolve((array) ($c['a'] ?? []));
+            $b = $resolve((array) ($c['b'] ?? []));
+            $ka = $a[0] . ':' . $a[1] . ($a[0] === 'f' ? ':' . $a[2] : '');
+            $kb = $b[0] . ':' . $b[1] . ($b[0] === 'f' ? ':' . $b[2] : '');
+            if ($ka === $kb) {
+                throw new \DomainException('Ligação de um pino nele mesmo.');
+            }
+            foreach ([$ka, $kb] as $k) {
+                if (isset($used[$k])) {
+                    throw new \DomainException('Pino ligado duas vezes no diagrama.');
+                }
+                $used[$k] = true;
+            }
+            $splice = in_array($c['splice'] ?? 'fusao', self::SPLICES, true) ? $c['splice'] : 'fusao';
+            [$x, $y] = strcmp($ka, $kb) <= 0 ? [$a, $b] : [$b, $a];
+            if ($x[0] === 'p' && $y[0] === 'p') {
+                $want['cord'][$x[1] . '-' . $y[1]] = [$x, $y];
+            } else {
+                $want['fc'][implode(':', $x) . '|' . implode(':', $y)] = [$x, $y, $splice];
+            }
+        }
+        // ---- cordões (porta a porta, dentro da caixa) ----
+        $inBox = implode(',', $boxNodes);
+        foreach ($this->mapRepository->idsWhere('map_links', $providerId, "link_type = 'cordao' AND from_node_id IN ({$inBox}) AND to_node_id IN ({$inBox})", []) as $lid) {
+            $l = $this->mapRepository->findLink($providerId, $lid);
+            $k = min($l['from_port_id'], $l['to_port_id']) . '-' . max($l['from_port_id'], $l['to_port_id']);
+            if (isset($want['cord'][$k])) {
+                unset($want['cord'][$k]);
+                continue;
+            }
+            $this->deleteLinkIn($providerId, $userId, $actor, $l, $g);
+        }
+        foreach ($want['cord'] as [$x, $y]) {
+            $px = $this->mapRepository->findPort($providerId, $x[1]);
+            $py = $this->mapRepository->findPort($providerId, $y[1]);
+            // Sentido do cordão: saída → entrada quando der para saber (só informativo; a potência não depende dele).
+            [$from, $to] = $px['port_role'] === 'spl_in' ? [$py, $px] : [$px, $py];
+            foreach ([$from, $to] as $p) {
+                if ($this->mapRepository->linksUsingPort($providerId, (int) $p['id']) !== []) {
+                    throw new \DomainException($p['label'] . ' já está ligada a um cabo do mapa.');
+                }
+            }
+            $this->createLinkIn($providerId, $userId, $actor, ['link_type' => 'cordao', 'medium' => 'fibra', 'code' => null, 'from_node_id' => (int) $from['node_id'], 'from_port_id' => (int) $from['id'],
+                'to_node_id' => (int) $to['node_id'], 'to_port_id' => (int) $to['id'], 'status' => 'normal', 'lifecycle' => $box['lifecycle'], 'label' => null], $g);
+            $cnt['cord']++;
+        }
+        // ---- fibra a fibra ----
+        $existing = [];
+        foreach ($this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'box_node_id = ?', [$boxId]) as $fcId) {
+            $row = $this->history->snapshot($providerId, 'fiberconn', $fcId);
+            $ea = $row['a_link_id'] !== null ? ['f', (int) $row['a_link_id'], (int) $row['a_fiber']] : ['p', (int) $row['a_port_id']];
+            $eb = $row['b_link_id'] !== null ? ['f', (int) $row['b_link_id'], (int) $row['b_fiber']] : ['p', (int) $row['b_port_id']];
+            $ka = implode(':', $ea);
+            $kb = implode(':', $eb);
+            $existing[strcmp($ka, $kb) <= 0 ? $ka . '|' . $kb : $kb . '|' . $ka] = $row;
+        }
+        $norm = static fn (array $e): string => $e[0] === 'f' ? 'f:' . $e[1] . ':' . $e[2] : 'p:' . $e[1];
+        $wantFc = [];
+        foreach ($want['fc'] as [$x, $y, $splice]) {
+            $wantFc[$norm($x) . '|' . $norm($y)] = [$x, $y, $splice];
+        }
+        foreach ($existing as $k => $row) {
+            if (isset($wantFc[$k])) {
+                if ($row['splice'] !== $wantFc[$k][2]) {
+                    $g->touch('fiberconn', (int) $row['id']);
+                    $pdo->prepare('UPDATE map_fiber_connections SET splice = ?, revision = revision + 1, updated_at = NOW() WHERE id = ?')->execute([$wantFc[$k][2], $row['id']]);
+                }
+                unset($wantFc[$k]);
+                continue;
+            }
+            $g->touch('fiberconn', (int) $row['id']);
+            $pdo->prepare('DELETE FROM map_fiber_connections WHERE id = ?')->execute([$row['id']]);
+        }
+        foreach ($wantFc as [$x, $y, $splice]) {
+            $pdo->prepare('INSERT INTO map_fiber_connections (provider_id, box_node_id, a_link_id, a_fiber, a_port_id, b_link_id, b_fiber, b_port_id, splice, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
+                ->execute([$providerId, $boxId, $x[0] === 'f' ? $x[1] : null, $x[0] === 'f' ? $x[2] : null, $x[0] === 'p' ? $x[1] : null, $y[0] === 'f' ? $y[1] : null, $y[0] === 'f' ? $y[2] : null, $y[0] === 'p' ? $y[1] : null, $splice]);
+            $g->created('fiberconn', (int) $pdo->lastInsertId());
+            $cnt['fibra']++;
+        }
+        // ---- porta do cabo no mapa acompanha o diagrama ----
+        $portOfFiber = [];
+        foreach ($want['fc'] as [$x, $y]) {
+            foreach ([[$x, $y], [$y, $x]] as [$f, $p]) {
+                if ($f[0] === 'f' && $p[0] === 'p' && isset($p[2]) && $p[2] !== $boxId) {
+                    $port = $this->mapRepository->findPort($providerId, $p[1]);
+                    // entrada de splitter tem prioridade (é por onde o sinal entra na caixa)
+                    if (!isset($portOfFiber[$f[1]]) || $port['port_role'] === 'spl_in') {
+                        $portOfFiber[$f[1]] = $port;
+                    }
+                }
+            }
+        }
+        // Cabo ligado a uma porta sem fibra identificada ("fibra a definir" no diagrama): mantém a porta do cabo.
+        foreach ((array) ($payload['cable_ports'] ?? []) as $cp) {
+            $lid = (int) ($cp['l'] ?? 0);
+            if (!isset($cables[$lid]) || isset($portOfFiber[$lid])) {
+                continue;
+            }
+            $r = $resolve((array) ($cp['end'] ?? []));
+            if ($r[0] === 'p') {
+                $portOfFiber[$lid] = $this->mapRepository->findPort($providerId, $r[1]);
+            }
+        }
+        foreach ($cables as $lid => $l) {
+            foreach (['from', 'to'] as $side) {
+                $nid = $l[$side . '_node_id'];
+                if ($nid === null || !in_array($nid, $boxNodes, true)) {
+                    continue;
+                }
+                $want1 = $portOfFiber[$lid] ?? null;
+                $patch = null;
+                if ($want1 !== null && (int) $l[$side . '_port_id'] !== (int) $want1['id']) {
+                    $others = array_filter($this->mapRepository->linksUsingPort($providerId, (int) $want1['id'], $lid), static fn ($u) => $u['link_type'] !== 'cordao');
+                    if ($others === []) {
+                        $patch = [$side . '_node_id' => (int) $want1['node_id'], $side . '_port_id' => (int) $want1['id']];
+                    }
+                } elseif ($want1 === null && $nid !== $boxId) {
+                    $patch = [$side . '_node_id' => $boxId, $side . '_port_id' => null];
+                }
+                if ($patch !== null) {
+                    $g->touch('link', $lid);
+                    $this->mapRepository->updateLink($providerId, $lid, $userId, $patch);
+                }
+            }
+        }
+        $parts = [];
+        foreach (['spl+' => 'splitter(s) novo(s)', 'spl-' => 'splitter(s) removido(s)', 'cord' => 'cordão(ões) novo(s)', 'fibra' => 'ligação(ões) de fibra nova(s)'] as $k => $t) {
+            if ($cnt[$k] > 0) {
+                $parts[] = $cnt[$k] . ' ' . $t;
+            }
+        }
+
+        return ['keys' => $keys, 'resumo' => $parts === [] ? 'sem mudança de ligação' : implode(', ', $parts)];
+    }
+
+    /**
+     * Antes de trocar a razão ou remover um splitter no diagrama: apaga os cordões e a fibra a fibra da caixa que usam
+     * as portas dele e devolve à caixa (passante, sem porta) a ponta dos cabos que chegavam nele. O payload religa.
+     */
+    private function dropBoxWiringOf(int $providerId, int $splitterId, \App\Infrastructure\Map\MapChangeGroup $g, int $boxId, ?int $userId): void
+    {
+        foreach ($this->mapRepository->portsOfNode($providerId, $splitterId) as $p) {
+            foreach ($this->mapRepository->linksUsingPort($providerId, (int) $p['id']) as $u) {
+                if ($u['link_type'] === 'cordao') {
+                    $this->deleteLinkIn($providerId, null, '', $this->mapRepository->findLink($providerId, (int) $u['id']), $g);
+                    continue;
+                }
+                $g->touch('link', (int) $u['id']);
+                $side = (int) ($this->mapRepository->findLink($providerId, (int) $u['id'])['from_port_id'] ?? 0) === (int) $p['id'] ? 'from' : 'to';
+                $this->mapRepository->updateLink($providerId, (int) $u['id'], $userId, [$side . '_node_id' => $boxId, $side . '_port_id' => null]);
+            }
+            foreach ($this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'a_port_id = ? OR b_port_id = ?', [(int) $p['id'], (int) $p['id']]) as $fc) {
+                $g->touch('fiberconn', $fc);
+                $this->mapRepository->pdo()->prepare('DELETE FROM map_fiber_connections WHERE id = ?')->execute([$fc]);
+            }
+        }
+    }
+
     /** Arquivos do novo /mapa (fase A), servidos só para quem lê o mapa; lista fechada, sem caminho do cliente. */
     private const ASSETS = ['app.js' => 'application/javascript', 'power.js' => 'application/javascript', 'diagrama.js' => 'application/javascript', 'app.css' => 'text/css'];
 

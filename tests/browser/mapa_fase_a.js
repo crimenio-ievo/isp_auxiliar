@@ -120,6 +120,37 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     ck('ponta solta aparece no mapa', (await page.locator('.loose').count()) >= 1);
     await page.click('#btn-undo'); await page.waitForTimeout(1200);
     d = await api(page); ck('Desfazer devolve a CTO-016 e religa o CB-017', d.nodes.some(n => n.code === 'CTO-016') && d.links.find(l => l.code === 'CB-017').to_node_id !== null);
+    // ---------------- diagrama da caixa (A6) ----------------
+    await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null));
+    await mk(page, 'CTO-014').dblclick(); await page.waitForSelector('#dg-wrap .blk');
+    ck('duplo clique abre o diagrama (2 cabos, 2 splitters)', (await page.locator('#dg-wrap .blk').count()) === 2 && (await page.locator('#dg-wrap .spl').count()) === 2);
+    ck('dBm estimado na entrada e nas saídas dos splitters', /−\d/.test(await page.locator('#dg-wrap .spl .din').first().innerText()) && (await page.locator('#dg-wrap .dout').count()) >= 6);
+    ck('saída do SP-2 no diagrama (−18,6) bate com o previsto da trilha', (await page.locator('#dg-wrap .dout', { hasText: '−18,6' }).count()) === 4);
+    ck('ligação existente com marcador de emenda na linha', (await page.locator('#dg-wrap .mkr').count()) >= 2);
+    await shot(page, '07-diagrama');
+    await page.click('#dg-wrap [data-dg="tool-spl"]'); const cvb = await page.locator('#dg-wrap .cv').boundingBox();
+    await page.mouse.click(cvb.x + cvb.width - 160, cvb.y + cvb.height - 140); await page.waitForTimeout(200);
+    ck('splitter novo posicionado no diagrama', (await page.locator('#dg-wrap .spl').count()) === 3);
+    const pins = page.locator('#dg-wrap .pin.free');
+    const outFree = page.locator('#dg-wrap .pin.free').filter({ hasText: /^2$/ }).first(); const ob = await outFree.boundingBox();
+    const newIn = await page.evaluate(() => { const els = [...document.querySelectorAll('#dg-wrap .pin')]; const e = els.find(x => /s:new/.test(x.dataset.pin) && /"in"/.test(x.dataset.pin)); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2); await page.mouse.down(); await page.mouse.move(newIn[0], newIn[1], { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(300);
+    ck('ligar arrastando de pino a pino (cascata para o splitter novo)', /Alterações não salvas/.test(await page.locator('#dg-wrap header').innerText()));
+    await page.waitForTimeout(2200);
+    ck('rascunho automático guardado no servidor', /rascunho guardado/.test(await page.locator('#dg-wrap header').innerText()));
+    await page.click('#dg-wrap [data-dg="close"]'); await page.waitForSelector('#dg-wrap .ask');
+    ck('fechar com alterações pergunta "Salvar alterações?"', /Salvar alterações\?/.test(await page.locator('#dg-wrap .ask').innerText()));
+    await page.click('#dg-wrap [data-dg="ask-cont"]');
+    // segundo gestor abre a mesma caixa enquanto o primeiro edita
+    const g2 = await open('gestor2'); await mk(g2.page, 'CTO-014').dblclick(); await g2.page.waitForSelector('#dg-wrap .ro');
+    ck('outra pessoa abrindo: "Gestor teste está editando desde hh:mm" (só leitura)', /Gestor teste está editando desde \d\d:\d\d/.test(await g2.page.locator('#dg-wrap .ro').innerText()) && !(await g2.page.locator('#dg-wrap [data-dg="save"]').count()));
+    await shot(g2.page, '08-diagrama-outro-editando');
+    await page.click('#dg-wrap [data-dg="save"]'); await page.waitForTimeout(1800);
+    d = await api(page); const c14 = d.nodes.find(n => n.code === 'CTO-014');
+    ck('Salvar publica o splitter novo e a cascata (cordão)', d.nodes.filter(n => n.parent_node_id === c14.id && n.node_type === 'splitter').length === 3, String(d.nodes.filter(n => n.parent_node_id === c14.id).length));
+    await page.click('#dg-wrap [data-dg="close"]'); await page.waitForTimeout(500);
+    ck('fechar sem alterações fecha direto e libera a trava', await page.locator('#dg-wrap').isHidden());
+    ck('sem erro de console (gestor 2)', g2.errors.length === 0, g2.errors.join(' | '));
     ck('sem erro de console (gestor)', errors.length === 0, errors.join(' | '));
 
     // ---------------- técnico ----------------
@@ -135,6 +166,9 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     const st = await t.page.evaluate(async () => { const fd = new FormData(); fd.append('id', '1'); fd.append('name', 'x'); const r = await fetch(window.ISP_MAP.api + '/nos/editar', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf } }); return r.status; });
     ck('técnico: editar topologia pela API → 403', st === 403, String(st));
     await shot(t.page, '06-tecnico');
+    await t.page.click('#panel [data-act="diag"]'); await t.page.waitForSelector('#dg-wrap .ro');
+    ck('técnico: diagrama só para consulta, sem Salvar', /Perfil técnico/.test(await t.page.locator('#dg-wrap .ro').innerText()) && !(await t.page.locator('#dg-wrap [data-dg="save"]').count()));
+    await t.page.click('#dg-wrap [data-dg="close"]');
     ck('sem erro de console (técnico)', t.errors.length === 0, t.errors.join(' | '));
   } catch (e) { fail++; console.error('[FALHA] exceção', e.message); }
   finally {

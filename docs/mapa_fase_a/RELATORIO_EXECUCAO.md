@@ -48,7 +48,7 @@ Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (to
   - menu de botão direito em caixa e cabo; Ctrl+Z; modo técnico (só leitura + medição/pendência); importação KML/KMZ como ação secundária (com prévia); deep links `?no=` e `?lat=&lng=` preservados.
 - FATO (bug achado e corrigido no teste de navegador): `#modal-wrap` com `display:flex` ignorava o atributo `hidden` e bloqueava todos os cliques. A regra `[hidden]{display:none!important}` resolveu.
 - Testes:
-  - `tests/browser/mapa_fase_a.js` (Chromium headless; banco descartável + seed): 43 verificações, sem erro de console nos perfis gestor e técnico. Cobre carga, foco, trilha, autosave, Ctrl+Z, busca, grade de fibras, rolo, consulta, criar CTO, sangria pelo menu e desfazer, editar traçado, mover, remover e soltar cabos com desfazer, e o técnico (só leitura, pendência, 403 na API).
+  - `tests/browser/mapa_fase_a.js` (Chromium headless; banco descartável + seed; o arquivo chegou a 46 verificações na A6): sem erro de console nos perfis gestor e técnico. Cobre carga, foco, trilha, autosave, Ctrl+Z, busca, grade de fibras, rolo, consulta, criar CTO, sangria pelo menu e desfazer, editar traçado, mover, remover e soltar cabos com desfazer, e o técnico (só leitura, pendência, 403 na API).
   - `bash tests/map/run_all.sh`: 30 suítes ok, num schema descartável removido no fim. O banco do app não foi tocado.
 - NÃO TESTADO: tiles reais (sem internet no teste, os pedidos de tile responderam 204); celular (fora do escopo da ESPEC); OSRM "seguir rua" no front novo (não reimplementado: segue a ESPEC, "próximo passo").
 
@@ -61,3 +61,25 @@ Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (to
 - `tests/map/suite_client_rx.php` testa a média por CTO e por porta (ignora medida com mais de 7 dias). Só roda no banco descartável; em outro banco, pula sem escrever.
 - `scripts/seed_mapa_demo.php` (usado na validação; executado no .89 na A7) e `tests/browser/mapa_fase_a.js` entram neste commit.
 - FATO: `bash tests/map/run_all.sh` → 33 suítes ok (banco descartável; seed + teste de potência incluídos).
+
+## A6 — Diagrama da caixa
+
+- Backend (`MapController`):
+  - `GET /api/mapa/diagrama?caixa=`: layout publicado, revisão, trava atual, meu rascunho; limpa rascunhos com mais de 30 dias.
+  - `POST /api/mapa/diagrama/trava`: adquirir/renovar/liberar; 5 min; token só como hash; outra pessoa → 409 "Fulano está editando desde hh:mm".
+  - `POST …/rascunho` e `…/rascunho/descartar`: só o rascunho do próprio usuário.
+  - `POST …/salvar`: trava válida + revisão-base atual, senão 409.
+- O salvar, numa transação e num grupo de histórico (desfazível):
+  - splitters criados, com razão trocada ou removidos;
+  - cascata porta a porta como cordão;
+  - fibra a fibra em `map_fiber_connections`;
+  - layout em `map_diagrams`;
+  - a ponta do cabo no mapa passa a ser a porta do splitter em que a fibra foi ligada, para o previsto do mapa seguir o diagrama. Cabo ligado a uma porta sem fibra identificada fica como "fibra a definir" (linha tracejada); não se inventa número de fibra.
+- Front (`modules/isp_map/mapa/diagrama.js`): janela flutuante + "Tela cheia"; abas Editor | Planilha de fusão (agrupada por par de cabos, com bolinha de cor e Imprimir); barra esquerda (Selecionar, Splitter, Remover, Reorganizar); blocos de cabo com pinos por fibra nas cores ABNT; splitter em triângulo; ligar arrastando de pino a pino; marcador de emenda na linha (fusão ▢, conector ][, passante •) com menu de botão direito; painel de propriedades; dBm estimado na entrada e nas saídas; zoom, Enquadrar e arrastar blocos.
+- Rascunho automático 1,5 s depois de cada mudança. Ao reabrir: "Existem alterações não salvas de <data/hora>: continuar ou descartar". "Salvar alterações?" (Salvar/Descartar/Continuar editando) ao fechar, ao sair da tela cheia e no Esc. A trava renova a cada 30 s; se for perdida, o diagrama fica só leitura e o rascunho continua guardado. Técnico: só leitura.
+- DECISÃO D12: no diagrama, numa ligação com fibra de cabo, só entra a perda que passa da fusão já contada no cabo (2 × 0,1 dB). Assim o diagrama bate com a trilha (FATO: saída do SP-2 da CTO-014 = −18,6 nos dois).
+- Testes:
+  - `tests/map/suite_diagrama.php`: 28 verificações. Trava com dois gestores, token só em hash, rascunho por usuário, "Descartar" só o próprio, salvar sem token ou sem trava 409, pino duplicado 422 sem gravar nada, splitters, cordões, fibra a fibra, porta do cabo seguindo o diagrama, revisão velha 409, desfazer do salvamento, troca de razão, remover o splitter que recebe o cabo (volta a passante), liberar e outro gestor travar.
+  - Navegador: abrir por duplo clique, dBm nas saídas, splitter novo, ligar pino a pino, rascunho no servidor, "Salvar alterações?", segundo gestor em só leitura, salvar publica, técnico só leitura.
+- FATO: `run_all.sh` → 34 suítes ok; navegador → 46 verificações ok, sem erro de console.
+- Ficou de fora (registrado em Pendências): roteador ortogonal com desvio de blocos e vértices editáveis nas ligações (o roteamento é H-V-H simples; o handoff sugere JointJS, não introduzido sem autorização); criar cabo novo dentro da caixa; aviso de "duas fontes na mesma fibra"; desfazer local dentro do diagrama antes de salvar; planilha com perda acumulada por caminho.

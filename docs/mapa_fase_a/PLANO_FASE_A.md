@@ -294,3 +294,4 @@ Validação desta etapa: Git/branch/caminho, SELECT em sessão READ ONLY, metada
 - **D9. Desbalanceados**: o catálogo do backend passa a aceitar toda a lista da decisão 6 (1/99 a 50/50). `spl_out` 1 = derivação (menor %), `spl_out` 2 = passagem.
 - **D10. Sentido do sinal calculado**: a potência é propagada a partir das PONs pelo grafo, sem depender de from/to (ver A5). `from/to` só diz como o cabo foi desenhado.
 - **D11. Reservas em tabela própria** (`map_link_reserves`, com `t` 0..1) passam a ser a fonte de verdade. As reservas de `path_json` foram convertidas para `t` e retiradas do JSON; o original fica em `legacy_json` para o rollback.
+- **D12. Perda de emenda no diagrama sem contar duas vezes**: a perda do cabo já inclui uma fusão em cada ponta (2 × 0,1 dB). No diagrama, numa ligação com fibra de cabo, só entra o que passa disso (ex.: conector 0,5 → +0,4); entre portas, entra a emenda inteira. O número do diagrama bate com a trilha do mapa.
