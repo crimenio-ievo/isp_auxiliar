@@ -194,15 +194,18 @@ final class MapPath
      * @param array{0: float, 1: float} $to
      * @return array{trace_m: float, slack_pct: float, slack_m: float, reserves_m: float, calculated_m: float, total_m: float, manual: bool, has_path: bool}
      */
-    public static function lengths(array $from, array $to, ?array $path, ?float $manualM, float $defaultSlackPct): array
+    public static function lengths(array $from, array $to, ?array $path, ?float $manualM, float $defaultSlackPct, ?float $reservesM = null): array
     {
         $pts = $path['pontos'] ?? [];
         $trace = self::polylineMeters([$from, ...$pts, $to]);
         $slackPct = isset($path['folga_pct']) ? (float) $path['folga_pct'] : $defaultSlackPct;
         $slack = $trace * $slackPct / 100;
-        $reserves = 0.0;
-        foreach ($path['reservas'] ?? [] as $r) {
-            $reserves += (float) $r['m'];
+        // Reservas: desde a fase A vêm de map_link_reserves ($reservesM); path_json.reservas só em dado legado.
+        $reserves = $reservesM ?? 0.0;
+        if ($reservesM === null) {
+            foreach ($path['reservas'] ?? [] as $r) {
+                $reserves += (float) $r['m'];
+            }
         }
         $calculated = $trace + $slack + $reserves;
 
@@ -216,6 +219,109 @@ final class MapPath
             'manual' => $manualM !== null,
             'has_path' => $pts !== [],
         ];
+    }
+
+    /**
+     * Projeta um ponto sobre a polilinha (pontas incluídas). Devolve a fração t (0..1) do comprimento geodésico
+     * acumulado, a distância do ponto à linha (m), o índice do segmento (0 = entre line[0] e line[1]), o ponto
+     * projetado e a distância acumulada até ele (m). Linha de comprimento zero devolve t = 0.
+     *
+     * @param list<array{0: float, 1: float}> $line
+     * @param array{0: float, 1: float} $pt
+     * @return array{t: float, dist_m: float, seg: int, point: array{0: float, 1: float}, s_m: float, total_m: float}
+     */
+    public static function project(array $line, array $pt): array
+    {
+        $total = self::polylineMeters($line);
+        $best = ['t' => 0.0, 'dist_m' => INF, 'seg' => 0, 'point' => $line[0] ?? $pt, 's_m' => 0.0, 'total_m' => $total];
+        $acc = 0.0;
+        $kx = 111320.0 * cos(($pt[0]) * M_PI / 180);
+        $ky = 110540.0;
+        for ($i = 1, $n = count($line); $i < $n; $i++) {
+            $a = $line[$i - 1];
+            $b = $line[$i];
+            $ax = $a[1] * $kx;
+            $ay = $a[0] * $ky;
+            $dx = $b[1] * $kx - $ax;
+            $dy = $b[0] * $ky - $ay;
+            $l2 = $dx * $dx + $dy * $dy;
+            $u = $l2 > 0 ? max(0.0, min(1.0, (($pt[1] * $kx - $ax) * $dx + ($pt[0] * $ky - $ay) * $dy) / $l2)) : 0.0;
+            $q = [$a[0] + ($b[0] - $a[0]) * $u, $a[1] + ($b[1] - $a[1]) * $u];
+            $d = self::haversine($pt, $q);
+            $segLen = self::haversine($a, $b);
+            if ($d < $best['dist_m']) {
+                $s = $acc + $segLen * $u;
+                $best = ['t' => $total > 0 ? $s / $total : 0.0, 'dist_m' => $d, 'seg' => $i - 1, 'point' => $q, 's_m' => $s, 'total_m' => $total];
+            }
+            $acc += $segLen;
+        }
+        $best['t'] = max(0.0, min(1.0, $best['t']));
+
+        return $best;
+    }
+
+    /**
+     * Ponto na fração t (0..1) do comprimento acumulado da polilinha.
+     *
+     * @param list<array{0: float, 1: float}> $line
+     * @return array{0: float, 1: float}
+     */
+    public static function pointAt(array $line, float $t): array
+    {
+        $n = count($line);
+        if ($n === 0) {
+            return [0.0, 0.0];
+        }
+        $target = max(0.0, min(1.0, $t)) * self::polylineMeters($line);
+        for ($i = 1; $i < $n; $i++) {
+            $seg = self::haversine($line[$i - 1], $line[$i]);
+            if ($target <= $seg || $i === $n - 1) {
+                $k = $seg > 0 ? min(1.0, $target / $seg) : 0.0;
+
+                return [$line[$i - 1][0] + ($line[$i][0] - $line[$i - 1][0]) * $k, $line[$i - 1][1] + ($line[$i][1] - $line[$i - 1][1]) * $k];
+            }
+            $target -= $seg;
+        }
+
+        return $line[$n - 1];
+    }
+
+    /**
+     * Sangria: divide a polilinha no ponto projetado. Devolve os pontos INTERMEDIÁRIOS de A e B (sem as pontas, que
+     * vêm dos nós), a fração do corte s e os comprimentos dos dois trechos.
+     *
+     * @param list<array{0: float, 1: float}> $line pontas incluídas
+     * @param array{0: float, 1: float} $cut ponto (já na linha ou perto dela)
+     * @return array{a: list<array{0: float, 1: float}>, b: list<array{0: float, 1: float}>, s: float, cut: array{0: float, 1: float}, a_m: float, b_m: float, dist_m: float}
+     */
+    public static function split(array $line, array $cut): array
+    {
+        $p = self::project($line, $cut);
+        $seg = $p['seg'];
+        $mid = array_slice($line, 1, max(0, count($line) - 2));
+        // pontos intermediários com índice < seg+1 ficam em A (line[1..seg]); os demais em B
+        $a = array_slice($mid, 0, $seg);
+        $b = array_slice($mid, $seg);
+
+        return ['a' => $a, 'b' => $b, 's' => $p['t'], 'cut' => $p['point'], 'a_m' => $p['s_m'], 'b_m' => $p['total_m'] - $p['s_m'], 'dist_m' => $p['dist_m']];
+    }
+
+    /**
+     * Redistribui a fração t de uma reserva no corte s: t < s → trecho A (t/s); t > s → B ((t-s)/(1-s));
+     * t == s fica em A com t = 1 (decisão 2 do PLANO §12). t null (reserva sem posição) vai para A sem posição.
+     *
+     * @return array{0: 'a'|'b', 1: ?float}
+     */
+    public static function splitReserveT(?float $t, float $s): array
+    {
+        if ($t === null) {
+            return ['a', null];
+        }
+        if ($t <= $s) {
+            return ['a', $s > 0 ? round($t / $s, 10) : 1.0];
+        }
+
+        return ['b', $s < 1 ? round(($t - $s) / (1 - $s), 10) : 0.0];
     }
 
     /**
