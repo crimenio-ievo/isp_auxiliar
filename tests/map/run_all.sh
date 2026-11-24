@@ -34,6 +34,11 @@ run() {
   fi
 }
 for suite in tests/map/suite*.php; do run php "$suite"; done
+if [[ "${MAP_TESTS_REAL_DB:-0}" != "1" ]]; then
+  # A5: potência prevista sobre a rede de demonstração × protótipo (só no banco descartável: o seed apaga o mapa)
+  run php scripts/seed_mapa_demo.php --apagar-mapa-atual
+  run node tests/map/power_fase_a.js
+fi
 html=modules/isp_map/isp-network-map.html
 for mode in empty one session forbidden; do run node tests/map/js/run.js "$html" "$mode"; done
 for suite in coords flow life links name passive site tracado rota importar reserva; do run node "tests/map/js/$suite.js" "$html"; done

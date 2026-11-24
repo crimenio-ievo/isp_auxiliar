@@ -450,7 +450,25 @@ final class MapRepository
             $bound = [];
         }
 
+        // A5: média do RX das ONUs dos clientes vinculados a cada CTO (vínculo ativo + leitura da telemetria existente,
+        // medida nos últimos 7 dias). SOMENTE LEITURA: não toca coleta, vínculos nem telemetria. Sem dado → ausente.
+        $clientRx = [];
+        try {
+            foreach ($this->fetch($pdo, 'SELECT COALESCE(b.cto_node_id, mp.node_id) cto, ROUND(AVG(p.onu_rx_dbm), 2) avg_rx, COUNT(*) n, MAX(p.measured_at) at
+                    FROM client_network_bindings b
+                    JOIN net_onu_power p ON p.onu_id = b.onu_id
+                    LEFT JOIN map_ports mp ON mp.id = b.cto_port_id
+                    WHERE b.provider_id = :p AND b.ativo = 1 AND b.onu_id IS NOT NULL AND p.onu_rx_dbm IS NOT NULL
+                      AND p.measured_at >= NOW() - INTERVAL 7 DAY AND COALESCE(b.cto_node_id, mp.node_id) IS NOT NULL
+                    GROUP BY COALESCE(b.cto_node_id, mp.node_id)', $p) as $r) {
+                $clientRx[(int) $r['cto']] = ['avg' => (float) $r['avg_rx'], 'n' => (int) $r['n'], 'at' => $r['at']];
+            }
+        } catch (\Throwable) {
+            $clientRx = [];
+        }
+
         return [
+            'client_rx' => (object) $clientRx,
             'bound_ports' => $bound,
             'routes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'revision'], [], []),
                 $this->fetch($pdo, 'SELECT id, code, name, color, description, revision FROM map_routes WHERE provider_id = :p ORDER BY code, id', $p)),
