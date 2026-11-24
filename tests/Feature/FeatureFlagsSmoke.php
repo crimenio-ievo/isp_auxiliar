@@ -17,7 +17,7 @@ foreach (['1', 'true', 'ON', ' sim ', 'Ligado', 'yes'] as $v) { $check(Features:
 foreach (['0', 'false', 'OFF', 'nao', 'não', 'desligado', 'no'] as $v) { $check(Features::resolve($v, null, false) === false, "setting '{$v}' desliga mesmo em teste"); }
 $check(Features::resolve('0', '1', false) === false && Features::resolve('1', '0', true) === true, 'o provedor vence o .env');
 $check(Features::resolve(null, '0', false) === false && Features::resolve('', '1', true) === true, '.env vale quando o provedor nao definiu');
-$check(Features::featureForPath('/mapa') === 'map' && Features::featureForPath('/mapa/diagram.js') === 'map' && Features::featureForPath('/api/mapa') === 'map' && Features::featureForPath('/api/mapa/nos/editar') === 'map', 'caminhos do mapa');
+$check(Features::featureForPath('/mapa') === 'map' && Features::featureForPath('/mapa/js/app.js') === 'map' && Features::featureForPath('/api/mapa') === 'map' && Features::featureForPath('/api/mapa/nos/editar') === 'map', 'caminhos do mapa');
 foreach (['/rede-fibra', '/rede-equipamentos', '/rede-ctos', '/rede-ctos/ficha', '/rede-vinculos', '/api/rede-fibra', '/api/rede-fibra/buscar', '/api/rede-equipamentos/testar', '/api/rede-ctos/importar', '/api/rede-vinculos/onu'] as $p) { $check(Features::featureForPath($p) === 'net', "caminho de rede {$p}"); }
 foreach (['/', '/login', '/dashboard', '/clientes', '/mapas', '/api/mapas', '/redes', '/api/health', '/configuracoes', '/contratos'] as $p) { $check(Features::featureForPath($p) === null, "sem flag: {$p}"); }
 Features::configure(['feature.map' => '0', 'feature.net' => '1', 'outra' => '0']);
@@ -28,7 +28,7 @@ Features::configure([]);
 $_SESSION = [];
 $app = bootstrapApplication();
 $status = static fn (string $m, string $p) => $app->handle(new Request($m, $p));
-$mapPaths = [['GET', '/mapa'], ['GET', '/mapa/diagram.js'], ['GET', '/api/mapa'], ['POST', '/api/mapa/nos'], ['POST', '/api/mapa/links/excluir']];
+$mapPaths = [['GET', '/mapa'], ['GET', '/mapa/js/app.js'], ['GET', '/api/mapa'], ['POST', '/api/mapa/nos'], ['POST', '/api/mapa/links/excluir']];
 $netPaths = [['GET', '/rede-fibra'], ['GET', '/rede-equipamentos'], ['GET', '/rede-ctos'], ['GET', '/rede-ctos/ficha'], ['GET', '/rede-vinculos'], ['GET', '/api/rede-fibra'], ['GET', '/api/rede-fibra/buscar'], ['POST', '/api/rede-equipamentos'], ['POST', '/api/rede-equipamentos/testar'], ['POST', '/api/rede-ctos/importar'], ['POST', '/api/rede-vinculos/onu']];
 
 Features::override(['map' => true, 'net' => true]);

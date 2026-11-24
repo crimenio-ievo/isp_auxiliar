@@ -63,8 +63,12 @@ try {
     $l2 = $post('createLink', ['link_type' => 'distribuicao', 'from_node_id' => $ctoA, 'to_node_id' => $ctoB, 'from_port_id' => $portA2, 'to_port_id' => $portB1, 'label' => 'CTO-A -> CTO-B']);
     $linkB = (int) ($l2[1]['data']['link']['id'] ?? 0);
     $ok($l2[0] === 200 && $linkB > 0, '4b. cabo CTO-A -> CTO-B sem comprimento informado');
+    // Fase A (decisão 5): outro cabo do mesmo tipo no mesmo par é permitido se der para distinguir pelas portas;
+    // dois cabos SEM porta nenhuma no mesmo par continuam recusados.
     $dup = $post('createLink', ['link_type' => 'distribuicao', 'from_node_id' => $ctoA, 'to_node_id' => $ctoB]);
-    $ok($dup[0] === 409, '4c. cabo duplicado entre os mesmos elementos e recusado (409)');
+    $dup2 = $post('createLink', ['link_type' => 'distribuicao', 'from_node_id' => $ctoA, 'to_node_id' => $ctoB]);
+    $ok($dup[0] === 200 && $dup2[0] === 409, '4c. segundo cabo no mesmo par: com o outro tendo portas é aceito; dois sem porta recusado (409)');
+    $post('deleteLink', ['id' => (int) ($dup[1]['data']['link']['id'] ?? 0)]);
 
     // 5. Pontos intermediarios do cabo (feature/mapa-tracado): gravados em map_links.path_json pelo campo "path"
     $e = $post('updateLink', ['id' => $linkA, 'path' => '{"pontos":[[-20.852,-42.802],[-20.853,-42.803]]}']);

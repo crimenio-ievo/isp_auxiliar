@@ -21,7 +21,7 @@ $assert = static function (bool $ok, string $message) use (&$checks): void {
 $router = new Router();
 (require $root . '/backend/routes.php')($router);
 $assert($router->match('GET', '/mapa') !== null, 'rota GET /mapa registrada');
-$assert(is_file($root . '/modules/isp_map/isp-network-map.html'), 'mapa em modules/isp_map/');
+$assert(is_file($root . '/modules/isp_map/mapa.html') && is_file($root . '/modules/isp_map/mapa/app.js'), 'mapa (fase A) em modules/isp_map/');
 $assert(glob($root . '/public/**/isp-network-map*') === [] && !is_file($root . '/public/isp-network-map.html'), 'mapa não fica em public/');
 
 // Sem login: redireciona para /login e nunca entrega o HTML do mapa.
@@ -32,7 +32,7 @@ $headers = new ReflectionProperty(Response::class, 'headers');
 $body = new ReflectionProperty(Response::class, 'body');
 $response = $app->handle(new Request('GET', '/mapa'));
 $assert($status->getValue($response) === 302 && ($headers->getValue($response)['Location'] ?? '') === '/login', 'anônimo em /mapa é redirecionado ao login');
-$assert(!str_contains((string) $body->getValue($response), 'ISP MAP'), 'anônimo não recebe o HTML do mapa');
+$assert(!str_contains((string) $body->getValue($response), 'Mapa da rede'), 'anônimo não recebe o HTML do mapa');
 foreach (['/modules/isp_map/isp-network-map.html', '/isp-network-map.html', '/assets/isp-network-map.html'] as $direct) {
     $assert($router->match('GET', $direct) === null, "URL direta {$direct} não é rota (o mapa só sai por /mapa)");
 }

@@ -27,12 +27,18 @@ use App\Infrastructure\Map\OsrmRouter;
  */
 final class MapController
 {
+    private MapHistory $history;
+    private MapCodes $codes;
+
+    /** history/codes opcionais: o container injeta; quem constrói à mão com (local, repo), como os smokes, continua valendo. */
     public function __construct(
         private LocalRepository $localRepository,
         private MapRepository $mapRepository,
-        private MapHistory $history,
-        private MapCodes $codes,
+        ?MapHistory $history = null,
+        ?MapCodes $codes = null,
     ) {
+        $this->history = $history ?? new MapHistory($mapRepository->database());
+        $this->codes = $codes ?? new MapCodes($mapRepository->database(), $mapRepository);
     }
 
     /**
@@ -106,7 +112,7 @@ final class MapController
     private const NODE_TYPES = ['pop', 'tower', 'olt', 'switch', 'router', 'radio', 'server', 'other', 'ceo', 'cto', 'splitter', 'dio'];
 
     /*
-     * Splitter (fase 2C): attrs.razao do mesmo catálogo de diagram.js (subconjunto aprovado na 2A). Balanceado 1xN:
+     * Splitter: attrs.razao do catálogo (fase A: lista completa da decisão 6 do PLANO §12). Balanceado 1xN:
      * 1 'spl_in' + N 'spl_out'. Desbalanceado A/B: 1 'spl_in' + 2 'spl_out' com attrs.percentual (A na saída 1, B na 2).
      * DIO: attrs.capacidade; portas 'dio' "DIO n".
      */
@@ -127,7 +133,7 @@ final class MapController
      */
     /*
      * port_role → media (derivada aqui, nunca vem do cliente). Fase 2C: spl_in, spl_out (splitter) e dio → fibra.
-     * Manter igual ao PORT_MEDIA de modules/isp_map/isp-network-map.html.
+     * (O front novo, modules/isp_map/mapa/app.js, só lê port_role/media vindos do GET.)
      */
     private const PORT_MEDIA = ['eth' => 'rj45', 'sfp' => 'sfp', 'pon' => 'pon', 'fo' => 'fibra', 'spl_in' => 'fibra', 'spl_out' => 'fibra', 'dio' => 'fibra'];
     /** Famílias que o equipamento aceita por quantidade (ports_*); as passivas têm geração própria. */
@@ -2023,28 +2029,6 @@ final class MapController
         return Response::json(['ok' => false, 'message' => $message], $status, ['Cache-Control' => 'private, no-store']);
     }
 
-    public function diagramScript(Request $request): Response
-    {
-        if (!$this->mapAccess()[0]) {
-            Flash::set('error', 'Seu usuário não possui acesso ao mapa.');
-
-            return new Response('', 302, [
-                'Location' => Url::to('/dashboard'),
-                'Cache-Control' => 'private, no-store',
-            ]);
-        }
-
-        $file = dirname(__DIR__, 2) . '/modules/isp_map/diagram.js';
-        $script = is_file($file) ? file_get_contents($file) : false;
-        $headers = [
-            'Content-Type' => 'application/javascript; charset=UTF-8',
-            'Cache-Control' => 'private, no-store',
-        ];
-
-        return is_string($script)
-            ? new Response($script, 200, $headers)
-            : new Response('', 404, $headers);
-    }
 
     /* ======================= Diagrama da caixa (A6) ======================= */
 
@@ -2567,7 +2551,7 @@ final class MapController
             return Response::redirect('/dashboard');
         }
 
-        // Fase A: o /mapa passa a ser o front novo (decisão 1: mesma rota, front antigo sai do caminho; git é o rollback).
+        // Fase A: o /mapa é o front novo (decisão 1: mesma rota; o front antigo isp-network-map.html saiu, o git é o rollback).
         $file = dirname(__DIR__, 2) . '/modules/isp_map/mapa.html';
         $html = is_file($file) ? file_get_contents($file) : false;
 
@@ -2584,7 +2568,7 @@ final class MapController
             JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         );
         $html = preg_replace('#</head>#i', '<script>window.ISP_MAP=' . $config . ';</script></head>', $html, 1) ?? $html;
-        $html = str_replace(['src="/mapa/diagram.js"', '"/mapa/js/'], ['src="' . htmlspecialchars(Url::to('/mapa/diagram.js'), ENT_QUOTES, 'UTF-8') . '"', '"' . htmlspecialchars(Url::to('/mapa/js/'), ENT_QUOTES, 'UTF-8')], $html);
+        $html = str_replace('"/mapa/js/', '"' . htmlspecialchars(Url::to('/mapa/js/'), ENT_QUOTES, 'UTF-8'), $html);
 
         return Response::html($html, 200, ['Cache-Control' => 'private, no-store']);
     }

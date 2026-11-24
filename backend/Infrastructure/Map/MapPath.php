@@ -14,7 +14,7 @@ namespace App\Infrastructure\Map;
  *    "folga_pct": 5}                        // folga % sobre o traçado; ausente = padrão da rede
  * path_json NULL = cabo antigo, linha reta entre os dois nós (continua valendo).
  *
- * Comprimento (mesma fórmula do /mapa, em isp-network-map.html):
+ * Comprimento (mesma fórmula do /mapa, em modules/isp_map/mapa/power.js):
  *   traçado = soma haversine de [ponta A, ...pontos, ponta B]
  *   folga   = traçado × folga% / 100   (a folga NÃO incide sobre as reservas, que já são metros explícitos)
  *   total   = traçado + folga + reservas

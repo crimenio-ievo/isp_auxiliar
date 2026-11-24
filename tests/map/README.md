@@ -1,67 +1,30 @@
-# Regressão ISP Map
+# Regressão do /mapa (fase A)
 
-Executar somente no servidor de teste (.89), no worktree desta branch:
+Só no servidor de teste (.89), no `main`:
 
 ```sh
-cd tests/map
-npm ci
-cd ../..
 bash tests/map/run_all.sh
 ```
 
-Requisitos: PHP 8.2 com PDO MySQL, Node 18 ou superior e configuração local
-da aplicação já existente. Não imprimir nem copiar credenciais. A dependência
-jsdom 24.1.0 fica restrita a estes testes; a aplicação não usa npm/bundler.
+- Por padrão tudo roda num **banco descartável** (`isp_auxiliar_mapa_sim`), criado pelo socket local como root com
+  todas as migrations (`tests/map/scratch_db.php`) e removido no fim. Não cria usuário nem GRANT, e o banco do app
+  não é tocado. Só `providers` e as `provider_settings` não secretas são copiados (sem imprimir nada).
+- `MAP_TESTS_REAL_DB=1` faz as suítes PHP rodarem no banco do app, com o guard antigo (`guard_real_db.php`). Faça o
+  dump antes. Nesse modo o seed e o teste de potência não rodam.
+- Suítes PHP (`suite*.php`): chamam as rotas com sessão fictícia (gestor `zz_teste_manager`, técnico `zz_teste_tec`,
+  segundo gestor `zz_teste_technician`). Gravam só fixtures `ZZ TESTE` e limpam tudo no fim (`safety.php`): nós,
+  ligações, histórico, medições e pendências dessas sessões, e as sequências de código voltam ao estado anterior.
+- `suite_fase_a.php` (backend da fase A), `suite_diagrama.php` (diagrama: trava, rascunho, salvar),
+  `suite_client_rx.php` (média dos clientes; grava vínculo/telemetria fictícios e por isso **só roda no banco
+  descartável**), mais as suítes anteriores (nós, portas, ligações, splitter/DIO, Tx).
+- `power_fase_a.js`: roda `scripts/seed_mapa_demo.php` (rede do protótipo) e compara a potência prevista de
+  `modules/isp_map/mapa/power.js` com a do próprio protótipo `docs/mapa_fase_a/prototipo/MapaV3.dc.html` (±1 dB).
 
-O runner executa oito suites PHP e dezessete cenários jsdom, imprime a saída
-original e resume quantos passaram/falharam. Retorna 1 se houver falha,
-exceção ou erro de console. Alguns harnesses antigos são observacionais:
-imprimem valores para revisão, sem afirmar todos os resultados automaticamente.
-Não executar em paralelo.
+Teste em navegador real (Chromium headless; banco descartável + seed + sessões fictícias, servidor `php -S`):
 
-Os PHP exercitam as rotas diretamente com sessão fictícia, sem criar usuário.
-Gravam exclusivamente fixtures com nomes `ZZ TESTE`, usam `finally` para
-limpar nós/ligações/portas e removem a auditoria nova da sessão fictícia ao
-encerrar. A execução recusa nós `ZZ TESTE` preexistentes para não apagá-los.
-Nenhuma migration é executada. Não executar em produção.
-
-Nenhum teste pode escrever em tabelas de configuração reais. A checagem de
-sobreposição de `map.loss.fusion_db` em `suite_tx.php` é pulada com aviso
-`[PULADO]`: não faz INSERT, UPDATE nem DELETE em `provider_settings`.
-A leitura de `data.defaults` continua testada. Os demais testes escrevem
-somente nas fixtures do mapa e na auditoria das sessões fictícias.
-
-Filtro exato da limpeza de auditoria (inalterado, somente atores fictícios):
-
-```sql
-DELETE FROM audit_logs
-WHERE id > ?
-  AND actor_login IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec')
-  AND action LIKE 'map.%'
+```sh
+PLAYWRIGHT_PATH=/caminho/node_modules/playwright CAPTURAS_DIR=/tmp/capturas node tests/browser/mapa_fase_a.js
 ```
 
-Os jsdom usam topologias e respostas HTTP fictícias, sem gravar no banco.
-`harness.js` resolve o HTML relativamente ao repositório; os scripts antigos
-em `js/` recebem esse caminho pelo runner.
-`read_html.js` inclui o asset separado na ordem dos scripts para o jsdom,
-sem buscar recursos externos. Para validar também a rota e o carregamento
-em subdiretório: `php tests/map/check_diagram_route.php` (somente leitura;
-sem sessão, técnico, gestor e admin; conteúdo, tipo MIME e no-store).
-
-Origem preservada:
-
-- `suite.php`, `suite_life.php`, `suite_site.php`, `suite_links_1d.php` e `js/`:
-  harnesses da fase 1C–1F (`367f9011`). O nome `suite_links_1d.php` preserva
-  a suite antiga sem sobrescrever a suite de portas/ligações posterior.
-- `common.php`, `suite_ports.php`, `suite_links.php`, `harness.js`, `b.js`,
-  `c.js`, `dd.js`, `e.js`: harnesses da fase 1G (`05151c2f`).
-- `suite_tx.php`, `f.js`: fase 2B, mesma origem (`05151c2f`).
-- `diagram.js`: regressão da extração 2R pela interface (emendas, perdas,
-  tracing, menus, zoom e recarga), com hash do SVG/painéis para comparação.
-- `js/dark.js`: utilitário histórico de geração de imagens com tiles reais,
-  fora do runner (não é teste jsdom e depende de `pngjs`, não instalado).
-
-A checagem histórica da auditoria de lifecycle busca a transição específica
-`ativo` → `desativado` pelo `entity_id` e por `context_json`, em vez da última
-edição (que pode ser só de nome). Falhas na linha de base devem ser relatadas
-antes de qualquer extração do motor.
+O front antigo (`isp-network-map.html`, `diagram.js`) e os testes jsdom/navegador dele foram removidos na fase A
+(decisão 1 do PLANO §12: o /mapa novo substitui o antigo; o git é o rollback).

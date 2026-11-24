@@ -43,6 +43,11 @@ final class MapRepository
         return $this->database->pdo();
     }
 
+    public function database(): Database
+    {
+        return $this->database;
+    }
+
     /**
      * @return array<string, mixed>|null
      */

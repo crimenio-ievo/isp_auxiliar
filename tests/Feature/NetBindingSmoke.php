@@ -286,6 +286,10 @@ try {
 }
 // Ambiente sem a migration 045: nada quebra, nada e gravado.
 $old = (new ScratchSchema($root, 'netbind034'))->create(34);
+// Fase A do mapa: o código do mapa exige as migrations 049–051 (vão junto no deploy); o cenário aqui é só "sem a 045".
+foreach (['049_map_fase_a_modelo.sql', '050_map_fase_a_historico_campo.sql', '051_map_fase_a_diagrama.sql'] as $mf) {
+    $old->applyFile($root . '/database/migrations/' . $mf);
+}
 try {
     $local2 = new LocalRepository($old->database, 'default');
     $pid2 = (int) $local2->currentProviderId();
