@@ -59,13 +59,30 @@ if (!$apply) {
 }
 
 /* ---------- apaga o mapa do provedor ---------- */
+// D13: nós do mapa referenciados pela telemetria (net_devices.map_node_id) NÃO são apagados (a tabela da telemetria
+// não é alterada). Eles e os pais deles ficam; depois os equipamentos vão para dentro do POP-001 (mesmo lugar físico,
+// a Loja) e os pais antigos que ficarem vazios são removidos pelo endpoint normal.
+$keep = [];
+try {
+    $keep = array_map('intval', $pdo->query("SELECT DISTINCT d.map_node_id FROM net_devices d JOIN map_nodes n ON n.id = d.map_node_id WHERE n.provider_id = {$provider}")->fetchAll(PDO::FETCH_COLUMN));
+} catch (\Throwable) {
+    $keep = [];
+}
+$notKeep = $keep === [] ? '' : ' AND id NOT IN (' . implode(',', $keep) . ')';
+if ($keep !== []) {
+    echo 'Preservados (ligados à telemetria; net_devices não é alterado): nós ' . implode(', ', $keep) . "\n";
+}
 $pdo->beginTransaction();
 try {
     foreach (['map_fiber_connections', 'map_link_reserves', 'map_measurements', 'map_field_issues', 'map_diagram_drafts', 'map_diagram_locks', 'map_diagrams', 'map_links', 'map_code_sequences', 'map_history'] as $t) {
         $pdo->exec("DELETE FROM {$t} WHERE provider_id = {$provider}");
     }
-    for ($i = 0; $i < 10 && (int) $pdo->query("SELECT COUNT(*) FROM map_nodes WHERE provider_id = {$provider}")->fetchColumn() > 0; $i++) {
-        $pdo->exec("DELETE FROM map_nodes WHERE provider_id = {$provider} AND id NOT IN (SELECT pid FROM (SELECT parent_node_id pid FROM map_nodes WHERE parent_node_id IS NOT NULL) z)");
+    if ($keep !== []) {
+        // soltos do pai só durante a recriação; voltam para dentro do POP-001 novo logo abaixo (endpoint normal)
+        $pdo->exec('UPDATE map_nodes SET parent_node_id = NULL, area_id = NULL WHERE id IN (' . implode(',', $keep) . ')');
+    }
+    for ($i = 0; $i < 10 && (int) $pdo->query("SELECT COUNT(*) FROM map_nodes WHERE provider_id = {$provider}{$notKeep}")->fetchColumn() > 0; $i++) {
+        $pdo->exec("DELETE FROM map_nodes WHERE provider_id = {$provider}{$notKeep} AND id NOT IN (SELECT pid FROM (SELECT parent_node_id pid FROM map_nodes WHERE parent_node_id IS NOT NULL) z)");
     }
     $pdo->exec("UPDATE map_areas SET parent_area_id = NULL WHERE provider_id = {$provider}");
     $pdo->exec("DELETE FROM map_areas WHERE provider_id = {$provider}");
@@ -133,6 +150,11 @@ try {
     [$tLat, $tLng] = $ll(918, 500);
     $ids['TOR-002'] = $call('/nos', ['node_type' => 'tower', 'code' => 'TOR-002', 'name' => 'Antena Lade', 'lat' => (string) $tLat, 'lng' => (string) $tLng, 'area_id' => $areaLade])['node']['id'];
     $ids['RD-02'] = $call('/nos', ['node_type' => 'radio', 'code' => 'RD-02', 'name' => 'AP setorial 5 GHz', 'parent_node_id' => $ids['TOR-002'], 'ports_eth' => '1'])['node']['id'];
+
+    // D13: equipamentos ligados à telemetria voltam para dentro do POP-001 (mesmo lugar físico: a Loja)
+    foreach ($keep as $k) {
+        $call('/nos/editar', ['id' => $k, 'parent_node_id' => $ids['POP-001']]);
+    }
 
     // CTOs com splitters (cascata por porta = cordão de saída para entrada)
     $S = static fn (string $id, string $k, int $r, string $in): array => ['id' => $id, 'k' => $k, 'r' => $r, 'in' => $in];

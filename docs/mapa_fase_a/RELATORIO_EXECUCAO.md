@@ -83,3 +83,18 @@ Marcação: **FATO** (observado/testado) · **NÃO TESTADO** · **DECISÃO** (to
   - Navegador: abrir por duplo clique, dBm nas saídas, splitter novo, ligar pino a pino, rascunho no servidor, "Salvar alterações?", segundo gestor em só leitura, salvar publica, técnico só leitura.
 - FATO: `run_all.sh` → 34 suítes ok; navegador → 46 verificações ok, sem erro de console.
 - Ficou de fora (registrado em Pendências): roteador ortogonal com desvio de blocos e vértices editáveis nas ligações (o roteamento é H-V-H simples; o handoff sugere JointJS, não introduzido sem autorização); criar cabo novo dentro da caixa; aviso de "duas fontes na mesma fibra"; desfazer local dentro do diagrama antes de salvar; planilha com perda acumulada por caminho.
+
+## A7 — Dados de demonstração no .89
+
+- Dump antes de apagar: `/root/backup_mapa_20261124_2207_antes_seed.sql.gz` (as 14 tabelas `map_*` + `audit_logs`, verificado). O dump do início (`/root/backup_mapa_20261124_2058.sql.gz`) é o estado anterior às migrations.
+- `php scripts/seed_mapa_demo.php --apagar-mapa-atual` no banco do .89: apagou o mapa do provedor 1 e recriou a rede do protótipo (`fresh()` do MapaV3):
+  - POP-001 Loja iEvo na coordenada informada, com TOR-001, OLT-01 (4 PON, Tx 7, 192.168.0.87 só como atributo de cadastro), DIO-01, SW-01 e RD-01;
+  - CTO-001…CTO-019 com nomes, splitters e cascata por porta (cordões); TOR-002 Antena Lade com RD-02;
+  - CB-001…CB-020 com fibras, folga 10% e traçado reto do protótipo;
+  - rotas R-01 "Lade / Russo" #2563eb e R-02 "Patricia / Sô Renato" #c2410c; áreas "Sede" e "Lade / Patricia";
+  - reserva de 30 m no CB-001 (t = 0,48); fibra ativa F6 no CB-001 e no CB-011;
+  - medições CTO-010 −11, CTO-011 −21 (22/06/2026), CTO-012 −16,5 e CTO-015 −10 (no SP-1). As medições sem data na planilha ficaram com a data de execução e a observação "data real não informada".
+- Coordenadas: fórmula do próprio arquivo (`lat = −20,850 − y·4/110600`, `lng = −42,862 + x·4/104030`); o POP-001 usa a coordenada exata informada.
+- DECISÃO D13 (FATO que motivou: `net_devices.map_node_id` → `map_nodes` com RESTRICT; a primeira execução falhou nisso, sem alterar nada). Os dois nós de OLT ligados à telemetria (ids 42 "OLT-001" e 1331 "OLT HIOSO .87 (provisorio)") foram **preservados**, sem tocar em `net_devices`, e movidos para dentro do POP-001 (mesmo lugar físico: a Loja). Por isso o mapa do .89 tem 57 nós (55 da demonstração + 2 preservados). `net_devices` continua apontando para os mesmos ids.
+- O script recusa APP_ENV=production, recusa se houver vínculo de cliente apontando para o mapa e é idempotente (FATO: duas execuções seguidas deram o mesmo resultado).
+- FATO: `node tests/map/power_fase_a.js` no banco do .89 → as 19 CTOs com o mesmo previsto do protótipo (< 0,01 dB), observação e trilha conferidas.
