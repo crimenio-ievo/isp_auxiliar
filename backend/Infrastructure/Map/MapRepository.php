@@ -23,18 +23,18 @@ final class MapRepository
         $pdo = $this->database->pdo();
         $params = ['provider_id' => $providerId];
 
-        $nodes = $this->fetch($pdo, 'SELECT id, node_type, name, code, lat, lng, parent_node_id, status, lifecycle, attrs_json, equipment_id, notes
+        $nodes = $this->fetch($pdo, 'SELECT id, node_type, name, code, lat, lng, parent_node_id, area_id, status, lifecycle, attrs_json, equipment_id, notes, revision
              FROM map_nodes WHERE provider_id = :provider_id ORDER BY id', $params);
-        $ports = $this->fetch($pdo, 'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json
+        $ports = $this->fetch($pdo, 'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json, revision
              FROM map_ports WHERE provider_id = :provider_id ORDER BY node_id, port_role, port_num', $params);
-        $links = $this->fetch($pdo, 'SELECT id, link_type, medium, from_node_id, to_node_id, from_port_id, to_port_id, status, lifecycle, label,
-                    length_m, fiber_count, attrs_json, path_json
+        $links = $this->fetch($pdo, 'SELECT id, link_type, medium, code, from_node_id, to_node_id, from_port_id, to_port_id, from_lat, from_lng, to_lat, to_lng, status, lifecycle, label,
+                    description, route_id, length_m, fiber_count, attrs_json, path_json, revision
              FROM map_links WHERE provider_id = :provider_id ORDER BY id', $params);
 
         return [
-            'nodes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_node_id', 'equipment_id'], ['lat', 'lng'], ['attrs_json']), $nodes),
+            'nodes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_node_id', 'area_id', 'equipment_id', 'revision'], ['lat', 'lng'], ['attrs_json']), $nodes),
             'ports' => array_map(fn (array $r): array => $this->normalizePort($r), $ports),
-            'links' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'fiber_count'], ['length_m'], ['attrs_json', 'path_json']), $links),
+            'links' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'fiber_count', 'route_id', 'revision'], ['length_m', 'from_lat', 'from_lng', 'to_lat', 'to_lng'], ['attrs_json', 'path_json']), $links),
         ];
     }
 
@@ -50,12 +50,12 @@ final class MapRepository
     {
         $rows = $this->fetch(
             $this->database->pdo(),
-            'SELECT id, node_type, name, code, lat, lng, parent_node_id, status, lifecycle, attrs_json, equipment_id, notes
+            'SELECT id, node_type, name, code, lat, lng, parent_node_id, area_id, status, lifecycle, attrs_json, equipment_id, notes, revision
              FROM map_nodes WHERE id = :id AND provider_id = :provider_id',
             ['id' => $nodeId, 'provider_id' => $providerId]
         );
 
-        return $rows === [] ? null : $this->normalize($rows[0], ['id', 'parent_node_id', 'equipment_id'], ['lat', 'lng'], ['attrs_json']);
+        return $rows === [] ? null : $this->normalize($rows[0], ['id', 'parent_node_id', 'area_id', 'equipment_id', 'revision'], ['lat', 'lng'], ['attrs_json']);
     }
 
     /**
@@ -65,9 +65,9 @@ final class MapRepository
     {
         $pdo = $this->database->pdo();
         $statement = $pdo->prepare(
-            'INSERT INTO map_nodes (provider_id, node_type, name, code, lat, lng, parent_node_id, status, lifecycle, attrs_json, notes,
+            'INSERT INTO map_nodes (provider_id, node_type, name, code, lat, lng, parent_node_id, area_id, status, lifecycle, attrs_json, notes,
                     created_by_user_id, updated_by_user_id, created_at, updated_at)
-             VALUES (:provider_id, :node_type, :name, :code, :lat, :lng, :parent_node_id, :status, :lifecycle, :attrs_json, :notes,
+             VALUES (:provider_id, :node_type, :name, :code, :lat, :lng, :parent_node_id, :area_id, :status, :lifecycle, :attrs_json, :notes,
                     :user_id, :user_id2, NOW(), NOW())'
         );
         $statement->execute([
@@ -78,6 +78,7 @@ final class MapRepository
             'lat' => $fields['lat'],
             'lng' => $fields['lng'],
             'parent_node_id' => $fields['parent_node_id'] ?? null,
+            'area_id' => $fields['area_id'] ?? null,
             'status' => $fields['status'],
             'lifecycle' => $fields['lifecycle'] ?? 'ativo',
             'attrs_json' => $fields['attrs_json'] ?? null,
@@ -96,7 +97,7 @@ final class MapRepository
      */
     public function updateNode(int $providerId, int $nodeId, ?int $userId, array $fields): void
     {
-        $allowed = ['name', 'code', 'lat', 'lng', 'parent_node_id', 'status', 'lifecycle', 'attrs_json', 'notes'];
+        $allowed = ['name', 'code', 'lat', 'lng', 'parent_node_id', 'area_id', 'status', 'lifecycle', 'attrs_json', 'notes'];
         $sets = [];
         $params = ['id' => $nodeId, 'provider_id' => $providerId, 'user_id' => $userId];
         foreach ($allowed as $column) {
@@ -107,6 +108,7 @@ final class MapRepository
         }
         $sets[] = 'updated_by_user_id = :user_id';
         $sets[] = 'updated_at = NOW()';
+        $sets[] = 'revision = revision + 1';
 
         $this->database->pdo()
             ->prepare('UPDATE map_nodes SET ' . implode(', ', $sets) . ' WHERE id = :id AND provider_id = :provider_id')
@@ -207,13 +209,34 @@ final class MapRepository
     {
         $rows = $this->fetch(
             $this->database->pdo(),
-            'SELECT id, link_type, medium, from_node_id, to_node_id, from_port_id, to_port_id, status, lifecycle, label,
-                    length_m, fiber_count, attrs_json, path_json
+            'SELECT id, link_type, medium, code, from_node_id, to_node_id, from_port_id, to_port_id, from_lat, from_lng, to_lat, to_lng, status, lifecycle, label,
+                    description, route_id, length_m, fiber_count, attrs_json, path_json, revision
              FROM map_links WHERE id = :id AND provider_id = :provider_id',
             ['id' => $linkId, 'provider_id' => $providerId]
         );
 
-        return $rows === [] ? null : $this->normalize($rows[0], ['id', 'from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'fiber_count'], ['length_m'], ['attrs_json', 'path_json']);
+        return $rows === [] ? null : $this->normalize($rows[0], ['id', 'from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'fiber_count', 'route_id', 'revision'], ['length_m', 'from_lat', 'from_lng', 'to_lat', 'to_lng'], ['attrs_json', 'path_json']);
+    }
+
+    /**
+     * Duplicidade (decisão 5 do PLANO §12): vários cabos do mesmo tipo entre o mesmo par de nós só são permitidos se
+     * usarem portas diferentes. Conflita quando a nova não tem porta em nenhuma das pontas e já existe outra do mesmo
+     * tipo, no mesmo par (qualquer sentido), também sem porta nenhuma (indistinguíveis). Ponta solta nunca conflita.
+     */
+    public function linkDuplicate(int $providerId, ?int $nodeA, ?int $nodeB, string $linkType, ?int $portA, ?int $portB, ?int $exceptLinkId = null): bool
+    {
+        if ($nodeA === null || $nodeB === null || $portA !== null || $portB !== null) {
+            return false;
+        }
+        // Só conflita com outro cabo do mesmo par/tipo que também não tem porta nenhuma (indistinguíveis).
+        $rows = $this->fetch(
+            $this->database->pdo(),
+            'SELECT id FROM map_links WHERE provider_id = :p AND link_type = :t AND id <> :except AND from_port_id IS NULL AND to_port_id IS NULL
+               AND ((from_node_id = :a AND to_node_id = :b) OR (from_node_id = :b2 AND to_node_id = :a2)) LIMIT 1',
+            ['p' => $providerId, 't' => $linkType, 'except' => $exceptLinkId ?? 0, 'a' => $nodeA, 'b' => $nodeB, 'b2' => $nodeB, 'a2' => $nodeA]
+        );
+
+        return $rows !== [];
     }
 
     /**
@@ -238,19 +261,26 @@ final class MapRepository
     {
         $pdo = $this->database->pdo();
         $pdo->prepare(
-            'INSERT INTO map_links (provider_id, link_type, medium, from_node_id, to_node_id, from_port_id, to_port_id, status, lifecycle, label, length_m,
-                    fiber_count, attrs_json, path_json, created_by_user_id, updated_by_user_id, created_at, updated_at)
-             VALUES (:provider_id, :link_type, :medium, :from_node_id, :to_node_id, :from_port_id, :to_port_id, :status, :lifecycle, :label, :length_m,
-                    :fiber_count, :attrs_json, :path_json,
+            'INSERT INTO map_links (provider_id, link_type, medium, code, from_node_id, to_node_id, from_port_id, to_port_id, from_lat, from_lng, to_lat, to_lng,
+                    status, lifecycle, label, description, route_id, length_m, fiber_count, attrs_json, path_json, created_by_user_id, updated_by_user_id, created_at, updated_at)
+             VALUES (:provider_id, :link_type, :medium, :code, :from_node_id, :to_node_id, :from_port_id, :to_port_id, :from_lat, :from_lng, :to_lat, :to_lng,
+                    :status, :lifecycle, :label, :description, :route_id, :length_m, :fiber_count, :attrs_json, :path_json,
                     :user_id, :user_id2, NOW(), NOW())'
         )->execute([
             'provider_id' => $providerId,
             'link_type' => $fields['link_type'],
             'medium' => $fields['medium'],
+            'code' => $fields['code'] ?? null,
             'from_node_id' => $fields['from_node_id'],
             'to_node_id' => $fields['to_node_id'],
             'from_port_id' => $fields['from_port_id'] ?? null,
             'to_port_id' => $fields['to_port_id'] ?? null,
+            'from_lat' => $fields['from_lat'] ?? null,
+            'from_lng' => $fields['from_lng'] ?? null,
+            'to_lat' => $fields['to_lat'] ?? null,
+            'to_lng' => $fields['to_lng'] ?? null,
+            'description' => $fields['description'] ?? null,
+            'route_id' => $fields['route_id'] ?? null,
             'status' => $fields['status'],
             'lifecycle' => $fields['lifecycle'] ?? 'ativo',
             'label' => $fields['label'] ?? null,
@@ -272,7 +302,8 @@ final class MapRepository
      */
     public function updateLink(int $providerId, int $linkId, ?int $userId, array $fields): void
     {
-        $allowed = ['from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'status', 'lifecycle', 'label', 'length_m', 'fiber_count', 'attrs_json', 'path_json'];
+        $allowed = ['link_type', 'from_node_id', 'to_node_id', 'from_port_id', 'to_port_id', 'from_lat', 'from_lng', 'to_lat', 'to_lng', 'status', 'lifecycle', 'label', 'code',
+            'description', 'route_id', 'length_m', 'fiber_count', 'attrs_json', 'path_json'];
         $sets = [];
         $params = ['id' => $linkId, 'provider_id' => $providerId, 'user_id' => $userId];
         foreach ($allowed as $column) {
@@ -283,6 +314,7 @@ final class MapRepository
         }
         $sets[] = 'updated_by_user_id = :user_id';
         $sets[] = 'updated_at = NOW()';
+        $sets[] = 'revision = revision + 1';
 
         $this->database->pdo()
             ->prepare('UPDATE map_links SET ' . implode(', ', $sets) . ' WHERE id = :id AND provider_id = :provider_id')
@@ -296,7 +328,7 @@ final class MapRepository
     {
         $rows = $this->fetch(
             $this->database->pdo(),
-            'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json FROM map_ports WHERE id = :id AND provider_id = :p',
+            'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json, revision FROM map_ports WHERE id = :id AND provider_id = :p',
             ['id' => $portId, 'p' => $providerId]
         );
 
@@ -312,7 +344,7 @@ final class MapRepository
     {
         $rows = $this->fetch(
             $this->database->pdo(),
-            'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json FROM map_ports
+            'SELECT id, node_id, port_num, label, port_role, media, is_external, status, attrs_json, revision FROM map_ports
              WHERE provider_id = :p AND node_id = :n AND port_role = :r ORDER BY port_num',
             ['p' => $providerId, 'n' => $nodeId, 'r' => $role]
         );
@@ -348,6 +380,7 @@ final class MapRepository
         }
         $sets[] = 'updated_by_user_id = :u';
         $sets[] = 'updated_at = NOW()';
+        $sets[] = 'revision = revision + 1';
 
         $this->database->pdo()
             ->prepare('UPDATE map_ports SET ' . implode(', ', $sets) . ' WHERE id = :id AND provider_id = :p')
@@ -384,12 +417,90 @@ final class MapRepository
     }
 
     /**
+     * Todas as ligações que usam a porta (DIO aceita duas: cordão interno + cabo externo, decisão D4).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function linksUsingPort(int $providerId, int $portId, ?int $exceptLinkId = null): array
+    {
+        $rows = $this->fetch(
+            $this->database->pdo(),
+            'SELECT id, label, code, link_type, from_node_id, to_node_id FROM map_links
+             WHERE provider_id = :p AND id <> :except AND (from_port_id = :a OR to_port_id = :b) ORDER BY id',
+            ['p' => $providerId, 'except' => $exceptLinkId ?? 0, 'a' => $portId, 'b' => $portId]
+        );
+
+        return array_map(fn (array $r): array => $this->normalize($r, ['id', 'from_node_id', 'to_node_id'], [], []), $rows);
+    }
+
+    /**
+     * Tabelas da fase A lidas junto com a topologia (rotas, áreas, reservas, fibra a fibra, medições, pendências).
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function extras(int $providerId): array
+    {
+        $pdo = $this->database->pdo();
+        $p = ['p' => $providerId];
+
+        return [
+            'routes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'revision'], [], []),
+                $this->fetch($pdo, 'SELECT id, code, name, color, description, revision FROM map_routes WHERE provider_id = :p ORDER BY code, id', $p)),
+            'areas' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_area_id', 'revision'], [], ['geometry_json']),
+                $this->fetch($pdo, 'SELECT id, parent_area_id, code, name, geometry_json, revision FROM map_areas WHERE provider_id = :p ORDER BY name, id', $p)),
+            'reserves' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'link_id', 'revision'], ['t', 'meters'], []),
+                $this->fetch($pdo, 'SELECT id, link_id, t, meters, label, revision FROM map_link_reserves WHERE provider_id = :p ORDER BY link_id, id', $p)),
+            'fiber_connections' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'box_node_id', 'a_link_id', 'a_fiber', 'a_port_id', 'b_link_id', 'b_fiber', 'b_port_id', 'revision'], ['loss_db'], []),
+                $this->fetch($pdo, 'SELECT id, box_node_id, a_link_id, a_fiber, a_port_id, b_link_id, b_fiber, b_port_id, splice, loss_db, revision FROM map_fiber_connections WHERE provider_id = :p ORDER BY id', $p)),
+            'measurements' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'node_id', 'port_id'], ['value_dbm'], []),
+                $this->fetch($pdo, 'SELECT id, node_id, port_id, value_dbm, measured_on, note, actor_key, actor_label, created_at FROM map_measurements WHERE provider_id = :p ORDER BY node_id, measured_on DESC, id DESC', $p)),
+            'issues' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'node_id', 'link_id', 'revision'], [], []),
+                $this->fetch($pdo, "SELECT id, node_id, link_id, kind, description, status, actor_key, actor_label, reported_at, resolved_by, resolved_at, resolution_note, revision
+                    FROM map_field_issues WHERE provider_id = :p AND (status = 'aberta' OR resolved_at >= NOW() - INTERVAL 30 DAY) ORDER BY reported_at DESC, id DESC", $p)),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function reservesOf(int $providerId, int $linkId): array
+    {
+        return array_map(fn (array $r): array => $this->normalize($r, ['id', 'link_id', 'revision'], ['t', 'meters'], []),
+            $this->fetch($this->database->pdo(), 'SELECT id, link_id, t, meters, label, revision FROM map_link_reserves WHERE provider_id = :p AND link_id = :l ORDER BY id', ['p' => $providerId, 'l' => $linkId]));
+    }
+
+    public function reservesMeters(int $providerId, int $linkId): float
+    {
+        $st = $this->database->pdo()->prepare('SELECT COALESCE(SUM(meters), 0) FROM map_link_reserves WHERE provider_id = ? AND link_id = ?');
+        $st->execute([$providerId, $linkId]);
+
+        return (float) $st->fetchColumn();
+    }
+
+    /** @return list<int> */
+    public function fiberConnectionIdsOfLink(int $providerId, int $linkId, ?int $boxId = null): array
+    {
+        $sql = 'SELECT id FROM map_fiber_connections WHERE provider_id = ? AND (a_link_id = ? OR b_link_id = ?)' . ($boxId !== null ? ' AND box_node_id = ?' : '');
+        $st = $this->database->pdo()->prepare($sql);
+        $st->execute($boxId !== null ? [$providerId, $linkId, $linkId, $boxId] : [$providerId, $linkId, $linkId]);
+
+        return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /** @return list<int> */
+    public function idsWhere(string $table, int $providerId, string $where, array $params): array
+    {
+        $st = $this->database->pdo()->prepare("SELECT id FROM {$table} WHERE provider_id = ? AND ({$where}) ORDER BY id");
+        $st->execute([$providerId, ...$params]);
+
+        return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
     private function normalizePort(array $row): array
     {
-        $row = $this->normalize($row, ['id', 'node_id', 'port_num'], [], ['attrs_json']);
+        $row = $this->normalize($row, ['id', 'node_id', 'port_num', 'revision'], [], ['attrs_json']);
         $row['is_external'] = (bool) (int) ($row['is_external'] ?? 0);
 
         return $row;

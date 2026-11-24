@@ -18,7 +18,7 @@ try {
  $r=$L(['link_type'=>'backbone','from_node_id'=>$olt,'to_node_id'=>$sw1,'from_port_id'=>$pid($olt,'eth',2)]); chk('RJ45 em fibra 422',$r[0]===422&&str_contains($msg($r),'RJ45'),$msg($r));
  $r=$L(['link_type'=>'distribuicao','from_node_id'=>$olt,'to_node_id'=>$cto,'from_port_id'=>$pid($olt,'pon',1),'to_port_id'=>$pid($cto,'fo',1)]);
  $l2=$lid($r); chk('PON (externa) → CTO Porta 1 em fibra ok',$r[0]===200,$msg($r));
- $r=$L(['link_type'=>'backbone','from_node_id'=>$olt,'to_node_id'=>$cto2,'from_port_id'=>$pid($olt,'pon',1)]); chk('porta já usada 409 indicando a ligação',$r[0]===409&&str_contains($msg($r),'#'.$l2),$msg($r));
+ $r=$L(['link_type'=>'backbone','from_node_id'=>$olt,'to_node_id'=>$cto2,'from_port_id'=>$pid($olt,'pon',1)]); chk('porta já usada 409 indicando a ligação',$r[0]===409&&str_contains($msg($r),'em uso na ligação'),$msg($r));
  $r=$L(['link_type'=>'backbone','from_node_id'=>$olt,'to_node_id'=>$sw1,'from_port_id'=>$pid($olt,'sfp',2),'to_port_id'=>$pid($sw1,'sfp',1)]); chk('SFP em fibra ok',$r[0]===200,$msg($r));
  $r=$L(['link_type'=>'wireless','from_node_id'=>$sw1,'to_node_id'=>$sw2,'from_port_id'=>$pid($sw1,'eth',4)]); chk('sem fio com porta 422',$r[0]===422&&str_contains($msg($r),'sem fio'),$msg($r));
  // externas p/ ethernet entre sites
@@ -36,8 +36,10 @@ try {
  $r=$L(['link_type'=>'distribuicao','from_node_id'=>$pop1,'to_node_id'=>$cto2]); $l6=$lid($r); chk('ligação POP→CTO2 sem porta ("a detalhar") permitida',$r[0]===200);
  $r=$LE(['id'=>$l6,'from_node_id'=>$olt,'from_port_id'=>$pid($olt,'pon',2),'to_port_id'=>$pid($cto2,'fo',2)]);
  chk('refinar ponta POP → OLT do mesmo POP, com portas',$r[0]===200&&$r[1]['data']['link']['from_node_id']===$olt&&$r[1]['data']['link']['from_port_id']===$pid($olt,'pon',2),$msg($r));
- $r=$LE(['id'=>$l6,'from_node_id'=>$sw2]); chk('trocar ponta para outro site 422',$r[0]===422&&str_contains($msg($r),'mesmo site'),$msg($r));
- $r=$LE(['id'=>$l6,'to_node_id'=>$cto]); chk('trocar ponta de campo (CTO2→CTO) 422',$r[0]===422,$msg($r));
+ // Fase A (troca de ponta): a ponta pode ir para outro site/caixa; a porta da ponta trocada é zerada.
+ $r=$LE(['id'=>$l6,'from_node_id'=>$sw2]); chk('trocar ponta para outro site agora 200 (porta zerada)',$r[0]===200&&$r[1]['data']['link']['from_port_id']===null,$msg($r));
+ $r=$LE(['id'=>$l6,'to_node_id'=>$cto]); chk('trocar ponta de campo (CTO2→CTO) agora 200',$r[0]===200,$msg($r));
+ $r=$LE(['id'=>$l6,'from_node_id'=>$olt,'from_port_id'=>$pid($olt,'pon',2),'to_node_id'=>$cto2,'to_port_id'=>$pid($cto2,'fo',2)]); chk('volta as pontas',$r[0]===200,$msg($r));
  $r=$LE(['id'=>$l6,'from_node_id'=>$sw1,'from_port_id'=>'']); chk('trocar para SW1 do mesmo POP ok (porta zerada)',$r[0]===200&&$r[1]['data']['link']['from_port_id']===null,$msg($r));
  $r=$LE(['id'=>$l6,'from_node_id'=>$olt,'from_port_id'=>$pid($olt,'pon',1)]); chk('refinar com porta já usada 409',$r[0]===409,$msg($r));
  // inverter sentido (portas acompanham)
@@ -50,7 +52,9 @@ try {
  // porta mantida que virou defeito não bloqueia edição
  $P('/portas/editar',['id'=>$pid($olt,'pon',1),'status'=>'defeito']);
  $r=$LE(['id'=>$l2,'label'=>'ZZ TESTE editado']); chk('editar trecho com porta mantida em defeito ok',$r[0]===200,$msg($r));
- $r=$LE(['id'=>$l2,'link_type'=>'backbone']); chk('tipo continua imutável 422',$r[0]===422);
+ $r=$LE(['id'=>$l2,'link_type'=>'backbone']); chk('tipo de fibra troca entre backbone/distribuição/drop (fase A)',$r[0]===200,$msg($r));
+ $r=$LE(['id'=>$l2,'link_type'=>'ethernet']); chk('fibra → ethernet continua 422',$r[0]===422);
+ $LE(['id'=>$l2,'link_type'=>'distribuicao']);
  // reduzir portas ocupadas pela via real
  $r=$e(['id'=>$olt,'ports_pon'=>'0']); chk('reduzir PON com PON 1/2 em uso 409',$r[0]===409&&count($r[1]['busy_ports'])===1,$msg($r));
 } finally { cleanup($pdo,$cnt,$b); }

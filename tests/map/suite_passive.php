@@ -26,7 +26,7 @@ try {
  $r=$c(['node_type'=>'dio','name'=>'ZZ TESTE DIO X','parent_node_id'=>$pop,'attrs'=>'{"capacidade":13}']); chk('capacidade DIO fora da lista 422',$r[0]===422,$msg($r));
  $r=$spl($pop,'1x3'); chk('razão inválida 422',$r[0]===422,$msg($r));
  $r=$c(['node_type'=>'splitter','name'=>'ZZ TESTE SPL','parent_node_id'=>$pop]); chk('splitter sem razão 422',$r[0]===422);
- $r=$spl($pop,'25/75'); chk('desbalanceado fora da lista aprovada 422',$r[0]===422);
+ $r=$spl($pop,'33/67'); chk('desbalanceado fora da lista aprovada 422',$r[0]===422);
  // --- CTO/CEO aceitam filho só splitter
  foreach([['olt',$cto],['switch',$ceo],['tower',$cto],['pop',$ceo],['cto',$cto],['ceo',$ceo]] as [$t,$par]){
   $r=$c(['node_type'=>$t,'name'=>'ZZ TESTE X','parent_node_id'=>$par,'lat'=>'1','lng'=>'1']); chk("filho $t em CTO/CEO continua 422",$r[0]===422,$msg($r)); }
@@ -35,7 +35,7 @@ try {
  $s8=$id($r=$spl($pop,'1x8','ZZ TESTE SPL 1x8')); $ps=$ports($s8);
  $in=$ports($s8,'spl_in'); $out=$ports($s8,'spl_out');
  chk('1x8: 1 spl_in + 8 spl_out',$r[0]===200&&count($in)===1&&count($out)===8&&count($ps)===9,count($ps));
- chk('1x8: media fibra, internas, rótulos',$in[0]['media']==='fibra'&&(int)$in[0]['is_external']===0&&$out[7]['label']==='Saída 8'&&$out[0]['media']==='fibra'&&(int)$out[3]['is_external']===0);
+ chk('1x8: media fibra, externas (D3 fase A), rótulos',$in[0]['media']==='fibra'&&(int)$in[0]['is_external']===1&&$out[7]['label']==='Saída 8'&&$out[0]['media']==='fibra'&&(int)$out[3]['is_external']===1);
  chk('1x8: sem percentual',$out[0]['attrs_json']===null);
  chk('1x8: sem coordenada, pai gravado',$r[1]['data']['node']['lat']===null&&$r[1]['data']['node']['parent_node_id']===$pop);
  // --- geração 10/90
@@ -59,6 +59,7 @@ try {
  $r=$P('/nos/excluir',['id'=>$su]); chk('excluir splitter ligado 409',$r[0]===409);
  // porta interna não sai da caixa; externa sim
  $out1=$ports($su,'spl_out')[0]['id']; $cp2=$ports($cto2)[0]['id'];
+ $P('/portas/editar',['id'=>$out1,'is_external'=>'0']);
  $r=$P('/links',['link_type'=>'drop','from_node_id'=>$su,'to_node_id'=>$cto2,'from_port_id'=>$out1,'to_port_id'=>$cp2]); chk('porta interna do splitter não sai da caixa 422',$r[0]===422&&str_contains($msg($r),'interna'),$msg($r));
  $P('/portas/editar',['id'=>$out1,'is_external'=>'1']);
  $r=$P('/links',['link_type'=>'drop','from_node_id'=>$su,'to_node_id'=>$cto2,'from_port_id'=>$out1,'to_port_id'=>$cp2]); chk('porta externa do splitter pode sair',$r[0]===200,$msg($r));

@@ -24,7 +24,8 @@ try {
  $r=$c(['node_type'=>'pop','name'=>'ZZ TESTE pop-em-pop','lat'=>'1','lng'=>'1','parent_node_id'=>$p1]); chk('POP dentro de POP 422',$r[0]===422,$msg($r));
  $cto=$id($c(['node_type'=>'cto','name'=>'ZZ TESTE CTO','lat'=>'-20.84','lng'=>'-42.80']));
  $r=$c(['node_type'=>'tower','name'=>'ZZ TESTE torre-em-cto','lat'=>'1','lng'=>'1','parent_node_id'=>$cto]); chk('torre dentro de CTO 422',$r[0]===422);
- $r=$c(['node_type'=>'cto','name'=>'ZZ TESTE cto-em-pop','lat'=>'1','lng'=>'1','parent_node_id'=>$p1]); chk('CTO com pai 422',$r[0]===422,$msg($r));
+ $r=$c(['node_type'=>'cto','name'=>'ZZ TESTE cto-em-pop','lat'=>'1','lng'=>'1','parent_node_id'=>$p1]); chk('CTO dentro de POP (fase A) 200, sem coordenada própria',$r[0]===200&&$r[1]['data']['node']['lat']===null,$msg($r));
+ $r=$c(['node_type'=>'ceo','name'=>'ZZ TESTE ceo-em-cto','lat'=>'1','lng'=>'1','parent_node_id'=>$cto]); chk('CEO dentro de CTO 422',$r[0]===422,$msg($r));
  $r=$c(['node_type'=>'olt','name'=>'ZZ TESTE OLT solta']); chk('equipamento sem pai 422',$r[0]===422,$msg($r));
  $r=$c(['node_type'=>'olt','name'=>'ZZ TESTE OLT na CTO','parent_node_id'=>$cto]); chk('equipamento com pai CTO 422',$r[0]===422,$msg($r));
  $olt=$id($r=$c(['node_type'=>'olt','name'=>'ZZ TESTE OLT','parent_node_id'=>$p1,'lat'=>'-1','lng'=>'-1','attrs'=>'{"fabricante":"Huawei","modelo":"MA5800"}']));

@@ -38,9 +38,11 @@ try {
  [$s,$r]=call($app,$L,['link_type'=>'drop','from_node_id'=>$a,'to_node_id'=>$c,'attrs'=>'{"x":[1]}'],$tok,$g); chk('attrs nao escalar',$s===422);
  [$s,$r]=call($app,$L,$base,null,$g); chk('sem CSRF 419',$s===419); [$s,$r]=call($app,$L,$base,$tok,['id'=>0,'login'=>'zz_teste_tec','role'=>'technician']); chk('nao-gestor 403',$s===403);
  [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'label'=>'ZZ TESTE editada','status'=>'alerta','fiber_count'=>'24'],$tok,$g); chk('editar label/status/fibras',$s===200&&$r['data']['link']['label']==='ZZ TESTE editada'&&$r['data']['link']['status']==='alerta'&&$r['data']['link']['fiber_count']===24&&$r['data']['link']['attrs_json']['cabo_nome']==='CABO X',"status=$s");
- [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'to_node_id'=>$c],$tok,$g); chk('mudar destino 422',$s===422);
+ [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'to_node_id'=>$c],$tok,$g); chk('mudar destino (troca de ponta, fase A) 200',$s===200);
  [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'from_node_id'=>$c],$tok,$g); chk('mudar origem 422',$s===422);
- [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'link_type'=>'drop'],$tok,$g); chk('mudar tipo 422',$s===422);
+ [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'link_type'=>'drop'],$tok,$g); chk('mudar tipo de fibra (fase A) 200',$s===200);
+ [$s,$r]=call($app,$L.'/editar',['id'=>$lk,'link_type'=>'wireless'],$tok,$g); chk('fibra → rádio 422',$s===422);
+ call($app,$L.'/editar',['id'=>$lk,'to_node_id'=>$b,'link_type'=>'distribuicao'],$tok,$g);
  [$s,$r]=call($app,$L.'/editar',['id'=>$lk2,'fiber_count'=>'4'],$tok,$g); chk('fiber_count em ethernet (editar) 422',$s===422);
  [$s,$r]=call($app,$L.'/editar',['id'=>'999999','label'=>'x'],$tok,$g); chk('editar inexistente 404',$s===404);
  [$s,$r]=call($app,'/api/mapa/nos/excluir',['id'=>$a],$tok,$g); chk('excluir no com ligacao 409',$s===409,"status=$s");

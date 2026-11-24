@@ -259,6 +259,7 @@ final class LocalRepository
             'login' => $login,
             'is_admin' => $isAdmin,
             'is_manager' => $isManager,
+            'is_technician' => $isTechnicianRole,
             'gestor_admin' => !empty($permissionProfile['gestor_admin']) || $explicitAdmin,
             'can_manage_settings' => $isManager || $explicitSettings || !empty($permissionProfile['configuracoes']) || ($login !== '' && in_array($login, $settingsLogins, true)),
             'can_access_contracts' => $isManager || $explicitContracts || !empty($permissionProfile['contratos']) || ($login !== '' && in_array($login, $contractLogins, true)),

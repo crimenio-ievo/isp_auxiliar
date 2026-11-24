@@ -14,6 +14,8 @@ use App\Infrastructure\Local\LocalRepository;
 use App\Infrastructure\Net\KmlCtoReader;
 use App\Infrastructure\Map\CableImportPlanner;
 use App\Infrastructure\Map\KmlCableReader;
+use App\Infrastructure\Map\MapCodes;
+use App\Infrastructure\Map\MapHistory;
 use App\Infrastructure\Map\MapPath;
 use App\Infrastructure\Map\MapRepository;
 use App\Infrastructure\Map\OsrmRouter;
@@ -25,16 +27,44 @@ use App\Infrastructure\Map\OsrmRouter;
  */
 final class MapController
 {
-    public function __construct(private LocalRepository $localRepository, private MapRepository $mapRepository)
+    public function __construct(
+        private LocalRepository $localRepository,
+        private MapRepository $mapRepository,
+        private MapHistory $history,
+        private MapCodes $codes,
+    ) {
+    }
+
+    /**
+     * Leitura do mapa (fase A): gestor e técnico. O técnico vê tudo e só pode lançar medição e pendência de campo
+     * (MapOpsController); qualquer comando de topologia continua exigindo gestor (guardWrite → 403).
+     *
+     * @return array{0: bool, 1: bool} [pode ler, pode editar]
+     */
+    public function mapAccess(): array
     {
+        $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
+        $access = $this->localRepository->accessProfileForUser($user);
+        $gestor = AccessControl::isGestor($access);
+
+        return [$gestor || !empty($access['is_technician']), $gestor];
+    }
+
+    /** Ator estável do histórico: login (usuário do MkAuth pode não ter linha em app_users). */
+    public static function actor(): array
+    {
+        $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
+        $login = strtolower(trim((string) ($user['login'] ?? '')));
+        $key = $login !== '' ? $login : 'usuario#' . (int) ($user['id'] ?? 0);
+        $label = trim((string) ($user['name'] ?? $user['nome'] ?? '')) ?: $key;
+
+        return [mb_substr($key, 0, 80), mb_substr($label, 0, 120)];
     }
 
     public function data(Request $request): Response
     {
-        $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
-        $access = $this->localRepository->accessProfileForUser($user);
-
-        if (!AccessControl::isGestor($access)) {
+        [$canRead, $canEdit] = $this->mapAccess();
+        if (!$canRead) {
             return Response::json(['ok' => false, 'message' => 'Acesso negado.'], 403, ['Cache-Control' => 'private, no-store']);
         }
 
@@ -45,8 +75,13 @@ final class MapController
 
         try {
             $data = $this->mapRepository->topology($providerId);
+            $data += $this->mapRepository->extras($providerId);
             $data['defaults'] = $this->networkDefaults($providerId);
+            $data['power'] = $this->powerParams($providerId);
             $data['routing'] = ['enabled' => $this->router($providerId)->enabled()];
+            [$actorKey, $actorLabel] = self::actor();
+            $data['user'] = ['login' => $actorKey, 'name' => $actorLabel, 'role' => $canEdit ? 'gestor' : 'tecnico', 'can_edit' => $canEdit,
+                'undo' => $canEdit ? count($this->history->undoableGroups($providerId, $actorKey)) : 0];
         } catch (\Throwable) {
             return Response::json(['ok' => false, 'message' => 'Não foi possível ler o mapa.'], 500, ['Cache-Control' => 'private, no-store']);
         }
@@ -76,7 +111,7 @@ final class MapController
      * DIO: attrs.capacidade; portas 'dio' "DIO n".
      */
     private const SPLITTER_BALANCED = ['1x2' => 2, '1x4' => 4, '1x8' => 8, '1x16' => 16, '1x32' => 32, '1x64' => 64];
-    private const SPLITTER_UNBALANCED = ['5/95', '10/90', '15/85', '20/80', '30/70', '40/60', '50/50'];
+    private const SPLITTER_UNBALANCED = ['1/99', '2/98', '5/95', '10/90', '15/85', '20/80', '25/75', '30/70', '35/65', '40/60', '45/55', '50/50'];
     private const DIO_CAPACITIES = [12, 24, 36, 48, 72, 96, 144];
     private const NODE_STATUSES = ['normal', 'alerta', 'critico', 'offline'];
     private const NODE_LIFECYCLES = ['projeto', 'ativo', 'desativado'];
@@ -107,7 +142,12 @@ final class MapController
      * max_clientes_padrao (mesmas faixas), que só preenchem PONs sem valor próprio. Vazio apaga o valor.
      * Padrões da rede ficam em provider_settings (chave => valor padrão abaixo) e vão em GET /api/mapa data.defaults.
      */
-    private const MAP_DEFAULTS = ['map.loss.fusion_db' => 0.1, 'map.loss.connector_db' => 0.5, 'map.atten.1490_db_km' => 0.30, 'map.onu.min_rx_dbm' => -27.0, 'map.cable.slack_pct' => 0.0];
+    private const MAP_DEFAULTS = ['map.loss.fusion_db' => 0.1, 'map.loss.connector_db' => 0.5, 'map.atten.1490_db_km' => 0.35, 'map.onu.min_rx_dbm' => -27.0, 'map.cable.slack_pct' => 0.0];
+    /** Parâmetros de potência (decisão 6 do PLANO §12); provider_settings prevalece. */
+    private const POWER_DEFAULTS = ['map.cable.fusions' => 2.0, 'map.dio.connectors' => 2.0, 'map.obs.threshold_db' => 3.0];
+    public const BALANCED_DB = ['1x2' => 3.5, '1x4' => 7.0, '1x8' => 10.5, '1x16' => 14.0, '1x32' => 17.5, '1x64' => 21.0];
+    public const UNBALANCED_DB = ['1/99' => [21.6, 0.3], '2/98' => [18.7, 0.4], '5/95' => [14.6, 0.5], '10/90' => [11.0, 0.7], '15/85' => [9.6, 1.0],
+        '20/80' => [7.9, 1.4], '25/75' => [6.95, 1.7], '30/70' => [6.0, 1.9], '35/65' => [5.35, 2.3], '40/60' => [4.7, 2.7], '45/55' => [4.15, 3.15], '50/50' => [3.5, 3.5]];
     private const CTO_MAX_CAPACITY = 144;
 
     public function createNode(Request $request): Response
@@ -124,19 +164,19 @@ final class MapController
         if ($errors !== []) {
             return $this->fail(implode(' ', $errors), 422);
         }
+        if (($fields['code'] ?? null) !== null && $fields['node_type'] !== 'splitter' && $this->codes->taken($providerId, $fields['node_type'], (string) $fields['code'])) {
+            return $this->fail('O código ' . $fields['code'] . ' já existe.', 409);
+        }
 
         $pdo = $this->mapRepository->pdo();
-        // Chamada de dentro de uma transação maior (importação em lote de CTOs): não abre outra e deixa o erro subir
-        // para quem abriu desfazer tudo. Pelo mapa (sem transação aberta) o comportamento é o de sempre.
+        // Chamada de dentro de uma transação maior (importação em lote de CTOs, sangria): não abre outra e deixa o erro
+        // subir para quem abriu desfazer tudo. Pelo mapa (sem transação aberta) o comportamento é o de sempre.
         $own = !$pdo->inTransaction();
         if ($own) {
             $pdo->beginTransaction();
         }
         try {
-            $id = $this->mapRepository->createNode($providerId, $userId, $fields);
-            $node = $this->mapRepository->findNode($providerId, $id);
-            $this->audit($userId, $actor, 'map.node.create', $id, ['node' => $node]);
-            $this->applyPortChanges($providerId, $userId, $actor, $node, $this->planPortChanges($providerId, $node, $portPlan));
+            $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $portPlan, $this->ownGroup);
             if ($own) {
                 $pdo->commit();
             }
@@ -152,6 +192,39 @@ final class MapController
         return Response::json(['ok' => true, 'data' => ['node' => $node]], 200, ['Cache-Control' => 'private, no-store']);
     }
 
+    /** Grupo de histórico de uma ação composta (sangria); null = cada comando abre o seu. */
+    private ?\App\Infrastructure\Map\MapChangeGroup $ownGroup = null;
+
+    /**
+     * Cria o nó (código automático se vazio), as portas e o histórico. Exige transação aberta.
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $portPlan
+     * @return array<string, mixed>
+     */
+    private function createNodeIn(int $providerId, ?int $userId, string $actor, array $fields, array $portPlan, ?\App\Infrastructure\Map\MapChangeGroup $group): array
+    {
+        if (($fields['code'] ?? null) === null) {
+            $fields['code'] = $fields['node_type'] === 'splitter'
+                ? $this->codes->nextSplitter($providerId, (int) $fields['parent_node_id'])
+                : $this->codes->next($providerId, MapCodes::keyFor((string) $fields['node_type']));
+        }
+        [$actorKey, $actorLabel] = self::actor();
+        $g = $group ?? $this->history->begin($providerId, $actorKey, $actorLabel, 'node.create', '');
+        $id = $this->mapRepository->createNode($providerId, $userId, $fields);
+        $g->created('node', $id);
+        $node = $this->mapRepository->findNode($providerId, $id);
+        $this->audit($userId, $actor, 'map.node.create', $id, ['node' => $node]);
+        $changes = $this->planPortChanges($providerId, $node, $portPlan);
+        $this->applyPortChanges($providerId, $userId, $actor, $node, $changes, $g);
+        if ($group === null) {
+            $g->setSummary(($node['code'] ?? $node['name']) . ' criado');
+            $g->commit();
+        }
+
+        return $node;
+    }
+
     public function updateNode(Request $request): Response
     {
         $guard = $this->guardWrite($request);
@@ -165,12 +238,21 @@ final class MapController
         if ($before === null) {
             return $this->fail('Elemento não encontrado.', 404);
         }
+        if (($conflict = $this->revisionConflict($request, $before)) !== null) {
+            return $conflict;
+        }
 
         $errors = [];
         $fields = $this->validateNodeInput($request, $providerId, $id, false, $errors);
         $portPlan = $this->validatePortPlan($request, (string) $before['node_type'], $fields, $errors);
         if ($errors !== []) {
             return $this->fail(implode(' ', $errors), 422);
+        }
+        if (array_key_exists('code', $fields) && $fields['code'] === null && $before['node_type'] !== 'splitter') {
+            unset($fields['code']);   // código não fica vazio: apagar mantém o atual
+        }
+        if (($fields['code'] ?? null) !== null && $before['node_type'] !== 'splitter' && $this->codes->taken($providerId, $before['node_type'], (string) $fields['code'], $id)) {
+            return $this->fail('O código ' . $fields['code'] . ' já existe.', 409);
         }
         $portChanges = $this->planPortChanges($providerId, $before, $portPlan);
         if ($portChanges['busy'] !== []) {
@@ -187,12 +269,20 @@ final class MapController
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
+            [$actorKey, $actorLabel] = self::actor();
+            $changed = array_keys(array_filter($fields, static fn ($v, $k) => !array_key_exists($k, $before) || $before[$k] !== $v, ARRAY_FILTER_USE_BOTH));
+            $one = count($changed) === 1 && in_array($changed[0], ['name', 'code', 'notes'], true) && $portChanges['add'] === [] && $portChanges['remove'] === [];
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'node.update' . ($one ? ':' . $changed[0] : ''), '');
+            $g->touch('node', $id);
+            // Filhos sem coordenada própria acompanham o pai; nada a gravar neles ao mover.
             if ($fields !== []) {
                 $this->mapRepository->updateNode($providerId, $id, $userId, $fields);
             }
             $after = $this->mapRepository->findNode($providerId, $id);
             $this->audit($userId, $actor, 'map.node.update', $id, ['before' => $before, 'after' => $after]);
-            $this->applyPortChanges($providerId, $userId, $actor, $after, $portChanges);
+            $this->applyPortChanges($providerId, $userId, $actor, $after, $portChanges, $g);
+            $g->setSummary(($after['code'] ?? $after['name']) . ': ' . $this->describeChange($changed, $fields, $portChanges));
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -201,6 +291,46 @@ final class MapController
         }
 
         return Response::json(['ok' => true, 'data' => ['node' => $after]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * @param list<string> $changed
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $ports
+     */
+    private function describeChange(array $changed, array $fields, array $ports = ['add' => [], 'remove' => []]): string
+    {
+        $names = ['name' => 'nome', 'code' => 'código', 'notes' => 'descrição', 'description' => 'descrição', 'lat' => 'posição', 'lng' => 'posição',
+            'lifecycle' => 'situação', 'status' => 'status', 'parent_node_id' => 'local', 'area_id' => 'área', 'attrs_json' => 'atributos',
+            'route_id' => 'rota', 'path_json' => 'traçado', 'fiber_count' => 'fibras', 'length_m' => 'comprimento', 'label' => 'rótulo',
+            'from_node_id' => 'ponta A', 'to_node_id' => 'ponta B', 'from_port_id' => 'porta A', 'to_port_id' => 'porta B', 'from_lat' => 'ponta A', 'to_lat' => 'ponta B'];
+        $parts = [];
+        foreach ($changed as $k) {
+            if (!isset($names[$k])) {
+                continue;
+            }
+            $v = $fields[$k] ?? null;
+            $parts[$names[$k]] = in_array($k, ['name', 'code', 'lifecycle', 'fiber_count'], true) && is_scalar($v) ? $names[$k] . ' → ' . $v : $names[$k] . ' alterado';
+        }
+        if (($ports['add'] ?? []) !== [] || ($ports['remove'] ?? []) !== []) {
+            $parts['portas'] = 'portas ajustadas';
+        }
+
+        return $parts === [] ? 'alterado' : implode(', ', $parts);
+    }
+
+    /** 409 se o cliente mandou a revisão que tinha e o registro mudou desde então. @param array<string, mixed> $current */
+    private function revisionConflict(Request $request, array $current): ?Response
+    {
+        $raw = $request->input('revision');
+        if ($raw === null || $raw === '' || !isset($current['revision'])) {
+            return null;
+        }
+        if ((int) $raw !== (int) $current['revision']) {
+            return Response::json(['ok' => false, 'conflict' => true, 'message' => 'Outra pessoa alterou este item enquanto você editava. Recarregue para ver a versão atual.', 'current' => $current], 409, ['Cache-Control' => 'private, no-store']);
+        }
+
+        return null;
     }
 
     public function deleteNode(Request $request): Response
@@ -216,24 +346,79 @@ final class MapController
         if ($node === null) {
             return $this->fail('Elemento não encontrado.', 404);
         }
-
+        if (($conflict = $this->revisionConflict($request, $node)) !== null) {
+            return $conflict;
+        }
+        // "Remover e soltar cabos" (decisão 4): explícito. Leva junto o que está dentro (splitters, equipamentos), solta
+        // as pontas dos cabos de fibra que saem do conjunto (ficam com a coordenada do elemento) e remove as ligações
+        // internas (cordões), ethernet e rádio. Vínculo de cliente ativo continua bloqueando.
+        $release = (string) $request->input('soltar_cabos', '') === '1';
+        $ids = $release ? [$id, ...$this->mapRepository->descendantIds($providerId, $id)] : [$id];
         $blockers = $this->mapRepository->deleteBlockers($providerId, $id);
-        if ($blockers['children'] !== [] || $blockers['links'] !== [] || $blockers['clients'] !== []) {
+        $clients = [];
+        foreach ($ids as $nid) {
+            $clients = array_merge($clients, $this->mapRepository->activeBindings($providerId, $nid));
+        }
+        if ($clients !== [] || (!$release && ($blockers['children'] !== [] || $blockers['links'] !== []))) {
             return Response::json([
                 'ok' => false,
-                'message' => 'Não é possível excluir "' . $node['name'] . '": ' . count($blockers['children']) . ' elemento(s) filho(s) e '
+                'message' => 'Não é possível excluir "' . ($node['code'] ?? $node['name']) . '": ' . count($blockers['children']) . ' elemento(s) dentro e '
                     . count($blockers['links']) . ' ligação(ões) dependem dele'
-                    . ($blockers['clients'] !== [] ? ' e ' . count($blockers['clients']) . ' cliente(s) estão vinculados a ele' : '') . '.',
-                'blockers' => $blockers,
+                    . ($clients !== [] ? ' e ' . count($clients) . ' cliente(s) estão vinculados a ele' : '') . '.'
+                    . ($clients === [] ? ' Use "remover e soltar cabos" para remover mesmo assim.' : ''),
+                'blockers' => $blockers + ['clients' => $clients],
+                'can_release' => $clients === [],
             ], 409, ['Cache-Control' => 'private, no-store']);
         }
 
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
-            // O registro completo vai para a auditoria na mesma transação do DELETE.
-            $this->audit($userId, $actor, 'map.node.delete', $id, ['node' => $node, 'ports' => $this->mapRepository->portsOfNode($providerId, $id)]);
-            $this->mapRepository->deleteNode($providerId, $id);
+            [$actorKey, $actorLabel] = self::actor();
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'node.delete', ($node['code'] ?? $node['name']) . ' removido');
+            $xy = $this->coordOf($providerId, $node);
+            $released = 0;
+            if ($release) {
+                $marks = implode(',', array_fill(0, count($ids), '?'));
+                foreach ($this->mapRepository->idsWhere('map_links', $providerId, "from_node_id IN ({$marks}) OR to_node_id IN ({$marks})", [...$ids, ...$ids]) as $lid) {
+                    $l = $this->mapRepository->findLink($providerId, $lid);
+                    $inA = $l['from_node_id'] !== null && in_array($l['from_node_id'], $ids, true);
+                    $inB = $l['to_node_id'] !== null && in_array($l['to_node_id'], $ids, true);
+                    if ($l['medium'] !== 'fibra' || $l['link_type'] === 'cordao' || ($inA && $inB) || $xy === null) {
+                        $this->deleteLinkIn($providerId, $userId, $actor, $l, $g);
+                        continue;
+                    }
+                    $g->touch('link', $lid);
+                    $patch = [];
+                    foreach (['from' => $inA, 'to' => $inB] as $end => $in) {
+                        if ($in) {
+                            $patch += [$end . '_node_id' => null, $end . '_port_id' => null, $end . '_lat' => $xy[0], $end . '_lng' => $xy[1]];
+                        }
+                    }
+                    $this->mapRepository->updateLink($providerId, $lid, $userId, $patch);
+                    $released++;
+                }
+            }
+            $marksB = implode(',', array_fill(0, count($ids), '?'));
+            foreach ($this->mapRepository->idsWhere('map_fiber_connections', $providerId, "box_node_id IN ({$marksB})", $ids) as $fc) {
+                $g->touch('fiberconn', $fc);
+                $this->mapRepository->pdo()->prepare('DELETE FROM map_fiber_connections WHERE id = ? AND provider_id = ?')->execute([$fc, $providerId]);
+            }
+            // Mais fundo primeiro (filho antes do pai); portas antes do nó (o desfazer recria na ordem inversa).
+            foreach (array_reverse($ids) as $nid) {
+                $n = $this->mapRepository->findNode($providerId, $nid);
+                foreach ($this->mapRepository->portsOfNode($providerId, $nid) as $p) {
+                    $g->touch('port', (int) $p['id']);
+                }
+                $g->touch('node', $nid);
+                // O registro completo vai para a auditoria na mesma transação do DELETE.
+                $this->audit($userId, $actor, 'map.node.delete', $nid, ['node' => $n, 'ports' => $this->mapRepository->portsOfNode($providerId, $nid)]);
+                $this->mapRepository->deleteNode($providerId, $nid);
+            }
+            if ($released > 0) {
+                $g->setSummary(($node['code'] ?? $node['name']) . ' removido; ' . $released . ' cabo(s) com ponta solta');
+            }
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -241,7 +426,49 @@ final class MapController
             return $this->fail('Não foi possível excluir o elemento.', 500);
         }
 
-        return Response::json(['ok' => true, 'data' => ['id' => $id]], 200, ['Cache-Control' => 'private, no-store']);
+        return Response::json(['ok' => true, 'data' => ['id' => $id, 'released' => $released]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * Coordenada de um nó (sobe pelos pais até achar).
+     *
+     * @param array<string, mixed>|null $n
+     * @return array{0: float, 1: float}|null
+     */
+    private function coordOf(int $providerId, ?array $n): ?array
+    {
+        for ($guard = 0; $n !== null && $guard < 6; $guard++) {
+            if ($n['lat'] !== null && $n['lng'] !== null) {
+                return [(float) $n['lat'], (float) $n['lng']];
+            }
+            $n = $n['parent_node_id'] === null ? null : $this->mapRepository->findNode($providerId, (int) $n['parent_node_id']);
+        }
+
+        return null;
+    }
+
+    /**
+     * Tudo que o cálculo de potência no navegador precisa (perdas, catálogo de splitters, limiar de observação).
+     *
+     * @return array<string, mixed>
+     */
+    private function powerParams(int $providerId): array
+    {
+        $d = $this->networkDefaults($providerId);
+        $st = $this->mapRepository->settings($providerId, [...array_keys(self::POWER_DEFAULTS), 'map.splitter.balanced_db', 'map.splitter.unbalanced_db']);
+        $num = static fn (string $k, float $def): float => isset($st[$k]) && is_numeric($st[$k]) ? (float) $st[$k] : $def;
+        $bal = json_decode($st['map.splitter.balanced_db'] ?? '', true);
+        $unb = json_decode($st['map.splitter.unbalanced_db'] ?? '', true);
+
+        return [
+            'atten_db_km' => $d['map.atten.1490_db_km'], 'fusion_db' => $d['map.loss.fusion_db'], 'connector_db' => $d['map.loss.connector_db'],
+            'onu_min_dbm' => $d['map.onu.min_rx_dbm'], 'slack_pct' => $d['map.cable.slack_pct'],
+            'fusions_per_cable' => $num('map.cable.fusions', self::POWER_DEFAULTS['map.cable.fusions']),
+            'dio_connectors' => $num('map.dio.connectors', self::POWER_DEFAULTS['map.dio.connectors']),
+            'obs_threshold_db' => $num('map.obs.threshold_db', self::POWER_DEFAULTS['map.obs.threshold_db']),
+            'balanced' => is_array($bal) ? $bal + self::BALANCED_DB : self::BALANCED_DB,
+            'unbalanced' => is_array($unb) ? $unb + self::UNBALANCED_DB : self::UNBALANCED_DB,
+        ];
     }
 
     /**
@@ -322,6 +549,9 @@ final class MapController
         if ($before === null) {
             return $this->fail('Porta não encontrada.', 404);
         }
+        if (($conflict = $this->revisionConflict($request, $before)) !== null) {
+            return $conflict;
+        }
 
         // Só label, is_external e status: media deriva de port_role e é ignorada se vier do cliente.
         $errors = [];
@@ -369,11 +599,16 @@ final class MapController
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
+            [$actorKey, $actorLabel] = self::actor();
+            $owner = $this->mapRepository->findNode($providerId, (int) $before['node_id']);
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'port.update', ($owner['code'] ?? $owner['name'] ?? '') . ' · ' . $before['label'] . ' alterada');
+            $g->touch('port', $id);
             if ($fields !== []) {
                 $this->mapRepository->updatePort($providerId, $id, $userId, $fields);
             }
             $after = $this->mapRepository->findPort($providerId, $id);
             $this->audit($userId, $actor, 'map.port.update', $id, ['before' => $before, 'after' => $after], 'map_port');
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -405,8 +640,15 @@ final class MapController
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
+            [$actorKey, $actorLabel] = self::actor();
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'port.delete', $port['label'] . ' removida');
+            foreach ($this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'a_port_id = ? OR b_port_id = ?', [$id, $id]) as $fc) {
+                $g->touch('fiberconn', $fc);
+            }
+            $g->touch('port', $id);
             $this->audit($userId, $actor, 'map.port.delete', $id, ['port' => $port], 'map_port');
             $this->mapRepository->deletePort($providerId, $id);
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -545,7 +787,9 @@ final class MapController
             $out['remove'][] = $port;
         }
         foreach ($specs as $spec) {
-            $out['add'][] = $spec + ['media' => self::PORT_MEDIA[$spec['role']], 'external' => false];
+            // D3 (PLANO §12.2): saídas e entrada do splitter nascem externas, para puxar cabo direto para outra caixa;
+            // cordão para outro splitter da mesma caixa continua permitido (externa também liga dentro do site).
+            $out['add'][] = $spec + ['media' => self::PORT_MEDIA[$spec['role']], 'external' => true];
         }
     }
 
@@ -555,7 +799,7 @@ final class MapController
      * @param array<string, mixed>|null $node
      * @param array{add: list<array<string, mixed>>, remove: list<array<string, mixed>>, busy: list<array<string, mixed>>} $changes
      */
-    private function applyPortChanges(int $providerId, ?int $userId, string $actor, ?array $node, array $changes): void
+    private function applyPortChanges(int $providerId, ?int $userId, string $actor, ?array $node, array $changes, ?\App\Infrastructure\Map\MapChangeGroup $g = null): void
     {
         if ($node === null || ($changes['add'] === [] && $changes['remove'] === [])) {
             return;
@@ -565,13 +809,16 @@ final class MapController
         }
         // Remove antes de criar: a troca de razão do splitter regera as mesmas chaves (node, role, num).
         foreach ($changes['remove'] as $p) {
+            $g?->touch('port', (int) $p['id']);
             $this->mapRepository->deletePort($providerId, (int) $p['id']);
         }
         $added = [];
         foreach ($changes['add'] as $p) {
-            $added[] = $this->mapRepository->findPort($providerId, $this->mapRepository->createPort(
+            $pid = $this->mapRepository->createPort(
                 $providerId, $userId, (int) $node['id'], $p['role'], $p['num'], $p['label'], $p['media'], $p['external'], $p['attrs'] ?? null
-            ));
+            );
+            $g?->created('port', $pid);
+            $added[] = $this->mapRepository->findPort($providerId, $pid);
         }
         $this->audit($userId, $actor, 'map.port.sync', (int) $node['id'], ['added' => $added, 'removed' => $changes['remove']]);
     }
@@ -633,7 +880,7 @@ final class MapController
         return $a !== null && $a === $this->siteIdOf($this->mapRepository->findNode($providerId, $nodeB));
     }
 
-    private const LINK_MEDIUMS = ['backbone' => 'fibra', 'distribuicao' => 'fibra', 'drop' => 'fibra', 'ethernet' => 'cabo', 'wireless' => 'radio'];
+    private const LINK_MEDIUMS = ['backbone' => 'fibra', 'distribuicao' => 'fibra', 'drop' => 'fibra', 'cordao' => 'fibra', 'ethernet' => 'cabo', 'wireless' => 'radio'];
 
     public function createLink(Request $request): Response
     {
@@ -653,18 +900,19 @@ final class MapController
         if ($conflicts !== []) {
             return $this->fail(implode(' ', $conflicts), 409);
         }
+        if (($fields['code'] ?? null) !== null && $this->codes->taken($providerId, 'cable', (string) $fields['code'])) {
+            return $this->fail('O código ' . $fields['code'] . ' já existe.', 409);
+        }
 
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
-            if ($this->mapRepository->linkExists($providerId, $fields['from_node_id'], $fields['to_node_id'], $fields['link_type'])) {
+            if ($this->mapRepository->linkDuplicate($providerId, $fields['from_node_id'], $fields['to_node_id'], $fields['link_type'], $fields['from_port_id'] ?? null, $fields['to_port_id'] ?? null)) {
                 $pdo->rollBack();
 
-                return $this->fail('Já existe uma ligação deste tipo entre esses dois elementos.', 409);
+                return $this->fail('Já existe uma ligação deste tipo entre esses dois elementos. Para outro cabo no mesmo trecho, escolha as portas.', 409);
             }
-            $id = $this->mapRepository->createLink($providerId, $userId, $fields);
-            $link = $this->mapRepository->findLink($providerId, $id);
-            $this->audit($userId, $actor, 'map.link.create', $id, ['link' => $this->linkForAudit($link)], 'map_link');
+            $link = $this->createLinkIn($providerId, $userId, $actor, $fields, null);
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -673,6 +921,28 @@ final class MapController
         }
 
         return Response::json(['ok' => true, 'data' => ['link' => $link, 'warnings' => $warnings]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     */
+    private function createLinkIn(int $providerId, ?int $userId, string $actor, array $fields, ?\App\Infrastructure\Map\MapChangeGroup $group): array
+    {
+        if (($fields['code'] ?? null) === null) {
+            $fields['code'] = $this->codes->next($providerId, MapCodes::keyFor((string) $fields['link_type']));
+        }
+        [$actorKey, $actorLabel] = self::actor();
+        $g = $group ?? $this->history->begin($providerId, $actorKey, $actorLabel, 'link.create', $fields['code'] . ' criado');
+        $id = $this->mapRepository->createLink($providerId, $userId, $fields);
+        $g->created('link', $id);
+        $link = $this->mapRepository->findLink($providerId, $id);
+        $this->audit($userId, $actor, 'map.link.create', $id, ['link' => $this->linkForAudit($link)], 'map_link');
+        if ($group === null) {
+            $g->commit();
+        }
+
+        return $link;
     }
 
     /**
@@ -868,6 +1138,9 @@ final class MapController
         if ($before === null) {
             return $this->fail('Ligação não encontrada.', 404);
         }
+        if (($conflict = $this->revisionConflict($request, $before)) !== null) {
+            return $conflict;
+        }
 
         $errors = [];
         $conflicts = [];
@@ -879,21 +1152,46 @@ final class MapController
         if ($conflicts !== []) {
             return $this->fail(implode(' ', $conflicts), 409);
         }
+        if (array_key_exists('code', $fields) && $fields['code'] === null) {
+            unset($fields['code']);
+        }
+        if (($fields['code'] ?? null) !== null && $this->codes->taken($providerId, 'cable', (string) $fields['code'], $id)) {
+            return $this->fail('O código ' . $fields['code'] . ' já existe.', 409);
+        }
 
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
             $endsChanged = $fields['from_node_id'] !== $before['from_node_id'] || $fields['to_node_id'] !== $before['to_node_id'];
-            if ($endsChanged && $this->mapRepository->linkExists($providerId, $fields['from_node_id'], $fields['to_node_id'], (string) $before['link_type'], $id)) {
+            if ($endsChanged && $this->mapRepository->linkDuplicate($providerId, $fields['from_node_id'], $fields['to_node_id'], (string) $before['link_type'], $fields['from_port_id'] ?? null, $fields['to_port_id'] ?? null, $id)) {
                 $pdo->rollBack();
 
-                return $this->fail('Já existe uma ligação deste tipo entre esses dois elementos.', 409);
+                return $this->fail('Já existe uma ligação deste tipo entre esses dois elementos. Para outro cabo no mesmo trecho, escolha as portas.', 409);
+            }
+            [$actorKey, $actorLabel] = self::actor();
+            $changed = array_keys(array_filter($fields, static fn ($v, $k) => !array_key_exists($k, $before) || $before[$k] !== $v, ARRAY_FILTER_USE_BOTH));
+            $changed = array_values(array_filter($changed, static fn ($k) => !(in_array($k, ['path_json'], true) && json_decode((string) ($fields[$k] ?? 'null'), true) == $before[$k])));
+            $one = count($changed) === 1 && in_array($changed[0], ['code', 'label', 'description'], true);
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'link.update' . ($one ? ':' . $changed[0] : ''), '');
+            $g->touch('link', $id);
+            // Inverter o sentido (A↔B): reservas acompanham (t → 1 − t); os pontos já vêm invertidos do cliente.
+            $inverted = $before['from_node_id'] !== null && $before['to_node_id'] !== null
+                && $fields['from_node_id'] === $before['to_node_id'] && $fields['to_node_id'] === $before['from_node_id'];
+            if ($inverted) {
+                foreach ($this->mapRepository->reservesOf($providerId, $id) as $r) {
+                    if ($r['t'] !== null) {
+                        $g->touch('reserve', (int) $r['id']);
+                        $this->updateReserveRow($providerId, (int) $r['id'], ['t' => round(1 - (float) $r['t'], 10)]);
+                    }
+                }
             }
             if ($fields !== []) {
                 $this->mapRepository->updateLink($providerId, $id, $userId, $fields);
             }
             $after = $this->mapRepository->findLink($providerId, $id);
             $this->audit($userId, $actor, 'map.link.update', $id, ['before' => $this->linkForAudit($before), 'after' => $this->linkForAudit($after)], 'map_link');
+            $g->setSummary(($after['code'] ?? ('#' . $id)) . ': ' . ($inverted ? 'sentido invertido' : $this->describeChange($changed, $fields)));
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -902,6 +1200,197 @@ final class MapController
         }
 
         return Response::json(['ok' => true, 'data' => ['link' => $after, 'warnings' => $warnings]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /** Teste: força falha no meio da sangria para provar o tudo-ou-nada ('meio' | null). */
+    public ?string $failSplitAt = null;
+
+    /**
+     * POST /api/mapa/links/dividir — sangria (ESPEC §5): insere uma CTO/CEO (nova ou existente) sobre o cabo, num
+     * único comando tudo-ou-nada. O cabo original vira o trecho A (mesmo id: as ligações fibra a fibra da ponta A
+     * continuam valendo) e nasce o trecho B, da caixa até a ponta B original. Traçado repartido no ponto projetado;
+     * reservas repartidas pela fração t (no corte exato ficam em A); length_m manual rateado pela geometria;
+     * fibra a fibra da caixa da ponta B passa para o trecho B. Tudo num grupo de histórico (desfazer recompõe).
+     * Entrada: id, revision?, lat, lng e node_id (caixa existente, "encaixar") ou node_type cto|ceo + name, notes,
+     * lifecycle, capacity, splitter (razão opcional), area_id.
+     */
+    public function splitLink(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        [$providerId, $userId, $actor] = $guard;
+        $id = $this->intOrNull($request->input('id'));
+        $link = $id === null ? null : $this->mapRepository->findLink($providerId, $id);
+        if ($link === null) {
+            return $this->fail('Cabo não encontrado.', 404);
+        }
+        if (($conflict = $this->revisionConflict($request, $link)) !== null) {
+            return $conflict;
+        }
+        if ($link['medium'] !== 'fibra' || $link['link_type'] === 'cordao') {
+            return $this->fail('Sangria só em cabo de fibra.', 422);
+        }
+        $lat = $request->input('lat');
+        $lng = $request->input('lng');
+        if (!is_numeric($lat) || !is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+            return $this->fail('Ponto da sangria inválido.', 422);
+        }
+        $endXY = function (string $end) use ($providerId, $link): ?array {
+            if ($link[$end . '_node_id'] !== null) {
+                return $this->coordOf($providerId, $this->mapRepository->findNode($providerId, (int) $link[$end . '_node_id']));
+            }
+
+            return $link[$end . '_lat'] !== null ? [(float) $link[$end . '_lat'], (float) $link[$end . '_lng']] : null;
+        };
+        $a = $endXY('from');
+        $b = $endXY('to');
+        if ($a === null || $b === null) {
+            return $this->fail('Cabo sem coordenada nas pontas.', 422);
+        }
+        $pts = array_map(static fn (array $p): array => [(float) $p[0], (float) $p[1]], $link['path_json']['pontos'] ?? []);
+        $cut = MapPath::split([$a, ...$pts, $b], [(float) $lat, (float) $lng]);
+        if ($cut['dist_m'] > 100) {
+            return $this->fail('O ponto está a ' . (int) $cut['dist_m'] . ' m do cabo: clique sobre o cabo.', 422);
+        }
+        if ($cut['a_m'] < 1 || $cut['b_m'] < 1) {
+            return $this->fail('Ponto perto demais da ponta do cabo: a sangria precisa ficar no meio do trecho.', 422);
+        }
+
+        $existingBox = null;
+        if ($request->input('node_id') !== null && $request->input('node_id') !== '') {
+            $existingBox = $this->mapRepository->findNode($providerId, (int) $this->intOrNull($request->input('node_id')));
+            if ($existingBox === null || !in_array($existingBox['node_type'], self::FIELD_TYPES, true) || $existingBox['parent_node_id'] !== null) {
+                return $this->fail('Escolha uma CTO ou CEO do mapa para encaixar no cabo.', 422);
+            }
+            if (in_array($existingBox['id'], [$link['from_node_id'], $link['to_node_id']], true)) {
+                return $this->fail('A caixa já é ponta deste cabo.', 422);
+            }
+        } else {
+            $type = (string) $request->input('node_type', 'cto');
+            if (!in_array($type, self::FIELD_TYPES, true)) {
+                return $this->fail('Sangria insere CTO ou CEO.', 422);
+            }
+            $attrs = $type === 'cto' && is_numeric($request->input('capacity')) ? json_encode(['capacity' => (int) $request->input('capacity')]) : '';
+            $nodeReq = new Request('POST', '/api/mapa/nos', '', [], [
+                'node_type' => $type, 'name' => trim((string) $request->input('name', '')) ?: strtoupper($type), 'code' => (string) $request->input('code', ''),
+                'lat' => (string) $cut['cut'][0], 'lng' => (string) $cut['cut'][1], 'lifecycle' => (string) $request->input('lifecycle', $link['lifecycle']),
+                'notes' => (string) $request->input('notes', ''), 'attrs' => $attrs, 'area_id' => (string) $request->input('area_id', ''),
+            ]);
+            $errors = [];
+            $nodeFields = $this->validateNodeInput($nodeReq, $providerId, null, true, $errors);
+            $nodePlan = $this->validatePortPlan($nodeReq, $type, $nodeFields, $errors);
+            $razao = trim((string) $request->input('splitter', ''));
+            if ($razao !== '' && !isset(self::SPLITTER_BALANCED[$razao]) && !in_array($razao, self::SPLITTER_UNBALANCED, true)) {
+                $errors[] = 'Razão do splitter inválida.';
+            }
+            if ($errors !== []) {
+                return $this->fail(implode(' ', $errors), 422);
+            }
+        }
+
+        $pdo = $this->mapRepository->pdo();
+        $pdo->beginTransaction();
+        try {
+            [$actorKey, $actorLabel] = self::actor();
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'link.split', '');
+            if ($existingBox !== null) {
+                $box = $existingBox;
+                $g->touch('node', (int) $box['id']);
+                $this->mapRepository->updateNode($providerId, (int) $box['id'], $userId, ['lat' => round($cut['cut'][0], 7), 'lng' => round($cut['cut'][1], 7)]);
+            } else {
+                $box = $this->createNodeIn($providerId, $userId, $actor, $nodeFields, $nodePlan, $g);
+                if ($razao !== '') {
+                    $splReq = new Request('POST', '/api/mapa/nos', '', [], ['node_type' => 'splitter', 'name' => 'Splitter ' . $razao, 'parent_node_id' => (string) $box['id'],
+                        'lifecycle' => $box['lifecycle'], 'attrs' => json_encode(['razao' => $razao])]);
+                    $e2 = [];
+                    $splFields = $this->validateNodeInput($splReq, $providerId, null, true, $e2);
+                    $this->createNodeIn($providerId, $userId, $actor, $splFields, $this->validatePortPlan($splReq, 'splitter', $splFields, $e2), $g);
+                }
+            }
+            $boxId = (int) $box['id'];
+            // A chega na entrada livre de um splitter da caixa (se houver); senão fica na caixa sem porta (passante).
+            $toNode = $boxId;
+            $toPort = null;
+            foreach ($this->mapRepository->idsWhere('map_nodes', $providerId, "parent_node_id = ? AND node_type = 'splitter'", [$boxId]) as $sid) {
+                foreach ($this->mapRepository->portsOfFamily($providerId, $sid, 'spl_in') as $p) {
+                    if ($this->mapRepository->linksUsingPort($providerId, (int) $p['id']) === []) {
+                        $toNode = $sid;
+                        $toPort = (int) $p['id'];
+                        break 2;
+                    }
+                }
+            }
+            $farBox = $link['to_node_id'] !== null ? $this->siteIdOf($this->mapRepository->findNode($providerId, (int) $link['to_node_id'])) : null;
+            $moving = $farBox !== null ? $this->mapRepository->fiberConnectionIdsOfLink($providerId, $id, $farBox) : [];
+            $g->touch('link', $id);
+            $reserves = $this->mapRepository->reservesOf($providerId, $id);
+            foreach ($reserves as $r) {
+                $g->touch('reserve', (int) $r['id']);
+            }
+            foreach ($moving as $fc) {
+                $g->touch('fiberconn', $fc);
+            }
+            if ($this->failSplitAt === 'meio') {
+                throw new \RuntimeException('falha simulada no meio da sangria');
+            }
+            $code = $link['code'];
+            $codeA = $code !== null && !$this->codes->taken($providerId, 'cable', $code . '-A', $id) ? $code . '-A' : $this->codes->next($providerId, MapCodes::keyFor((string) $link['link_type']));
+            $codeB = $code !== null && !$this->codes->taken($providerId, 'cable', $code . '-B') ? $code . '-B' : $this->codes->next($providerId, MapCodes::keyFor((string) $link['link_type']));
+            $path = $link['path_json'] ?? [];
+            $pathA = ['pontos' => $cut['a']] + (isset($path['folga_pct']) ? ['folga_pct' => $path['folga_pct']] : []);
+            $pathB = ['pontos' => $cut['b']] + (isset($path['folga_pct']) ? ['folga_pct' => $path['folga_pct']] : []);
+            $enc = static fn (array $p): ?string => $p['pontos'] === [] && !isset($p['folga_pct']) ? null : json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $manual = $link['length_m'];
+            $linkB = $this->createLinkIn($providerId, $userId, $actor, [
+                'link_type' => $link['link_type'], 'medium' => $link['medium'], 'code' => $codeB,
+                'from_node_id' => $boxId, 'from_port_id' => null, 'to_node_id' => $link['to_node_id'], 'to_port_id' => $link['to_port_id'],
+                'to_lat' => $link['to_lat'], 'to_lng' => $link['to_lng'], 'status' => $link['status'], 'lifecycle' => $link['lifecycle'],
+                'label' => $link['label'], 'description' => $link['description'], 'route_id' => $link['route_id'],
+                'length_m' => $manual === null ? null : round($manual * (1 - $cut['s']), 2), 'fiber_count' => $link['fiber_count'],
+                'attrs_json' => $link['attrs_json'] === null ? null : json_encode($link['attrs_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'path_json' => $enc($pathB),
+            ], $g);
+            $this->mapRepository->updateLink($providerId, $id, $userId, [
+                'code' => $codeA, 'to_node_id' => $toNode, 'to_port_id' => $toPort, 'to_lat' => null, 'to_lng' => null,
+                'path_json' => $enc($pathA), 'length_m' => $manual === null ? null : round($manual * $cut['s'], 2),
+            ]);
+            foreach ($reserves as $r) {
+                [$side, $t] = MapPath::splitReserveT($r['t'], $cut['s']);
+                $this->updateReserveRow($providerId, (int) $r['id'], $side === 'a' ? ['t' => $t] : ['t' => $t, 'link_id' => (int) $linkB['id']]);
+            }
+            foreach ($moving as $fc) {
+                $pdo->prepare('UPDATE map_fiber_connections SET a_link_id = IF(a_link_id = ?, ?, a_link_id), b_link_id = IF(b_link_id = ?, ?, b_link_id),
+                    revision = revision + 1, updated_at = NOW() WHERE id = ? AND provider_id = ?')->execute([$id, $linkB['id'], $id, $linkB['id'], $fc, $providerId]);
+            }
+            $linkA = $this->mapRepository->findLink($providerId, $id);
+            $this->audit($userId, $actor, 'map.link.split', $id, ['before' => $this->linkForAudit($link), 'a' => $this->linkForAudit($linkA), 'b' => $this->linkForAudit($linkB), 'box' => $boxId], 'map_link');
+            $g->setSummary(($box['code'] ?? $box['name']) . ' em sangria: ' . ($code ?? '#' . $id) . ' virou ' . $codeA . ' e ' . $codeB);
+            $g->commit();
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+
+            return $this->fail('Não foi possível fazer a sangria; nada foi gravado.' . ($this->failSplitAt !== null ? ' (' . $e->getMessage() . ')' : ''), 500);
+        }
+
+        return Response::json(['ok' => true, 'data' => ['a' => $linkA, 'b' => $this->mapRepository->findLink($providerId, (int) $linkB['id']), 'box' => $this->mapRepository->findNode($providerId, $boxId), 's' => round($cut['s'], 6)]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /** @param array<string, mixed> $fields t, meters, label */
+    public function updateReserveRow(int $providerId, int $id, array $fields): void
+    {
+        $sets = [];
+        $params = [];
+        foreach (['t', 'meters', 'label', 'link_id'] as $c) {
+            if (array_key_exists($c, $fields)) {
+                $sets[] = "{$c} = ?";
+                $params[] = $fields[$c];
+            }
+        }
+        $this->mapRepository->pdo()->prepare('UPDATE map_link_reserves SET ' . implode(', ', $sets) . ', revision = revision + 1, updated_at = NOW() WHERE id = ? AND provider_id = ?')
+            ->execute([...$params, $id, $providerId]);
     }
 
     public function deleteLink(Request $request): Response
@@ -917,13 +1406,17 @@ final class MapController
         if ($link === null) {
             return $this->fail('Ligação não encontrada.', 404);
         }
+        if (($conflict = $this->revisionConflict($request, $link)) !== null) {
+            return $conflict;
+        }
 
         $pdo = $this->mapRepository->pdo();
         $pdo->beginTransaction();
         try {
-            // O registro completo vai para a auditoria na mesma transação do DELETE.
-            $this->audit($userId, $actor, 'map.link.delete', $id, ['link' => $link], 'map_link');
-            $this->mapRepository->deleteLink($providerId, $id);
+            [$actorKey, $actorLabel] = self::actor();
+            $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'link.delete', ($link['code'] ?? ('#' . $id)) . ' removido');
+            $this->deleteLinkIn($providerId, $userId, $actor, $link, $g);
+            $g->commit();
             $pdo->commit();
         } catch (\Throwable) {
             $pdo->rollBack();
@@ -932,6 +1425,26 @@ final class MapController
         }
 
         return Response::json(['ok' => true, 'data' => ['id' => $id]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * Exclui a ligação registrando antes as reservas e as ligações fibra a fibra que a cascata apagaria.
+     *
+     * @param array<string, mixed> $link
+     */
+    private function deleteLinkIn(int $providerId, ?int $userId, string $actor, array $link, \App\Infrastructure\Map\MapChangeGroup $g): void
+    {
+        $id = (int) $link['id'];
+        foreach ($this->mapRepository->reservesOf($providerId, $id) as $r) {
+            $g->touch('reserve', (int) $r['id']);
+        }
+        foreach ($this->mapRepository->fiberConnectionIdsOfLink($providerId, $id) as $fc) {
+            $g->touch('fiberconn', $fc);
+        }
+        $g->touch('link', $id);
+        // O registro completo vai para a auditoria na mesma transação do DELETE.
+        $this->audit($userId, $actor, 'map.link.delete', $id, ['link' => $link], 'map_link');
+        $this->mapRepository->deleteLink($providerId, $id);
     }
 
     /*
@@ -976,36 +1489,67 @@ final class MapController
             $medium = $fields['medium'];
         } else {
             $type = (string) $existing['link_type'];
-            if ($has('link_type') && trim((string) $request->input('link_type')) !== $type) {
-                $errors[] = 'O tipo da ligação não pode ser alterado; exclua e crie a ligação de novo.';
+            $newType = $has('link_type') ? trim((string) $request->input('link_type')) : $type;
+            if ($newType !== $type) {
+                // Fase A: backbone/distribuição/drop trocam entre si (mesmo meio); o resto exige recriar.
+                $fiberKinds = ['backbone', 'distribuicao', 'drop'];
+                if (in_array($type, $fiberKinds, true) && in_array($newType, $fiberKinds, true)) {
+                    $fields['link_type'] = $newType;
+                    $type = $newType;
+                } else {
+                    $errors[] = 'O tipo da ligação não pode ser alterado; exclua e crie a ligação de novo.';
+                }
             }
-            $from = $has('from_node_id') ? $this->intOrNull($request->input('from_node_id')) : (int) $existing['from_node_id'];
-            $to = $has('to_node_id') ? $this->intOrNull($request->input('to_node_id')) : (int) $existing['to_node_id'];
+            $from = $has('from_node_id') ? $this->intOrNull($request->input('from_node_id')) : $existing['from_node_id'];
+            $to = $has('to_node_id') ? $this->intOrNull($request->input('to_node_id')) : $existing['to_node_id'];
             $medium = (string) $existing['medium'];
         }
 
+        // Ponta solta (decisão 4): fibra pode ter uma ou as duas pontas sem nó, com coordenada própria.
+        $coordIn = function (string $end) use ($request, $creating, $existing, &$errors): ?array {
+            $hasLat = $request->input($end . '_lat') !== null;
+            if (!$hasLat) {
+                return !$creating && $existing[$end . '_lat'] !== null ? [(float) $existing[$end . '_lat'], (float) $existing[$end . '_lng']] : null;
+            }
+            $lat = $request->input($end . '_lat');
+            $lng = $request->input($end . '_lng');
+            if ($lat === '' || $lat === null) {
+                return null;
+            }
+            if (!is_numeric($lat) || !is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+                $errors[] = 'Coordenada da ponta ' . ($end === 'from' ? 'A' : 'B') . ' inválida.';
+
+                return null;
+            }
+
+            return [round((float) $lat, 7), round((float) $lng, 7)];
+        };
+        $looseFrom = $from === null ? $coordIn('from') : null;
+        $looseTo = $to === null ? $coordIn('to') : null;
         $fromNode = $from === null ? null : $this->mapRepository->findNode($providerId, $from);
         $toNode = $to === null ? null : $this->mapRepository->findNode($providerId, $to);
-        if ($from === null || $to === null) {
-            $errors[] = 'Origem e destino são obrigatórios.';
-        } elseif ($from === $to) {
+        if (($from === null && $looseFrom === null) || ($to === null && $looseTo === null)) {
+            $errors[] = 'Origem e destino são obrigatórios (elemento ou, no cabo de fibra, coordenada da ponta solta).';
+        } elseif (($looseFrom !== null || $looseTo !== null) && ($medium !== 'fibra' || $type === 'cordao')) {
+            $errors[] = 'Só cabo de fibra pode ter ponta solta.';
+        } elseif ($from !== null && $from === $to) {
             $errors[] = 'Origem e destino devem ser elementos diferentes.';
-        } elseif ($fromNode === null || $toNode === null) {
+        } elseif (($from !== null && $fromNode === null) || ($to !== null && $toNode === null)) {
             $errors[] = 'Origem ou destino não encontrado.';
-        } elseif (!$creating && ($from !== $existing['from_node_id'] || $to !== $existing['to_node_id'])) {
-            $endOk = fn (int $old, array $new): bool => $old === (int) $new['id']
-                || (($site = $this->siteIdOf($this->mapRepository->findNode($providerId, $old))) !== null && $site === $this->siteIdOf($new));
-            $straight = $endOk((int) $existing['from_node_id'], $fromNode) && $endOk((int) $existing['to_node_id'], $toNode);
-            $inverted = $endOk((int) $existing['to_node_id'], $fromNode) && $endOk((int) $existing['from_node_id'], $toNode);
-            if (!$straight && !$inverted) {
-                $errors[] = 'Só é possível trocar a ponta por outro elemento do mesmo site (ou inverter o sentido); mudar de site não é permitido.';
-            }
         }
+        if ($type === 'cordao' && $fromNode !== null && $toNode !== null && !$this->sameSite($providerId, (int) $fromNode['id'], (int) $toNode['id'])) {
+            $errors[] = 'Cordão óptico liga dois itens do mesmo site ou da mesma caixa.';
+        }
+        // Trocar a ponta (fase A): pode ir para outra caixa/site; as portas da ponta trocada são revistas abaixo.
         $fields['from_node_id'] = $from;
         $fields['to_node_id'] = $to;
+        $fields['from_lat'] = $looseFrom[0] ?? null;
+        $fields['from_lng'] = $looseFrom[1] ?? null;
+        $fields['to_lat'] = $looseTo[0] ?? null;
+        $fields['to_lng'] = $looseTo[1] ?? null;
 
         // Portas: '' = sem porta. Na edição, porta não enviada acompanha o nó se ele continuar numa das pontas (ex.: inverter).
-        $existingPorts = $creating ? [] : array_filter([(int) $existing['from_node_id'] => $existing['from_port_id'], (int) $existing['to_node_id'] => $existing['to_port_id']]);
+        $existingPorts = $creating ? [] : array_filter([(int) ($existing['from_node_id'] ?? 0) => $existing['from_port_id'], (int) ($existing['to_node_id'] ?? 0) => $existing['to_port_id']]);
         $internal = $fromNode !== null && $toNode !== null && $this->sameSite($providerId, (int) $fromNode['id'], (int) $toNode['id']);
         foreach (['from' => $fromNode, 'to' => $toNode] as $end => $endNode) {
             $key = $end . '_port_id';
@@ -1018,15 +1562,18 @@ final class MapController
             } else {
                 $portId = $endNode === null ? null : ($existingPorts[(int) $endNode['id']] ?? null);
             }
+            if ($endNode === null) {
+                $portId = null;
+            }
             $fields[$key] = $portId;
             if ($portId === null || $endNode === null) {
                 continue;
             }
 
             $port = $this->mapRepository->findPort($providerId, $portId);
-            $name = $port === null ? '' : $port['label'] . ' de ' . $endNode['name'];
+            $name = $port === null ? '' : $port['label'] . ' de ' . ($endNode['code'] ?? $endNode['name']);
             if ($port === null || $port['node_id'] !== (int) $endNode['id']) {
-                $errors[] = 'A porta escolhida não pertence a "' . $endNode['name'] . '".';
+                $errors[] = 'A porta escolhida não pertence a "' . ($endNode['code'] ?? $endNode['name']) . '".';
                 continue;
             }
             // Porta que já estava nesta ligação: status alterado depois não impede editar o resto do trecho.
@@ -1036,7 +1583,8 @@ final class MapController
             } elseif (!$kept && $port['status'] === 'reservada') {
                 $warnings[] = $name . ' está reservada.';
             }
-            if (!$internal && !$port['is_external']) {
+            // D4: porta de DIO é a passagem entre dentro (cordão) e fora (cabo); aceita os dois lados.
+            if (!$internal && !$port['is_external'] && $port['port_role'] !== 'dio') {
                 $errors[] = $name . ' é interna: só liga dentro do mesmo site.';
             }
             if (!in_array((string) $port['media'], self::PORT_MEDIA_BY_MEDIUM[$medium] ?? [], true)) {
@@ -1044,10 +1592,41 @@ final class MapController
                     ? 'Ligação sem fio não usa porta.'
                     : $name . ' (' . strtoupper((string) $port['media']) . ') não serve para ligação ' . ($medium === 'cabo' ? 'ethernet' : 'de fibra') . '.';
             }
-            $using = $this->mapRepository->linkUsingPort($providerId, $portId, $creating ? null : (int) $existing['id']);
-            if ($using !== null) {
-                $conflicts[] = $name . ' já está em uso na ligação #' . $using['id'] . ($using['label'] ? ' (' . $using['label'] . ')' : '') . '.';
+            $users = $this->mapRepository->linksUsingPort($providerId, $portId, $creating ? null : (int) $existing['id']);
+            if ($port['port_role'] === 'dio' && count($users) === 1) {
+                // D4: porta de DIO = cordão interno (mesmo site) + cabo externo. Duas do mesmo lado não.
+                $other = $users[0];
+                $otherInternal = $other['from_node_id'] !== null && $other['to_node_id'] !== null && $this->sameSite($providerId, (int) $other['from_node_id'], (int) $other['to_node_id']);
+                if ($otherInternal !== $internal) {
+                    $users = [];
+                }
             }
+            if ($users !== []) {
+                $conflicts[] = $name . ' já está em uso na ligação ' . ($users[0]['code'] ?? '#' . $users[0]['id']) . ($users[0]['label'] ? ' (' . $users[0]['label'] . ')' : '') . '.';
+            }
+        }
+
+        if ($creating || $has('code')) {
+            $code = trim((string) $request->input('code', ''));
+            if (mb_strlen($code) > 60) {
+                $errors[] = 'Código deve ter até 60 caracteres.';
+            }
+            $fields['code'] = $code === '' ? null : $code;
+        }
+        if ($creating || $has('description')) {
+            $desc = trim((string) $request->input('description', ''));
+            if (mb_strlen($desc) > 2000) {
+                $errors[] = 'Descrição deve ter até 2000 caracteres.';
+            }
+            $fields['description'] = $desc === '' ? null : $desc;
+        }
+        if ($creating || $has('route_id')) {
+            $raw = trim((string) $request->input('route_id', ''));
+            $rid = $raw === '' ? null : $this->intOrNull($raw);
+            if ($raw !== '' && ($rid === null || $this->history->snapshot($providerId, 'route', $rid) === null)) {
+                $errors[] = 'Rota não encontrada.';
+            }
+            $fields['route_id'] = $rid;
         }
 
         if ($type === 'ethernet' && $fromNode !== null && $toNode !== null) {
@@ -1184,6 +1763,9 @@ final class MapController
         }
         $isEquipment = in_array($type, self::EQUIPMENT_TYPES, true);
         $isPassive = in_array($type, self::PASSIVE_TYPES, true);
+        // CTO/CEO dentro de POP não têm coordenada própria: ficam no ponto do POP (como equipamento).
+        $insideSite = in_array($type, self::FIELD_TYPES, true)
+            && ($has('parent_node_id') ? trim((string) $request->input('parent_node_id')) !== '' : ($existing['parent_node_id'] ?? null) !== null);
 
         if ($creating || $has('name')) {
             $name = trim((string) $request->input('name', ''));
@@ -1201,14 +1783,19 @@ final class MapController
             $fields['code'] = $code === '' ? null : $code;
         }
 
-        if ($isEquipment || $isPassive) {
+        if ($isEquipment || $isPassive || $insideSite) {
             // Equipamento e passivo (splitter/DIO) não têm posição própria: usam a do pai.
             if ($creating || $has('lat') || $has('lng') || ($existing !== null && ($existing['lat'] !== null || $existing['lng'] !== null))) {
                 $fields['lat'] = null;
                 $fields['lng'] = null;
             }
         }
-        foreach ($isEquipment || $isPassive ? [] : ['lat' => 90.0, 'lng' => 180.0] as $key => $limit) {
+        $needsCoord = !$creating && !$isEquipment && !$isPassive && !$insideSite && $existing !== null && $existing['lat'] === null;
+        foreach ($isEquipment || $isPassive || $insideSite ? [] : ['lat' => 90.0, 'lng' => 180.0] as $key => $limit) {
+            if ($needsCoord && !$has($key)) {
+                $errors[] = 'Ao tirar do POP, informe a posição (lat/lng).';
+                break;
+            }
             if ($creating || $has($key)) {
                 $raw = $request->input($key);
                 if (!is_numeric($raw) || abs((float) $raw) > $limit) {
@@ -1281,11 +1868,25 @@ final class MapController
                 if ($parent !== null && $parentType !== 'pop') {
                     $errors[] = 'Torre só pode ficar dentro de um POP.';
                 }
+            } elseif (in_array($type, self::FIELD_TYPES, true)) {
+                // Fase A (decisão 5): CTO/CEO podem ser filhas de POP (item à parte, com diagrama próprio, no mesmo ponto).
+                if ($parent !== null && $parentType !== 'pop') {
+                    $errors[] = strtoupper($type) . ' só pode ficar dentro de um POP.';
+                }
             } elseif ($rawParent !== '' && $type !== '') {
-                // CEO/CTO aceitam filhos (só splitter), mas eles próprios continuam sem pai.
                 $errors[] = ($type === 'pop' ? 'POP' : strtoupper($type)) . ' não pode ficar dentro de outro elemento.';
             }
             $fields['parent_node_id'] = $parent === null ? null : (int) $parent['id'];
+        }
+
+        if ($creating || $has('area_id')) {
+            // Área (decisão 5): só site e caixa têm área própria; equipamento/passivo herdam a do site.
+            $raw = trim((string) $request->input('area_id', ''));
+            $aid = $raw === '' ? null : $this->intOrNull($raw);
+            if ($raw !== '' && ($aid === null || $this->history->snapshot($providerId, 'area', $aid) === null)) {
+                $errors[] = 'Área não encontrada.';
+            }
+            $fields['area_id'] = $isEquipment || $isPassive ? null : $aid;
         }
 
         if ($creating || $has('attrs')) {
@@ -1424,10 +2025,7 @@ final class MapController
 
     public function diagramScript(Request $request): Response
     {
-        $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
-        $access = $this->localRepository->accessProfileForUser($user);
-
-        if (!AccessControl::isGestor($access)) {
+        if (!$this->mapAccess()[0]) {
             Flash::set('error', 'Seu usuário não possui acesso ao mapa.');
 
             return new Response('', 302, [
@@ -1450,10 +2048,7 @@ final class MapController
 
     public function show(Request $request): Response
     {
-        $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
-        $access = $this->localRepository->accessProfileForUser($user);
-
-        if (!AccessControl::isGestor($access)) {
+        if (!$this->mapAccess()[0]) {
             Flash::set('error', 'Seu usuário não possui acesso ao mapa.');
 
             return Response::redirect('/dashboard');
