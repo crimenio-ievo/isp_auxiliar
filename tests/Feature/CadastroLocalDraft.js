@@ -117,12 +117,29 @@ for (const name of ['safeJsonParse', 'getDraftStorageKey', 'isDraftSecurityField
     const originalSet = context.window.localStorage.setItem;
     context.window.localStorage.setItem = () => {throw new Error('QuotaExceededError');};
     await quota.dispatch();
-    assert.equal(quota.nativeSubmits, 0, 'Falha de quota mantém página.');
-    assert.match(quota.status.textContent, /Falha ao salvar/);
-    assert.equal(quota.status.focused, true);
+    assert.equal(quota.nativeSubmits, 1, 'Falha de quota não bloqueia o envio ao servidor.');
+    assert.match(quota.status.textContent, /Falha ao salvar/, 'Alerta de quota continua visível.');
     context.window.localStorage.setItem = originalSet;
     await quota.dispatch();
-    assert.equal(quota.nativeSubmits, 1, 'Após resolver quota permite tentar novamente.');
+    assert.equal(quota.nativeSubmits, 2, 'Com armazenamento disponível o envio segue normal.');
+    // Navegador sem requestSubmit (ex.: Safari < 16): usa o submit() nativo.
+    context.HTMLFormElement = {prototype: {submit() { this.nativeSubmits++; }}};
+    const legacy = submitFixture();
+    delete legacy.requestSubmit;
+    await legacy.dispatch();
+    assert.equal(legacy.nativeSubmits, 1, 'Sem requestSubmit o formulário ainda é enviado.');
+    assert.match(legacy.status.textContent, /Rascunho salvo/);
+    const legacyQuota = submitFixture();
+    delete legacyQuota.requestSubmit;
+    context.window.localStorage.setItem = () => {throw new Error('QuotaExceededError');};
+    await legacyQuota.dispatch();
+    context.window.localStorage.setItem = originalSet;
+    assert.equal(legacyQuota.nativeSubmits, 1, 'Sem requestSubmit e com quota cheia o envio segue.');
+    const legacyInvalid = submitFixture();
+    delete legacyInvalid.requestSubmit;
+    legacyInvalid.reject = true;
+    await legacyInvalid.dispatch();
+    assert.equal(legacyInvalid.nativeSubmits, 0, 'Sem requestSubmit, validador que cancela continua impedindo.');
     let activeReads = 0;
     let maxReads = 0;
     context.collectFileState = async () => {
@@ -133,5 +150,5 @@ for (const name of ['safeJsonParse', 'getDraftStorageKey', 'isDraftSecurityField
     assert.equal(maxReads, 1, 'Autosave e submit são serializados por formulário.');
     console.log('OK: rascunhos antigos/novos preservam tokens do servidor e excluem credenciais.');
     console.log('OK: 3 fotos, limites por arquivo/POST, assinatura grande e compressão pendente.');
-    console.log('OK: submit aguarda arquivos, preserva assinatura, respeita validação, bloqueia clique duplo e exibe quota; salvamentos serializados.');
+    console.log('OK: submit aguarda arquivos, preserva assinatura, respeita validação, bloqueia clique duplo; quota cheia exibe alerta sem bloquear o envio; sem requestSubmit usa submit nativo; salvamentos serializados.');
 })().catch((error) => {console.error(error); process.exitCode = 1;});

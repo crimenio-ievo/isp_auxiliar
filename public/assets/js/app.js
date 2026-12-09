@@ -737,6 +737,9 @@ function wireDraftSubmit(form) {
     let pending = false;
     let saved = false;
     // Registrado depois dos validadores existentes; requestSubmit os executa novamente.
+    // O rascunho local é só conveniência: se falhar (quota cheia, armazenamento
+    // indisponível), o alerta continua visível, mas o envio ao servidor segue.
+    // O servidor já guarda rascunho e fotos desde o primeiro passo.
     form.addEventListener('submit', async (event) => {
         if (event.defaultPrevented || saved) {
             return;
@@ -751,9 +754,19 @@ function wireDraftSubmit(form) {
             if (autosaveTimer) {
                 window.clearTimeout(autosaveTimer);
             }
-            await saveDraftFromForm(form);
+            try {
+                await saveDraftFromForm(form);
+            } catch (error) {
+                // Alerta já exibido por saveDraftFromForm; não bloqueia o envio.
+            }
             saved = true;
-            form.requestSubmit(submitter || undefined);
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(submitter || undefined);
+            } else {
+                // Sem requestSubmit (ex.: Safari anterior ao iOS 16). O submit() nativo
+                // não reemite o evento; os validadores já aprovaram este mesmo envio.
+                HTMLFormElement.prototype.submit.call(form);
+            }
         } catch (error) {
             form.querySelector('[data-local-draft-status]')?.focus();
         } finally {
