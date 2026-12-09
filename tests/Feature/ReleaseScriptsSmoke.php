@@ -57,6 +57,7 @@ $assert(substr_count($common, 'release_write_env_setting "${target_env}" AI_') =
 $assert(str_contains($common, 'release_atomic_switch') && str_contains($common, 'mv -Tf'), 'Troca atômica de symlink ausente.');
 $assert(str_contains($common, 'EU_CONFIRM_REAL_OPERATIONS') && str_contains($common, 'MKAUTH_WRITE_ENABLED false'), 'Operações reais não exigem dupla confirmação ou não são seguras por padrão.');
 $assert(str_contains($common, 'release_seal_immutable_code') && str_contains($common, 'chmod 444'), 'Release de código não é selada como imutável.');
+$assert(str_contains($common, '-perm /111 -exec chmod 555') && str_contains($common, '! -perm /111 -exec chmod 444'), 'Selagem não preserva o bit de execução dos scripts.');
 $assert(str_contains($common, 'RELEASE_WEB_GROUP:-www-data')
     && str_contains($common, 'getent group')
     && str_contains($common, '-o root -g "${web_group}" -m 2770'), 'Diretórios graváveis da release não definem owner, grupo web e setgid permanentemente.');
@@ -147,6 +148,50 @@ BASH,
     $assert($permissions['status'] === 0, 'Preparo dos diretórios graváveis da release falhou.');
     $permissionLines = array_filter(explode("\n", $permissions['output']), static fn (string $line): bool => preg_match('/^root:www-data:2770$/', $line) === 1);
     $assert(count($permissionLines) === 7, 'Deploy/update não preserva root:www-data 2770 nos diretórios graváveis.');
+
+    // Selagem: executáveis 0555, demais 0444, diretórios 0555, .env 0640; dry-run não altera nada.
+    $sealRelease = $temporaryRoot . '/seal/release';
+    mkdir($sealRelease . '/scripts/releases', 0700, true);
+    $sealFiles = [
+        'scripts/releases/promote_release.sh' => 0755,
+        'scripts/apply_migrations.php' => 0750,
+        'scripts/dono_apenas.sh' => 0700,
+        'public/index.php' => 0644,
+        'README.md' => 0600,
+        '.env' => 0600,
+    ];
+    foreach ($sealFiles as $relative => $mode) {
+        $path = $sealRelease . '/' . $relative;
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0700, true);
+        }
+        file_put_contents($path, "fixture\n");
+        chmod($path, $mode);
+    }
+    $sealScript = <<<'BASH'
+set -Eeuo pipefail
+source "$1"
+DRY_RUN="$3"
+release_seal_immutable_code "$2" >/dev/null
+cd "$2"
+for path in scripts/releases/promote_release.sh scripts/apply_migrations.php scripts/dono_apenas.sh public/index.php README.md .env scripts public; do
+    printf '%s=%s\n' "${path}" "$(stat -c '%a' "${path}")"
+done
+chmod -R u+w "$2"
+BASH;
+    $sealDry = $runBash($sealScript, [$commonPath, $sealRelease, 'true']);
+    $assert($sealDry['status'] === 0, 'Selagem em dry-run falhou.');
+    $assert(str_contains($sealDry['output'], 'scripts/releases/promote_release.sh=755')
+        && str_contains($sealDry['output'], 'public/index.php=644')
+        && str_contains($sealDry['output'], '.env=600'), 'Selagem em dry-run alterou permissões.');
+    foreach ($sealFiles as $relative => $mode) {
+        chmod($sealRelease . '/' . $relative, $mode);
+    }
+    $sealReal = $runBash($sealScript, [$commonPath, $sealRelease, 'false']);
+    $assert($sealReal['status'] === 0, 'Selagem da release falhou: ' . $sealReal['output']);
+    $sealExpected = "scripts/releases/promote_release.sh=555\nscripts/apply_migrations.php=555\nscripts/dono_apenas.sh=555\n"
+        . "public/index.php=444\nREADME.md=444\n.env=640\nscripts=555\npublic=555";
+    $assert(trim($sealReal['output']) === $sealExpected, "Selagem não manteve executáveis 0555 e demais 0444:\n" . $sealReal['output']);
 
     $zeroPendingMarker = $temporaryRoot . '/zero-pending-reached';
     $zeroPending = $runBash(

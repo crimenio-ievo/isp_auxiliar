@@ -486,7 +486,11 @@ release_cli_health_check() {
 release_seal_immutable_code() {
     local target="$1"
     release_require_safe_dir "${target}"
-    release_run find "${target}" -type f ! -name .env -exec chmod 444 {} +
+    # Arquivos que já eram executáveis (scripts) ficam 0555; os demais 0444.
+    # Antes tudo virava 0444 e os scripts/releases/*.sh da release deixavam de rodar.
+    # Ordem importa: os executáveis são selados primeiro e o segundo find já não os pega.
+    release_run find "${target}" -type f ! -name .env -perm /111 -exec chmod 555 {} +
+    release_run find "${target}" -type f ! -name .env ! -perm /111 -exec chmod 444 {} +
     release_run find "${target}" -type d -exec chmod 555 {} +
     if [[ "${DRY_RUN}" == false ]]; then
         chown root:www-data "${target}/.env"
