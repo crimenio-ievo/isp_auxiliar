@@ -284,7 +284,10 @@
   /** Depois de soltar/criar um bloco: afasta de quem estiver embaixo e grava o lado dos pinos pela metade do diagrama. */
   function settle(key) {
     const B = blocks(); const b = B.find(x => x.key === key); if (!b) return; const others = B.filter(x => x !== b);
-    const p = freeSpot(b, others); b.x = p[0]; b.y = p[1];
+    let p = freeSpot(b, others);
+    // rodada 4, item 6: empurrado para um lugar livre, continua na grade de 10 px (se a grade não colidir)
+    if (p[0] !== b.x || p[1] !== b.y) { const g = [Math.round(p[0] / GRID) * GRID, Math.ceil(p[1] / GRID) * GRID]; if (!clash(Object.assign({}, b, { x: g[0], y: g[1] }), others, PAD)) p = g; }
+    b.x = p[0]; b.y = p[1];
     if (b.kind === 'spl') { D.layout[key] = [p[0], p[1]]; return; }
     const x0 = Math.min.apply(null, B.map(o => o.x)), x1 = Math.max.apply(null, B.map(o => o.x + o.w));
     D.layout[key] = [p[0], p[1], b.x + b.w / 2 < (x0 + x1) / 2 ? 'l' : 'r'];
@@ -439,6 +442,11 @@
   }
   function renderHead() {
     const h = document.querySelector('#dg-wrap header'); if (!h) return; const st = statusChip();
+    // rodada 4: só o selo de status mudou (ex.: "rascunho guardado", que chega sozinho do servidor) → atualiza no lugar,
+    // sem recriar os botões: recriar entre o mousedown e o mouseup perdia o clique em "Salvar"
+    const sig = [D.box.id, D.tab, D.ro, D.dirty, D.full].join('|'); const chip = h.querySelector('.st');
+    if (chip && h.dataset.sig === sig) { chip.textContent = st[0]; chip.style.background = st[1]; chip.style.color = st[2]; return; }
+    h.dataset.sig = sig;
     h.innerHTML = `<b>Diagrama · ${esc(D.box.code || '')} <span style="font-weight:400;color:#5f6672">${esc(D.box.name || '')}</span></b>
       <div class="tabs" role="tablist"><button data-dg="tab-editor" class="${D.tab === 'editor' ? 'on' : ''}">Editor</button><button data-dg="tab-plan" class="${D.tab === 'plan' ? 'on' : ''}">Planilha de fusão</button></div>
       <span style="flex:1"></span><span class="st" style="background:${st[1]};color:${st[2]}">${esc(st[0])}</span>
