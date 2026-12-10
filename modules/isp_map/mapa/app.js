@@ -204,7 +204,7 @@
     if (!S.data) return; measure(); renderTiles();
     const fs = focusSet(S.focus), hide = !!(fs && S.only), ob = S.obs;
     const inF = (k, id) => !fs || (k === 'l' ? fs.L.has(id) : fs.N.has(id));
-    const lines = [], hits = [], marks = [];
+    const lines = [], hits = [], marks = [], cabLbl = [], taken = [];
     const trace = S.edit && S.edit.kind === 'trace' ? S.edit : null;
     S.data.links.forEach(l => {
       if (l.link_type === 'cordao') return;
@@ -224,7 +224,11 @@
       if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" data-side="${s}" title="${esc(lcode(l))} · ponta solta (pendente)${canEdit() ? ' · arraste até uma caixa ou site para encaixar; com CTO/CEO, clique aqui para criar a caixa' : ''}" style="left:${e[0] - 9}px;top:${e[1] - 9}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
       if (wire) { const m = [(P[0][0] + P[P.length - 1][0]) / 2, (P[0][1] + P[P.length - 1][1]) / 2]; marks.push(`<span class="wl" style="left:${m[0]}px;top:${m[1]}px;opacity:${dim ? 0.3 : 1}">${esc(lcode(l))} · ${km(S.pw ? S.pw.polyLen(ln) : 0)}</span>`); }
       if (!wire && S.layers.res && S.pw) (S.ix.resOf.get(l.id) || []).forEach(r => { if (r.t == null) return; const q = scr(pointAt(ln, +r.t)); marks.push(`<button class="res" data-res="${r.id}" data-link="${l.id}" title="Reserva técnica · ${num(r.meters)} m · ${esc(lcode(l))}${r.label ? ' · ' + esc(r.label) : ''}" style="left:${q[0] - 10}px;top:${q[1] - 10}px;opacity:${dim ? 0.3 : 1};color:${col}">${SVGI('M2 12h3M19 12h3M5 12a7 5 0 1 0 14 0a7 5 0 1 0 -14 0M8.5 12a3.5 2.5 0 1 0 7 0a3.5 2.5 0 1 0 -7 0', 16, 2.4)}</button>`); });
-      if (S.focus && S.focus.k === 'l' && S.focus.id === l.id && !wire) { let bi = 1, bl = -1; for (let i = 1; i < P.length; i++) { const sl = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (sl > bl) { bl = sl; bi = i; } } marks.push(`<span class="cl" style="left:${(P[bi][0] + P[bi - 1][0]) / 2}px;top:${(P[bi][1] + P[bi - 1][1]) / 2}px;${isObs ? 'background:#f59e0b;color:#1c2430' : ''}">${esc(lcode(l))} · ${isObs ? 'em observação' : km(lenInfo(l).total)}</span>`); }
+      // rodada 3, item 15: pílula "12F · 319 m" no meio do trecho, na cor da rota (posicionada depois, com colisão)
+      if (!wire && l.medium === 'fibra' && S.pw) { const foc = S.focus && S.focus.k === 'l' && S.focus.id === l.id, ed = !!(trace && trace.id === l.id);
+        if (ed || foc || (zoomLevel() >= 16.2 && !dim)) { const li = lenInfo(l); const tot = ed && !li.manual ? S.pw.polyLen(ln) * (1 + li.slack / 100) + li.reserves : li.total;
+          const q = scr(pointAt(ln, 0.5)); const txt = (ed || foc ? lcode(l) + ' · ' : '') + (l.fiber_count ? l.fiber_count + 'F · ' : '') + (isObs && !ed ? 'em observação' : km(tot));
+          cabLbl.push({ x: q[0], y: q[1], t: txt, col: isObs ? '#f59e0b' : col, pri: ed ? 3 : (foc ? 2 : (lit ? 1 : 0)), id: l.id, len: tot, ed: ed }); } }
     });
     // marcadores
     const fNode = S.focus && (S.focus.k === 'n' || S.focus.k === 'pon') ? S.focus.id : null;
@@ -233,6 +237,7 @@
       if (n.lat == null || n.lng == null || n.parent_node_id != null) return; if (isSite(n) && !S.layers.sites) return; if (isBox(n) && !S.layers.caixas) return; if (!isSite(n) && !isBox(n)) return;
       const on = inF('n', n.id) || fMark === n.id; if (hide && !on) return;
       const p = scr([+n.lat, +n.lng]); if (p[0] < -60 || p[1] < -60 || p[0] > S.W + 60 || p[1] > S.H + 60) return;
+      { const r0 = isSite(n) ? 18 : 15, cw = String(code(n)).length * 7 + 14; taken.push([p[0] - r0, p[1] - r0, p[0] + r0, p[1] + r0], [p[0] - cw / 2, p[1] + r0, p[0] + cw / 2, p[1] + r0 + 34]); }
       // rodada 3, item 14: caixa = círculo claro com contorno escuro; site = quadrado arredondado; ícone geométrico (linguagem do mockup v1)
       const t = n.node_type, s = isSite(n) ? 32 : 26, mw = s;
       const pv = isBox(n) && S.pw ? S.pw.nodePower(n.id).p : null; const st = S.pw ? S.pw.status(pv) : 'none'; const isObs = !!ob.boxes[n.id];
@@ -246,6 +251,10 @@
         ${isObs ? '<span class="badge obs" title="Em observação: medido abaixo do previsto">!</span>' : ''}
         <div class="lbl" style="top:${s / 2 + 3}px"><span class="code">${esc(code(n))}</span>${S.layers.pot && isBox(n) && pv != null ? `<span class="pot" style="background:${potBg};color:${potFg}">${fmt(pv)}</span>` : ''}</div></div>`);
     });
+    // pílulas dos cabos: prioridade ao cabo em edição/foco, depois os mais longos; some se sobrepõe a outra pílula ou a um marcador
+    cabLbl.sort((a, b) => b.pri - a.pri || b.len - a.len).forEach(c => { const w = c.t.length * 6.1 + 16, r = [c.x - w / 2, c.y - 9, c.x + w / 2, c.y + 9];
+      if (c.pri < 2 && taken.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) return; taken.push(r);
+      marks.push(`<span class="cl${c.pri >= 2 ? ' on' : ''}${c.ed ? ' ed' : ''}" data-cl="${c.id}" style="left:${c.x.toFixed(1)}px;top:${c.y.toFixed(1)}px;border-color:${c.col}">${esc(c.t)}</span>`); });
     if (S.pin) { const q = scr(S.pin); marks.push(`<svg class="pin" style="left:${q[0]}px;top:${q[1]}px" viewBox="0 0 24 24"><path d="M12 22s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" fill="#b42318" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="11" r="2.5" fill="#fff"/></svg>`); }
     $('#lines').innerHTML = lines.join('') + hits.join('');
     $('#marks').innerHTML = marks.join('');

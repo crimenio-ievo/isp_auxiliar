@@ -537,6 +537,34 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       if (rs) { await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), rs); await page.waitForTimeout(500); const rv = await page.evaluate(() => { const b = document.querySelector('.res'); if (!b) return null; const cs = getComputedStyle(b); return { rad: cs.borderTopLeftRadius, bg: cs.backgroundColor }; });
         ck('item 14: reserva = círculo âmbar com contorno escuro', rv && rv.rad === '999px' && rv.bg === 'rgb(245, 185, 66)', JSON.stringify(rv)); await page.evaluate(() => window.MapaApp.setFocus(null)); }
     });
+    if (want(15)) await step('item 15: rótulo do cabo', async () => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); d = await api();
+      // cabo curto de fibra com as duas pontas e rota (o CB-002 pode já ter sido dividido pela sangria do item 1)
+      const cb = await page.evaluate(() => { const S = window.MapaApp.state; return S.data.links.filter(l => l.medium === 'fibra' && l.link_type !== 'cordao' && l.from_node_id != null && l.to_node_id != null && l.route_id != null && !l.code.startsWith('R3')).map(l => [l, S.pw.lengthInfo(l).total]).filter(x => x[1] > 150 && x[1] < 700).sort((a, b) => a[1] - b[1]).map(x => x[0])[0]; });
+      const R = (d.routes || []).find(r => r.id === cb.route_id);
+      const pills = () => page.evaluate(() => [...document.querySelectorAll('#marks .cl')].map(e => { const r = e.getBoundingClientRect(); return { id: +e.dataset.cl, t: e.textContent, bc: getComputedStyle(e).borderTopColor, on: e.classList.contains('on'), ed: e.classList.contains('ed'), r: [r.left, r.top, r.right, r.bottom] }; }));
+      const hex2rgb = h => { const n = parseInt(h.slice(1), 16); return 'rgb(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ')'; };
+      const mid = await page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); return ln[0].map((v, i) => (v + ln[ln.length - 1][i]) / 2); }, cb.id);
+      await centerOn(mid, 17.4); let ps = await pills(); const p2 = ps.find(p => p.id === cb.id);
+      ck('item 15: pílula "nF · m" no meio do trecho, na cor da rota', p2 && new RegExp('^' + cb.fiber_count + 'F · \\d+ m$').test(p2.t) && (!R || p2.bc === hex2rgb(R.color)), JSON.stringify(p2) + ' rota ' + (R && R.color));
+      const over = ps.some((a, i) => ps.some((b, j) => j > i && a.r[0] < b.r[2] && a.r[2] > b.r[0] && a.r[1] < b.r[3] && a.r[3] > b.r[1]));
+      ck('item 15: pílulas não se sobrepõem', !over, ps.length + ' pílula(s)');
+      await centerOn(mid, 15.2); ps = await pills();
+      ck('item 15: some em zoom afastado', ps.length === 0, ps.map(p => p.t).join(' | '));
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await centerOn(mid, 15.2); ps = await pills();
+      ck('item 15: cabo em foco mantém a pílula (com o código) mesmo afastado', ps.length === 1 && ps[0].on && ps[0].t.startsWith(cb.code + ' · '), ps.map(p => p.t).join(' | '));
+      // em edição: comprimento ao vivo
+      await centerOn(mid, 17.4); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await page.waitForTimeout(200);
+      await page.locator('#panel [data-act="trace"]').click(); await page.waitForTimeout(300);
+      const before = (await pills()).find(p => p.id === cb.id);
+      const h = await page.locator('#handles [data-h="mid"]').first().boundingBox();
+      await page.mouse.move(h.x + 7, h.y + 7); await page.mouse.down(); await page.mouse.move(h.x + 60, h.y + 7, { steps: 4 }); await page.mouse.move(h.x + 140, h.y + 7, { steps: 4 }); await page.waitForTimeout(150);
+      const during = (await pills()).find(p => p.id === cb.id);
+      await page.mouse.up(); await page.waitForTimeout(150);
+      const num = t => +(/([\d,]+) (k?m)$/.exec(t) || [0, '0', 'm'])[1].replace(',', '.') * (/km$/.test(t) ? 1000 : 1);
+      ck('item 15: em edição a pílula mostra o comprimento ao vivo', before && during && during.ed && num(during.t) > num(before.t), (before && before.t) + ' → ' + (during && during.t));
+      await shot('v15-edicao-comprimento'); await page.keyboard.press('Escape'); await page.waitForTimeout(900); await page.evaluate(() => window.MapaApp.setFocus(null));
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
