@@ -582,6 +582,25 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 16: sem satélite o contorno fica escuro', pr.halo && pr.halo[0] === '#17324d', JSON.stringify(pr.halo));
       await setBasemap('sat'); await page.evaluate(() => window.MapaApp.setFocus(null));
     });
+    if (want(17)) await step('item 17: área', async () => {
+      await page.keyboard.press('Escape'); d = await api(); const c1 = byCode('CTO-001');
+      const g = [[+c1.lat + 0.002, +c1.lng - 0.0025], [+c1.lat + 0.002, +c1.lng + 0.0025], [+c1.lat - 0.002, +c1.lng + 0.0025], [+c1.lat - 0.002, +c1.lng - 0.0025]];
+      const ar = (await post('/areas', { name: 'R3 Área cor', geometry: JSON.stringify(g) })).data.area; await reload();
+      const look = () => page.evaluate(() => { const h = document.querySelector('#areas path.area-halo'), l = document.querySelector('#areas path.area-line'); return h && l ? { halo: [h.getAttribute('stroke'), +h.getAttribute('stroke-width')], line: [l.getAttribute('stroke'), +l.getAttribute('stroke-width'), l.getAttribute('stroke-dasharray'), l.getAttribute('fill'), +l.getAttribute('fill-opacity')] } : null; });
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'area', id: id }, true), ar.id); await centerOn([+c1.lat, +c1.lng], 16.3);
+      let lk = await look();
+      ck('item 17: área com halo claro por baixo, contorno forte (sólido) e preenchimento translúcido', lk && lk.halo[0] === '#ffffff' && lk.halo[1] > lk.line[1] && lk.line[1] >= 3 && !lk.line[2] && lk.line[3] === lk.line[0] && lk.line[4] > 0.05 && lk.line[4] < 0.3, JSON.stringify(lk));
+      const opts = await page.locator('#e-acor option').count();
+      ck('item 17: painel da área tem cor com paleta curta', opts >= 5 && opts <= 8, String(opts));
+      await page.selectOption('#e-acor', '#7c3aed'); await page.waitForTimeout(1500); d = await api();
+      ck('item 17: cor escolhida fica salva na área', ((d.areas || []).find(a => a.id === ar.id) || {}).color === '#7c3aed');
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'area', id: id }, true), ar.id); await centerOn([+c1.lat, +c1.lng], 16.3); lk = await look();
+      ck('item 17: o desenho usa a cor da área', lk && lk.line[0] === '#7c3aed' && lk.line[3] === '#7c3aed', JSON.stringify(lk));
+      await shot('v17-area-cor');
+      await page.selectOption('#e-acor', ''); await page.waitForTimeout(1500); d = await api();
+      ck('item 17: voltar ao padrão limpa a cor', ((d.areas || []).find(a => a.id === ar.id) || {}).color === null);
+      await page.evaluate(() => window.MapaApp.setFocus(null));
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

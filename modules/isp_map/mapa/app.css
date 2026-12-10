@@ -47,7 +47,7 @@ a{color:var(--primary)}
 #vp.grid{background-image:radial-gradient(#cfd3c8 1.2px,transparent 1.4px);background-size:24px 24px}
 #tiles{position:absolute;inset:0;pointer-events:none}
 #tiles img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
-#lines,#overlay{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#areas,#lines,#overlay{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 #lines path.hit{pointer-events:stroke;cursor:pointer}
 #marks,#handles{position:absolute;inset:0;pointer-events:none}
 .mk{position:absolute;width:0;height:0}

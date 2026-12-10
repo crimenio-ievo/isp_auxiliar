@@ -443,6 +443,19 @@ final class MapRepository
      *
      * @return array<string, list<array<string, mixed>>>
      */
+    /** Rodada 3, item 17: geometry_json pode ser {"pontos": [...], "cor": "#rrggbb"}; devolve lista + color. */
+    private static function areaColorSplit(array $a): array
+    {
+        $g = $a['geometry_json'] ?? null;
+        $a['color'] = null;
+        if (is_array($g) && array_key_exists('pontos', $g)) {
+            $a['color'] = isset($g['cor']) && is_string($g['cor']) ? $g['cor'] : null;
+            $a['geometry_json'] = is_array($g['pontos']) && $g['pontos'] !== [] ? $g['pontos'] : null;
+        }
+
+        return $a;
+    }
+
     public function extras(int $providerId): array
     {
         $pdo = $this->database->pdo();
@@ -482,7 +495,7 @@ final class MapRepository
             'port_clients' => $portClients,
             'routes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'revision'], [], []),
                 $this->fetch($pdo, 'SELECT id, code, name, color, description, revision FROM map_routes WHERE provider_id = :p ORDER BY code, id', $p)),
-            'areas' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_area_id', 'revision'], [], ['geometry_json']),
+            'areas' => array_map(fn (array $r): array => self::areaColorSplit($this->normalize($r, ['id', 'parent_area_id', 'revision'], [], ['geometry_json'])),
                 $this->fetch($pdo, 'SELECT id, parent_area_id, code, name, geometry_json, revision FROM map_areas WHERE provider_id = :p ORDER BY name, id', $p)),
             'reserves' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'link_id', 'revision'], ['t', 'meters'], []),
                 $this->fetch($pdo, 'SELECT id, link_id, t, meters, label, revision FROM map_link_reserves WHERE provider_id = :p ORDER BY link_id, id', $p)),

@@ -267,6 +267,32 @@ try {
     $r = $e(['id' => $olt, 'area_id' => (string) $ar2]);
     chk('equipamento não guarda área própria (vem do site)', $r[0] === 200 && $r[1]['data']['node']['area_id'] === null, $msg($r));
     chk('excluir área com área dentro 409', $P('/areas/excluir', ['id' => $ar1])[0] === 409);
+    // ---------- cor da área (rodada 3, item 17): guardada junto da geometria, sem migration ----------
+    $areaOf = function (int $aid) use ($app, $g): ?array { [, $d] = call($app, 'GET', '/api/mapa', [], null, $g); foreach ($d['data']['areas'] ?? [] as $a) { if ((int) $a['id'] === $aid) { return $a; } } return null; };
+    $poly = json_encode([[-20.85, -42.80], [-20.85, -42.79], [-20.86, -42.79]]);
+    $r = $P('/areas', ['name' => $C . 'Colorida', 'geometry' => $poly, 'color' => '#2563EB']);
+    $ac = (int) ($r[1]['data']['area']['id'] ?? 0);
+    $a = $areaOf($ac);
+    chk('área criada com cor: API devolve color e a geometria como lista', $r[0] === 200 && ($a['color'] ?? null) === '#2563eb' && is_array($a['geometry_json'] ?? null) && count($a['geometry_json']) === 3, json_encode($a));
+    $rev = fn (int $aid) => (int) $pdo->query('SELECT revision FROM map_areas WHERE id=' . $aid)->fetchColumn();
+    $r = $P('/areas/editar', ['id' => $ac, 'revision' => (string) $rev($ac), 'color' => '#c2410c']);
+    $a = $areaOf($ac);
+    chk('trocar só a cor mantém o polígono', $r[0] === 200 && $a['color'] === '#c2410c' && count($a['geometry_json']) === 3, json_encode($a));
+    $r = $P('/areas/editar', ['id' => $ac, 'revision' => (string) $rev($ac), 'geometry' => json_encode([[-20.85, -42.80], [-20.85, -42.79], [-20.86, -42.79], [-20.86, -42.80]])]);
+    $a = $areaOf($ac);
+    chk('trocar só o polígono mantém a cor', $r[0] === 200 && $a['color'] === '#c2410c' && count($a['geometry_json']) === 4, json_encode($a));
+    $r = $undo();
+    $a = $areaOf($ac);
+    chk('desfazer volta o polígono anterior com a cor', $r[0] === 200 && $a['color'] === '#c2410c' && count($a['geometry_json']) === 3, json_encode($a));
+    chk('cor inválida 422', $P('/areas/editar', ['id' => $ac, 'revision' => (string) $rev($ac), 'color' => 'azul'])[0] === 422);
+    $r = $P('/areas/editar', ['id' => $ac, 'revision' => (string) $rev($ac), 'color' => '']);
+    $raw = (string) $pdo->query('SELECT geometry_json FROM map_areas WHERE id=' . $ac)->fetchColumn();
+    chk('cor vazia volta ao padrão e grava a lista no formato antigo', $r[0] === 200 && $areaOf($ac)['color'] === null && str_starts_with($raw, '[['), $raw);
+    $r = $P('/areas', ['name' => $C . 'Sem contorno', 'color' => '#7c3aed']);
+    $a = $areaOf((int) ($r[1]['data']['area']['id'] ?? 0));
+    chk('área sem polígono com cor: geometria nula, cor guardada', $r[0] === 200 && $a['geometry_json'] === null && $a['color'] === '#7c3aed', json_encode($a));
+    $P('/areas/excluir', ['id' => (int) $a['id']]);
+    $P('/areas/excluir', ['id' => $ac]);
     $P('/areas/excluir', ['id' => $ar2]);
     $P('/areas/excluir', ['id' => $ar1]);
 } catch (Throwable $ex) {

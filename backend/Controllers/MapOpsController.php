@@ -164,6 +164,11 @@ final class MapOpsController
         if ($geo === false) {
             return $this->fail('Polígono inválido (lista de [lat, lng], de 3 a 500 pontos).', 422);
         }
+        $color = $this->areaColor($request->input('color'));
+        if ($color === false) {
+            return $this->fail('Cor inválida (use #rrggbb).', 422);
+        }
+        $geo = self::areaGeo($geo, $color);
 
         return $this->tx(function () use ($providerId, $name, $parent, $geo): array {
             $code = $this->codes->next($providerId, 'area');
@@ -216,12 +221,22 @@ final class MapOpsController
             }
             $sets['parent_area_id'] = $parent;
         }
-        if ($request->input('geometry') !== null) {
-            $geo = $this->geometry($request->input('geometry'));
-            if ($geo === false) {
-                return $this->fail('Polígono inválido.', 422);
+        if ($request->input('geometry') !== null || $request->input('color') !== null) {
+            // rodada 3, item 17: a cor mora junto da geometria (ver areaGeo); muda uma sem perder a outra
+            [$pts, $cor] = self::splitAreaGeo($area['geometry_json'] ?? null);
+            if ($request->input('geometry') !== null) {
+                $pts = $this->geometry($request->input('geometry'));
+                if ($pts === false) {
+                    return $this->fail('Polígono inválido.', 422);
+                }
             }
-            $sets['geometry_json'] = $geo;
+            if ($request->input('color') !== null) {
+                $cor = $this->areaColor($request->input('color'));
+                if ($cor === false) {
+                    return $this->fail('Cor inválida (use #rrggbb).', 422);
+                }
+            }
+            $sets['geometry_json'] = self::areaGeo($pts, $cor);
         }
         if ($sets === []) {
             return $this->fail('Nada para alterar.', 422);
@@ -682,6 +697,46 @@ final class MapOpsController
         }
 
         return json_encode($out);
+    }
+
+    /** Cor da área: null = não enviada; '' = sem cor (padrão); '#rrggbb'; false = inválida. */
+    private function areaColor(mixed $raw): string|false|null
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $c = strtolower(trim((string) $raw));
+        if ($c === '') {
+            return '';
+        }
+
+        return preg_match('/^#[0-9a-f]{6}$/', $c) === 1 ? $c : false;
+    }
+
+    /**
+     * Rodada 3, item 17 (sem migration): geometry_json guarda a lista [[lat, lng], ...] como sempre; quando a área tem
+     * cor, guarda {"pontos": [...], "cor": "#rrggbb"}. MapRepository devolve geometry_json (lista) e color separados.
+     */
+    private static function areaGeo(?string $pointsJson, ?string $color): ?string
+    {
+        if ($color === null || $color === '') {
+            return $pointsJson;
+        }
+
+        return json_encode(['pontos' => $pointsJson === null ? [] : json_decode($pointsJson, true), 'cor' => $color]);
+    }
+
+    /** @return array{0: ?string, 1: ?string} [lista de pontos em JSON ou null, cor ou null] */
+    private static function splitAreaGeo(mixed $stored): array
+    {
+        $d = is_string($stored) ? json_decode($stored, true) : $stored;
+        if (is_array($d) && array_key_exists('pontos', $d)) {
+            $pts = is_array($d['pontos']) && $d['pontos'] !== [] ? json_encode($d['pontos']) : null;
+
+            return [$pts, isset($d['cor']) && is_string($d['cor']) ? $d['cor'] : null];
+        }
+
+        return [is_array($d) && $d !== [] ? json_encode($d) : null, null];
     }
 
     private function optId(mixed $v): ?int
