@@ -606,10 +606,12 @@
     return `<div class="kpis two" style="margin-top:14px"><div class="kpi"><b>${bx.length}</b><span>caixas</span></div><div class="kpi"><b>${km(kmT)}</b><span>de cabo de fibra</span></div><div class="kpi"><b>${free}</b><span>portas livres</span></div><div class="kpi"><b style="color:${nob ? '#5f4300' : 'inherit'}">${nob ? nob : fmt(worst)}</b><span>${nob ? 'em observação' : 'pior previsto'}</span></div></div>`;
   }
   function freePorts(n) {
-    // saídas de cliente livres: portas "Porta n" da CTO sem vínculo/ligação; sem portas cadastradas, conta saídas livres de splitter
+    // saídas de cliente livres: portas "Porta n" da CTO sem cliente vinculado e sem cabo (o cordão do splitter na porta é
+    // o normal desde a rodada 3: não ocupa); sem portas cadastradas, conta saídas livres de splitter
     const fo = portsOf(n.id).filter(p => p.port_role === 'fo');
     const used = id => S.data.links.some(l => l.from_port_id === id || l.to_port_id === id);
-    if (fo.length) return fo.filter(p => !used(p.id) && p.status === 'livre' && !(S.data.bound_ports || []).includes(p.id)).length;
+    const cabled = id => S.data.links.some(l => l.link_type !== 'cordao' && (l.from_port_id === id || l.to_port_id === id));
+    if (fo.length) return fo.filter(p => !cabled(p.id) && p.status === 'livre' && !(S.data.bound_ports || []).includes(p.id)).length;
     return kids(n.id).filter(k => k.node_type === 'splitter').reduce((a, s) => a + portsOf(s.id).filter(p => p.port_role === 'spl_out' && !used(p.id)).length, 0);
   }
   function boxPanel(n, g) {
@@ -854,7 +856,7 @@
       const p = f.parent ? N(f.parent) : null;
       return post('/nos', { node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), parent_node_id: f.parent || '', lat: p ? '' : f.ll[0].toFixed(7), lng: p ? '' : f.ll[1].toFixed(7), attrs: bt === 'cto' && fv('capacity') ? JSON.stringify({ capacity: +fv('capacity') }) : '' }, null, r => {
         const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };
-        if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }) }, null, done, true); else done();
+        if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }), ligar_portas: '1' }, null, done, true); else done();
       });
     }
     if (f.kind === 'cable') {

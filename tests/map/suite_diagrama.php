@@ -83,6 +83,16 @@ try {
     chk('remover splitter no diagrama devolve o cabo à caixa (passante)', $r[0] === 200 && (int) $link($cab)['to_node_id'] === $cto && $link($cab)['to_port_id'] === null && $pdo->query("SELECT COUNT(*) FROM map_nodes WHERE id = {$sp1}")->fetchColumn() == 0, $msg($r));
     chk('liberar a trava', $D('/trava', ['caixa' => $cto, 'acao' => 'liberar', 'token' => $token])[0] === 200 && $get($cto)[1]['data']['lock'] === null);
     chk('com a trava liberada, outro gestor trava', $D('/trava', ['caixa' => $cto, 'acao' => 'adquirir'], $g2)[0] === 200);
+    // rodada 3, item 2: splitter balanceado criado com a CTO liga a saída n na porta n (cordão), num só "desfazer"
+    $cw = $id($c(['node_type' => 'cto', 'name' => 'ZZ TESTE CTO W', 'lat' => '-20.87', 'lng' => '-42.82', 'attrs' => '{"capacity":4}']));
+    $r = $P('/nos', ['node_type' => 'splitter', 'name' => 'ZZ TESTE spl W', 'parent_node_id' => (string) $cw, 'attrs' => '{"razao":"1x8"}', 'ligar_portas' => '1']);
+    $sw = $r[1]['data']['node']['id'] ?? 0;
+    $cords = $pdo->query("SELECT o.port_num o, p.port_num p FROM map_links l JOIN map_ports o ON o.id = l.from_port_id JOIN map_ports p ON p.id = l.to_port_id WHERE l.link_type = 'cordao' AND l.from_node_id = {$sw} AND l.to_node_id = {$cw} ORDER BY o.port_num")->fetchAll();
+    chk('CTO nova: saídas 1–4 do 1x8 ligadas às portas 1–4 (cordão; 4 portas na CTO)', $r[0] === 200 && count($cords) === 4 && array_reduce($cords, fn ($ok, $x) => $ok && (int) $x['o'] === (int) $x['p'], true), json_encode($cords));
+    $u = $P('/desfazer', []);
+    chk('desfazer a criação do splitter tira os cordões junto', $u[0] === 200 && (int) $pdo->query("SELECT COUNT(*) FROM map_nodes WHERE id = {$sw}")->fetchColumn() === 0 && (int) $pdo->query("SELECT COUNT(*) FROM map_links WHERE link_type='cordao' AND to_node_id = {$cw}")->fetchColumn() === 0, $msg($u));
+    $r = $P('/nos', ['node_type' => 'splitter', 'name' => 'ZZ TESTE spl W2', 'parent_node_id' => (string) $cw, 'attrs' => '{"razao":"20/80"}', 'ligar_portas' => '1']);
+    chk('desbalanceado não é ligado às portas', $r[0] === 200 && (int) $pdo->query("SELECT COUNT(*) FROM map_links WHERE link_type='cordao' AND to_node_id = {$cw}")->fetchColumn() === 0);
 } catch (Throwable $ex) {
     chk('exceção', false, $ex->getMessage() . ' @' . $ex->getLine());
 } finally {

@@ -21,6 +21,8 @@ try {
     $m = $r['data']['client_rx'][$cto] ?? null;
     chk('média dos clientes da CTO (pela CTO e pela porta; ignora medida com mais de 7 dias)', $s === 200 && $m !== null && $m['n'] === 2 && abs($m['avg'] + 22.0) < 1e-9, json_encode($m));
     chk('porta com cliente vinculado vai em bound_ports', in_array($p1, $r['data']['bound_ports'] ?? [], true));
+    $pc = array_values(array_filter($r['data']['port_clients'] ?? [], static fn ($x) => $x['port_id'] === $p1));
+    chk('port_clients: login do vínculo ativo na porta (rodada 3, item 2)', count($pc) === 1 && $pc[0]['login'] === 'zz_rx_9002', json_encode($pc));
 } catch (Throwable $ex) {
     chk('exceção', false, $ex->getMessage());
 } finally {

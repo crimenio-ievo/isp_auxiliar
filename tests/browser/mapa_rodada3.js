@@ -145,6 +145,42 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 1: passantes salvas', (d.fiber_connections || []).filter(fc => fc.box_node_id === Q.id && fc.splice === 'passante').length === 10);
     });
 
+    const sql = q => { const r = spawnSync('mysql', ['-N', 'isp_auxiliar_mapa_sim', '-e', q], { encoding: 'utf8' }); if (r.status !== 0) throw new Error('mysql: ' + r.stderr); return r.stdout.trim(); };
+    const emptyLL = async () => { const c1 = byCode('CTO-001'); return [+c1.lat - 0.006, +c1.lng - 0.006]; };
+    if (want(2)) await step('item 2: saídas → portas', async () => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); const ll = await emptyLL(); await centerOn(ll, 17.5);
+      await page.keyboard.press('c'); await page.waitForTimeout(100); await clickLL(ll); await page.waitForSelector('[data-form="box"]');
+      await page.fill('#name', 'R3 CTO portas'); await page.click('[data-act="form-save"]'); await page.waitForTimeout(1800); await page.keyboard.press('Escape');
+      d = await api(); const T = d.nodes.find(n => n.name === 'R3 CTO portas'); const sp = d.nodes.find(n => n.parent_node_id === T.id && n.node_type === 'splitter');
+      const cords = d.links.filter(l => l.link_type === 'cordao' && l.from_node_id === sp.id && l.to_node_id === T.id);
+      const pn = id => (d.ports.find(p => p.id === id) || {}).port_num;
+      ck('item 2: CTO nova já nasce com a saída n do splitter na porta n (8 cordões)', cords.length === 8 && cords.every(l => pn(l.from_port_id) === pn(l.to_port_id)), String(cords.length));
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'n', id: id }, true), T.id); await page.waitForTimeout(300);
+      ck('item 2: com os cordões, o painel continua com 8 portas livres (sem cliente)', /8 porta\(s\) livre/.test(await page.locator('#panel').innerText()));
+      const far = (await post('/nos', { node_type: 'cto', name: 'R3 CTO destino', lat: String(ll[0] - 0.002), lng: String(ll[1]) })).data.node;
+      const K = (await post('/links', { link_type: 'distribuicao', from_node_id: T.id, to_node_id: far.id, fiber_count: '12' })).data.link;
+      const p5 = d.ports.find(p => p.node_id === T.id && p.port_role === 'fo' && p.port_num === 5);
+      sql(`INSERT INTO client_network_bindings (provider_id, mkauth_login, cliente_nome, cto_node_id, cto_port_id, origem, ativo, created_at, updated_at) SELECT provider_id, 'zz_r3_cliente', 'Cliente R3', id, ${p5.id}, 'manual', 1, NOW(), NOW() FROM map_nodes WHERE id = ${T.id}`);
+      await reload(); await openDiagram(T.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      let s = await st(); ck('item 2: no diagrama, 8 cordões saída → porta', s.conns.filter(c => c.cord).length === 8);
+      const rows = await page.evaluate(() => { const el = [...document.querySelectorAll('#dg-wrap .blk')].find(b => /CLIENTES/.test(b.innerText)); return el ? [...el.querySelectorAll('.rw')].map(r => r.innerText.replace(/\s+/g, ' ')) : []; });
+      ck('item 2: a porta 5 mostra o login do cliente vinculado', /zz_r3_cliente/.test(rows[4] || ''), rows[4]);
+      await wire({ t: 'sp', s: 's:' + sp.id, r: 'out', n: 3 }, { t: 'f', l: K.id, f: 2 }); await page.waitForTimeout(150);
+      s = await st(); const toast = await page.locator('#toast').innerText().catch(() => '');
+      ck('item 2: arrastar a saída 3 (na porta 3) para a F2 MOVE a ligação, com aviso', hasConn(s, { t: 'sp', s: 's:' + sp.id, r: 'out', n: 3 }, { t: 'f', l: K.id, f: 2 }) && !connOf(s, { t: 'p', p: d.ports.find(p => p.node_id === T.id && p.port_role === 'fo' && p.port_num === 3).id }) && /saiu da/.test(toast), toast);
+      await shot('d03-saidas-portas'); await closeDiagram('ask-drop');
+      // caixa existente: splitter sem ligação às portas → ação "Ligar saídas livres às portas livres"
+      const E = (await post('/nos', { node_type: 'cto', name: 'R3 CTO existente', lat: String(ll[0] - 0.004), lng: String(ll[1]), attrs: '{"capacity":4}' })).data.node;
+      const se = (await post('/nos', { node_type: 'splitter', name: 'Splitter 1x8', parent_node_id: E.id, attrs: '{"razao":"1x8"}' })).data.node;
+      await reload(); await openDiagram(E.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      ck('item 2: caixa antiga abre sem ligação saída → porta', (await st()).conns.length === 0);
+      const sb = await page.evaluate(k => { const r = document.querySelector('#dg-wrap [data-blk="' + k + '"] svg').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, 's:' + se.id);
+      await page.mouse.click(sb[0], sb[1], { button: 'right' }); await page.waitForSelector('#dg-wrap .menu [data-dg="outs-ports"]'); await page.click('#dg-wrap .menu [data-dg="outs-ports"]'); await page.waitForTimeout(250);
+      s = await st(); ck('item 2: "Ligar saídas livres às portas livres" liga S1–S4 nas portas 1–4', s.conns.length === 4 && s.conns.every(c => c.cord), String(s.conns.length));
+      await saveDiagram(); const tsv = await page.locator('#toast').innerText().catch(() => ''); await closeDiagram('ask-save'); d = await api();
+      ck('item 2: cordões salvos', d.links.filter(l => l.link_type === 'cordao' && [l.from_node_id, l.to_node_id].indexOf(se.id) >= 0).length === 4, tsv);
+    });
+
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

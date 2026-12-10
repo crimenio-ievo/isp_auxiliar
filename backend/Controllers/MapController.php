@@ -182,7 +182,18 @@ final class MapController
             $pdo->beginTransaction();
         }
         try {
-            $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $portPlan, $this->ownGroup);
+            // Rodada 3: splitter balanceado criado junto com a CTO (ligar_portas=1) já nasce com a saída n na porta n.
+            $wire = ($fields['node_type'] ?? '') === 'splitter' && (string) $request->input('ligar_portas', '') === '1' && $this->ownGroup === null;
+            if ($wire) {
+                [$actorKey, $actorLabel] = self::actor();
+                $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'node.create', '');
+                $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $portPlan, $g);
+                $n = $this->wireSplitterToPorts($providerId, $userId, $actor, (int) $node['id'], $g);
+                $g->setSummary(($node['code'] ?? $node['name']) . ' criado' . ($n > 0 ? ' · ' . $n . ' saída(s) ligadas às portas' : ''));
+                $g->commit();
+            } else {
+                $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $portPlan, $this->ownGroup);
+            }
             if ($own) {
                 $pdo->commit();
             }
@@ -196,6 +207,37 @@ final class MapController
         }
 
         return Response::json(['ok' => true, 'data' => ['node' => $node]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * Rodada 3: liga a saída n de um splitter balanceado (1xN) à porta de atendimento n da CTO-mãe por cordão, só onde os
+     * dois lados estão livres. Desbalanceado não é ligado (a saída de passagem costuma seguir por cabo). Devolve quantos.
+     */
+    private function wireSplitterToPorts(int $providerId, ?int $userId, string $actor, int $splitterId, \App\Infrastructure\Map\MapChangeGroup $g): int
+    {
+        $spl = $this->mapRepository->findNode($providerId, $splitterId);
+        $box = $spl !== null && $spl['parent_node_id'] !== null ? $this->mapRepository->findNode($providerId, (int) $spl['parent_node_id']) : null;
+        if ($box === null || $box['node_type'] !== 'cto' || !preg_match('/^1x\d+$/', (string) ($spl['attrs_json']['razao'] ?? ''))) {
+            return 0;
+        }
+        $free = fn (array $p): bool => $this->mapRepository->linksUsingPort($providerId, (int) $p['id']) === []
+            && $this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'a_port_id = ? OR b_port_id = ?', [(int) $p['id'], (int) $p['id']]) === [];
+        $ports = [];
+        foreach ($this->mapRepository->portsOfFamily($providerId, (int) $box['id'], 'fo') as $p) {
+            $ports[(int) $p['port_num']] = $p;
+        }
+        $n = 0;
+        foreach ($this->mapRepository->portsOfFamily($providerId, $splitterId, 'spl_out') as $o) {
+            $p = $ports[(int) $o['port_num']] ?? null;
+            if ($p === null || !$free($o) || !$free($p)) {
+                continue;
+            }
+            $this->createLinkIn($providerId, $userId, $actor, ['link_type' => 'cordao', 'medium' => 'fibra', 'code' => null, 'from_node_id' => $splitterId, 'from_port_id' => (int) $o['id'],
+                'to_node_id' => (int) $box['id'], 'to_port_id' => (int) $p['id'], 'status' => 'normal', 'lifecycle' => $box['lifecycle'], 'label' => null], $g);
+            $n++;
+        }
+
+        return $n;
     }
 
     /** Grupo de histórico de uma ação composta (sangria); null = cada comando abre o seu. */
@@ -1322,7 +1364,8 @@ final class MapController
                         'lifecycle' => $box['lifecycle'], 'attrs' => json_encode(['razao' => $razao])]);
                     $e2 = [];
                     $splFields = $this->validateNodeInput($splReq, $providerId, null, true, $e2);
-                    $this->createNodeIn($providerId, $userId, $actor, $splFields, $this->validatePortPlan($splReq, 'splitter', $splFields, $e2), $g);
+                    $splNode = $this->createNodeIn($providerId, $userId, $actor, $splFields, $this->validatePortPlan($splReq, 'splitter', $splFields, $e2), $g);
+                    $this->wireSplitterToPorts($providerId, $userId, $actor, (int) $splNode['id'], $g);
                 }
             }
             $boxId = (int) $box['id'];

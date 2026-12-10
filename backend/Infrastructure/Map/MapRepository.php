@@ -451,8 +451,12 @@ final class MapRepository
         try {
             // Só leitura: portas de CTO com cliente vinculado (ocupação no painel); a tabela de vínculos não é alterada.
             $bound = array_map('intval', array_column($this->fetch($pdo, 'SELECT DISTINCT cto_port_id FROM client_network_bindings WHERE provider_id = :p AND ativo = 1 AND cto_port_id IS NOT NULL', $p), 'cto_port_id'));
+            // Rodada 3: quem está em cada porta (login do vínculo ativo e o nome que o vínculo já guardou; sem consultar o MkAuth).
+            $portClients = array_map(static fn (array $r): array => ['port_id' => (int) $r['cto_port_id'], 'login' => (string) $r['mkauth_login'], 'nome' => $r['cliente_nome'] !== null ? (string) $r['cliente_nome'] : null],
+                $this->fetch($pdo, 'SELECT cto_port_id, mkauth_login, cliente_nome FROM client_network_bindings WHERE provider_id = :p AND ativo = 1 AND cto_port_id IS NOT NULL ORDER BY cto_port_id, mkauth_login', $p));
         } catch (\Throwable) {
             $bound = [];
+            $portClients = [];
         }
 
         // A5: média do RX das ONUs dos clientes vinculados a cada CTO (vínculo ativo + leitura da telemetria existente,
@@ -475,6 +479,7 @@ final class MapRepository
         return [
             'client_rx' => (object) $clientRx,
             'bound_ports' => $bound,
+            'port_clients' => $portClients,
             'routes' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'revision'], [], []),
                 $this->fetch($pdo, 'SELECT id, code, name, color, description, revision FROM map_routes WHERE provider_id = :p ORDER BY code, id', $p)),
             'areas' => array_map(fn (array $r): array => $this->normalize($r, ['id', 'parent_area_id', 'revision'], [], ['geometry_json']),
