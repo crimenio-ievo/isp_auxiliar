@@ -184,6 +184,13 @@ a{color:var(--primary)}
 .dtip b{display:block;font-size:12.5px;margin-bottom:3px}.dtip small{display:block;margin-top:4px;color:var(--muted);font-size:11px}
 .dtip.dfix{pointer-events:auto;transform:translate(-50%,calc(-100% - 14px))}.dtip.dfix:after{content:'';position:absolute;left:50%;bottom:-6px;width:10px;height:10px;margin-left:-5px;background:#fff;border-right:1px solid var(--border);border-bottom:1px solid var(--border);transform:rotate(45deg)}
 .dtip .dact{display:flex;gap:6px;margin-top:6px}
+/* rodada 4, item 7: ponto que segue o cabo, balão de um valor e cartão com mini-diagrama */
+.ddot{position:absolute;z-index:69;width:12px;height:12px;margin:-8px 0 0 -8px;border-radius:50%;background:#1a73e8;border:2px solid #fff;box-shadow:0 0 0 1px rgba(28,36,48,.35),0 1px 4px rgba(28,36,48,.3);pointer-events:none}
+.dtip.done{max-width:none;padding:4px 9px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.dtip.dfix{width:368px;max-width:none;padding:10px 12px 10px}.dtip .dhd{display:flex;align-items:center;gap:8px;margin-bottom:2px}.dtip .dhd b{margin:0;flex:1}
+.dtip .dtog{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}.dtip .dtog button{border:0;background:#fff;padding:2px 9px;font:inherit;font-size:11.5px;cursor:pointer;color:var(--muted)}.dtip .dtog button.on{background:#1c2430;color:#fff}
+.dtip svg.dmini{display:block;margin:2px 0 0}.dtip svg .dsg{font-size:10.5px;font-weight:600;fill:#1c2430}.dtip svg .dnm{font-size:10px;fill:#5f6672}.dtip svg .dpt{font-size:11px;font-weight:700;fill:#1a73e8}.dtip svg .dbr{font-size:10.5px;fill:#5f6672}
+.dtip .dwarn{margin-top:2px;font-size:11px;color:#8a5a00}
 
 /* rodada 3, item 12: balanço de perdas */
 .budget{margin-top:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#f8faf9}

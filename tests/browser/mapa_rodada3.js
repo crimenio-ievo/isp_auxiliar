@@ -448,9 +448,16 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const at = f => [info.A[0] + (info.B[0] - info.A[0]) * f, info.A[1] + (info.B[1] - info.A[1]) * f];
       await centerOn(at(0.5), 16.2); let p = await toScr(at(0.5));
       await page.mouse.move(vp.x + p[0] - 3, vp.y + p[1] + 1); await page.mouse.move(vp.x + p[0], vp.y + p[1], { steps: 3 }); await page.waitForTimeout(150);
-      const tip = await page.locator('#dtip').isVisible() ? await page.locator('#dtip').innerText() : '';
-      ck('item 11: passar o mouse no cabo mostra as três distâncias e o aviso do OTDR', /Da .* até aqui/.test(tip) && /Daqui até/.test(tip) && /comparável ao OTDR/.test(tip), tip.replace(/\n/g, ' | '));
-      const olt = grab(tip, /^Da /), prev = grab(tip, /^De /), next = grab(tip, /^Daqui/);
+      // rodada 4, item 7: o balão do cursor mostra um valor só (cabo desde a OLT); o detalhe vai no cartão/Copiar
+      const tip1 = await page.locator('#dtip').isVisible() ? await page.locator('#dtip').innerText() : '';
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+      await page.mouse.click(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(400);
+      await page.click('#dpin [data-act="dist-copy"]'); await page.waitForTimeout(300);
+      const tip = await page.evaluate(() => navigator.clipboard.readText()).catch(e => 'erro ' + e.message);
+      ck('item 11: o detalhe (Copiar) traz as três distâncias e o aviso do OTDR', /Da .* até aqui/.test(tip) && /Daqui até/.test(tip) && /comparável ao OTDR/.test(tip), tip.replace(/\n/g, ' | '));
+      const olt = grab(tip, /^Da .* até aqui/), prev = grab(tip, /^De /), next = grab(tip, /^Daqui/);
+      ck('item 11 (rodada 4): balão do cursor = um valor "… da OLT" igual ao cabo desde a OLT', /^[\d,]+ (km|m) da OLT$/.test(tip1.trim()) && Math.abs(num(tip1) - olt.cb) <= 6, tip1 + ' / ' + Math.round(olt.cb));
+      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
       const srcA = info.dir === 'to'; // sinal vai de A para B
       const slack = 1 + info.li.slack / 100;
       const tol = (x, y, t) => Math.abs(x - y) <= (t || 2);
@@ -463,7 +470,7 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
       await page.mouse.click(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(400);
       const pin = await page.locator('#dpin').isVisible(); const pinTxt = pin ? await page.locator('#dpin').innerText() : '';
-      ck('item 11: clique fixa o ponto com botão Copiar', pin && /Copiar/.test(pinTxt) && /Daqui até/.test(pinTxt));
+      ck('item 11: clique fixa o ponto com botão Copiar', pin && /Copiar/.test(pinTxt) && /da origem/.test(pinTxt));
       await centerOn(at(0.45), 16.4); const pin2 = await page.locator('#dpin').boundingBox(); const pp = await toScr(await page.evaluate(() => window.MapaApp.state.dpin.ll));
       ck('item 11: o ponto fixo acompanha o mapa', pin2 && Math.abs(pin2.x + pin2.width / 2 - (vp.x + pp[0])) < 4, JSON.stringify([pin2 && pin2.x + pin2.width / 2, vp.x + pp[0]]));
       await page.click('#dpin [data-act="dist-copy"]'); await page.waitForTimeout(300);
@@ -479,8 +486,12 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const mu = [+U1.lat, (+U1.lng * 3 + +U2.lng) / 4]; await centerOn(mu, 16.5); p = await toScr(mu);
       await page.mouse.move(vp.x + p[0] - 3, vp.y + p[1]); await page.mouse.move(vp.x + p[0], vp.y + p[1], { steps: 3 }); await page.waitForTimeout(150);
       const tu = await page.locator('#dtip').innerText().catch(() => '');
-      const pu = grab(tu, /^De /);
-      ck('item 11: sem sentido: aviso e origem na ponta A (¼ do traçado)', /não determinado: medido a partir da ponta A \(CEO/.test(tu) && !/^Da /m.test(tu) && tol(pu.tr, (await page.evaluate(id => window.MapaApp.state.pw.lengthInfo(window.MapaApp.state.data.links.find(x => x.id === id)).trace, KU.id)) / 4, 3), tu.replace(/\n/g, ' | '));
+      const liU = await page.evaluate(id => window.MapaApp.state.pw.lengthInfo(window.MapaApp.state.data.links.find(x => x.id === id)), KU.id);
+      ck('item 11: sem sentido: balão mede da ponta A (¼ do cabo)', /de CEO-\S+ \(ponta A\)$/.test(tu.trim()) && tol(num(tu), liU.trace / 4 * (1 + liU.slack / 100), 6), tu);
+      await page.mouse.click(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(400);
+      const cu = await page.locator('#dpin').innerText().catch(() => '');
+      ck('item 11: sem sentido: cartão com aviso de uma linha e origem na ponta A', /Sentido do sinal não determinado: origem = ponta A \(CEO/.test(cu), cu.replace(/\n/g, ' | '));
+      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
       await page.mouse.move(vp.x + 5, vp.y + 5);
     });
     if (want(12)) await step('item 12: balanço de perdas', async () => {

@@ -397,7 +397,7 @@
     if (ln) { e.preventDefault(); return lineDown(+ln.dataset.link, x, y); }
     S.drag = { kind: 'pan', sx: x, sy: y, cx: S.V.cx, cy: S.V.cy, moved: false };
   });
-  vp.addEventListener('mousemove', hoverDist); vp.addEventListener('mouseleave', () => { $('#dtip').hidden = true; });
+  vp.addEventListener('mousemove', hoverDist); vp.addEventListener('mouseleave', () => { $('#dtip').hidden = true; $('#ddot').hidden = true; });
   window.addEventListener('mousemove', e => {
     if (!S.data) return; const [x, y] = evXY(e); const d = S.drag;
     if (d && d.kind === 'pan') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 4) return; d.moved = true; vp.style.cursor = 'grabbing'; S.V.cx = d.cx - (x - d.sx) / S.V.scale; S.V.cy = d.cy - (y - d.sy) / S.V.scale; renderMap(); return; }
@@ -461,7 +461,7 @@
     if (tool === 'cto' || tool === 'ceo') { if (!fiberLink(l) && !nearLoose(x, y, looseThr() * 2)) return toast('Sangria só em cabo de fibra.'); return boxAt(tool, x, y, fiberLink(l) ? nearLink(x, y, 40, id) : null); }
     if (tool === 'pop' || tool === 'tower') return openForm({ kind: 'site', stype: tool, ll: unscr(x, y) });
     if (tool === 'area' || tool === 'radio') return;
-    if (fiberLink(l)) { const ln = lineOf(l); S.dpin = ln ? { lid: id, ll: projectOn(ln, unscr(x, y)).pt } : null; $('#dtip').hidden = true; }
+    if (fiberLink(l)) { const ln = lineOf(l); S.dpin = ln ? { lid: id, ll: projectOn(ln, unscr(x, y)).pt } : null; $('#dtip').hidden = true; $('#ddot').hidden = true; }
     setFocus({ k: 'l', id: id }, true);
   }
   function mapClick(x, y) {
@@ -552,17 +552,47 @@
     L.push('“cabo” = traçado + folga + reservas antes do ponto: é a medida comparável ao OTDR.');
     return L;
   }
-  function distHtml(r, pinned) { const L = distLines(r); return `<b>${esc(L[0])}</b>` + L.slice(1, -1).map(x => `<div>${esc(x)}</div>`).join('') + `<small>${esc(L[L.length - 1])}</small>` + (pinned ? `<div class="dact"><button class="btn sm" data-act="dist-copy">Copiar</button><button class="btn sm" data-act="dist-close">Fechar</button></div>` : '<small>Clique para fixar o ponto.</small>'); }
+  /* --- rodada 4, item 7: distância no cabo "estilo Google Maps" (ponto que segue a linha + balão; clique = cartão) --- */
+  const kmS = m => m >= 1000 ? (m / 1000).toFixed(2).replace('.', ',') + ' km' : Math.round(m) + ' m';
+  /** Modelo do mini-diagrama: [origem] —trecho— [caixa anterior] —trecho— (ponto) —trecho— [próxima caixa]. mode 'cb' = cabo, 'tr' = traçado. */
+  function distModel(r, mode) {
+    const k = mode === 'tr' ? 'tr' : 'cb'; const up = r.olt ? (k === 'tr' ? r.up.trace : r.up.cable) : null;
+    const nodes = [], segs = [];
+    if (r.olt) { nodes.push({ t: 'o', name: r.olt.src }, { t: 'b', name: r.from }); segs.push(up); } else nodes.push({ t: 'o', name: r.from });
+    nodes.push({ t: 'p' }); segs.push(r.a[k]); nodes.push({ t: 'b', name: r.to }); segs.push(r.b[k]);
+    const toPt = (up || 0) + r.a[k];
+    const warn = !r.dir ? 'Sentido do sinal não determinado: origem = ponta A (' + r.from + ').' : (!r.olt ? 'Caminho até a PON não determinado: origem = ' + r.from + '.' : '');
+    return { nodes: nodes, segs: segs, toPt: toPt, toNext: toPt + r.b[k], warn: warn, origin: nodes[0].name, next: r.to, mode: k };
+  }
+  const cut = (t, n) => (t = String(t || '')).length > n ? t.slice(0, n - 1) + '…' : t;
+  function distSvg(m) {
+    const W = 344, Y = 52, xs = m.nodes.length === 4 ? [12, 118, 226, 332] : [12, 172, 332]; const pi = m.nodes.findIndex(n => n.t === 'p');
+    let g = `<svg class="dmini" width="${W}" height="96" viewBox="0 0 ${W} 96" role="img" aria-label="${esc('Da origem ' + m.origin + ' até o ponto ' + kmS(m.toPt) + '; até ' + m.next + ' ' + kmS(m.toNext))}">`;
+    // chave em cima: origem → próxima caixa
+    g += `<path d="M${xs[0]} 28 V22 H${xs[xs.length - 1]} V28 M${(xs[0] + xs[xs.length - 1]) / 2} 22 V17" fill="none" stroke="#5f6672" stroke-width="1.2"/><text x="${(xs[0] + xs[xs.length - 1]) / 2}" y="12" text-anchor="middle" class="dbr">${esc(kmS(m.toNext) + ' até ' + cut(m.next, 18))}</text>`;
+    m.segs.forEach((v, i) => { const a = xs[i], b = xs[i + 1]; g += `<line x1="${a}" y1="${Y}" x2="${b}" y2="${Y}" stroke="${i < pi ? '#1a73e8' : '#9aa1ab'}" stroke-width="3" stroke-linecap="round"/><text x="${(a + b) / 2}" y="${Y - 7}" text-anchor="middle" class="dsg">${esc(kmS(v))}</text>`; });
+    m.nodes.forEach((n, i) => { const x = xs[i]; const anc = i === 0 ? 'start' : (i === xs.length - 1 ? 'end' : 'middle'); const tx = i === 0 ? x - 6 : (i === xs.length - 1 ? x + 6 : x);
+      if (n.t === 'p') g += `<circle cx="${x}" cy="${Y}" r="6" fill="#1a73e8" stroke="#fff" stroke-width="2"/><text x="${x}" y="${Y + 34}" text-anchor="middle" class="dpt">${esc(kmS(m.toPt))} da origem</text>`;
+      else g += `<rect x="${x - 6}" y="${Y - 6}" width="12" height="12" rx="2" fill="${n.t === 'o' ? '#1c2430' : '#fff'}" stroke="#1c2430" stroke-width="2"/><text x="${tx}" y="${Y + 19}" text-anchor="${anc}" class="dnm">${esc(cut(n.name, m.nodes.length === 4 ? 15 : 22))}</text>`; });
+    return g + '</svg>';
+  }
+  function distCard(r) {
+    const m = distModel(r, S.dmode); const tg = (k, t) => `<button type="button" class="${m.mode === k ? 'on' : ''}" data-act="dist-mode" data-m="${k}" aria-pressed="${m.mode === k}">${t}</button>`;
+    return `<div class="dhd"><b>${esc(lcode(r.l))}</b><span class="dtog" role="group" aria-label="Medir por">${tg('cb', 'cabo')}${tg('tr', 'traçado')}</span></div>${distSvg(m)}${m.warn ? `<div class="dwarn">${esc(m.warn)}</div>` : ''}<div class="dact"><button class="btn sm" data-act="dist-copy">Copiar</button><button class="btn sm" data-act="dist-close">Fechar</button></div>`;
+  }
+  /** Balão do cursor: um valor só (comprimento de cabo desde a OLT; sem caminho até a PON, desde a ponta de origem). */
+  const distOne = r => r.olt ? kmS(r.olt.cb) + ' da OLT' : kmS(r.a.cb) + ' de ' + r.from + (r.dir ? '' : ' (ponta A)');
   function hoverDist(e) {
     const tip = $('#dtip'); const h = e.target && e.target.closest ? e.target.closest('path.hit[data-link]') : null;
-    if (!h || S.drag || S.edit || S.draw || toolNow() !== 'sel' || !S.layers) { if (!tip.hidden) tip.hidden = true; return; }
-    const l = Lk(+h.dataset.link); const [x, y] = evXY(e); const r = l ? distAt(l, unscr(x, y)) : null; if (!r) { tip.hidden = true; return; }
-    tip.innerHTML = distHtml(r, false); tip.hidden = false; tip.style.left = Math.min(x + 16, vp.clientWidth - 330) + 'px'; tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + 'px';
+    if (!h || S.drag || S.edit || S.draw || toolNow() !== 'sel' || !S.layers) { if (!tip.hidden) tip.hidden = true; $('#ddot').hidden = true; return; }
+    const l = Lk(+h.dataset.link); const [x, y] = evXY(e); const r = l ? distAt(l, unscr(x, y)) : null; if (!r) { tip.hidden = true; $('#ddot').hidden = true; return; }
+    const q = scr(r.ll); const dot = $('#ddot'); dot.hidden = false; dot.style.left = q[0] + 'px'; dot.style.top = q[1] + 'px';
+    tip.classList.add('done'); tip.textContent = distOne(r); tip.hidden = false; tip.style.left = Math.max(4, Math.min(q[0] - tip.offsetWidth / 2, vp.clientWidth - tip.offsetWidth - 4)) + 'px'; tip.style.top = Math.max(8, q[1] - tip.offsetHeight - 14) + 'px';
   }
   function drawDistPin() {
     if (S.edit || S.draw) S.dpin = null; // em edição de traçado/desenho o ponto fixo some (não cobre as alças)
-    const el = $('#dpin'); const d = S.dpin; const l = d ? Lk(d.lid) : null; const r = l ? distAt(l, d.ll) : null; if (!r) { el.hidden = true; return; }
-    const q = scr(r.ll); el.innerHTML = distHtml(r, true); el.hidden = false; el.style.left = q[0] + 'px'; el.style.top = q[1] + 'px';
+    const el = $('#dpin'), dot = $('#dpdot'); const d = S.dpin; const l = d ? Lk(d.lid) : null; const r = l ? distAt(l, d.ll) : null; if (!r) { el.hidden = true; dot.hidden = true; return; }
+    const q = scr(r.ll); el.innerHTML = distCard(r); el.hidden = false; el.style.left = q[0] + 'px'; el.style.top = q[1] + 'px'; dot.hidden = false; dot.style.left = q[0] + 'px'; dot.style.top = q[1] + 'px';
   }
   function copyText(t) {
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(() => toast('Distâncias copiadas.'), () => toast('Não foi possível copiar.', true));
@@ -1180,7 +1210,9 @@
   $('#urbox').addEventListener('mousedown', e => e.stopPropagation());
   $('#dpin').addEventListener('mousedown', e => e.stopPropagation());
   $('#dpin').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const d = S.dpin, l = d ? Lk(d.lid) : null; const r = l ? distAt(l, d.ll) : null;
-    if (b.dataset.act === 'dist-copy' && r) copyText(distLines(r).join('\n') + '\nPonto: ' + r.ll[0].toFixed(6) + ', ' + r.ll[1].toFixed(6)); if (b.dataset.act === 'dist-close') { S.dpin = null; renderMap(); } });
+    if (b.dataset.act === 'dist-mode') { S.dmode = b.dataset.m === 'tr' ? 'tr' : 'cb'; return drawDistPin(); }
+    if (b.dataset.act === 'dist-copy' && r) { const m = distModel(r, S.dmode); copyText([lcode(r.l) + ' · por ' + (m.mode === 'tr' ? 'traçado' : 'comprimento de cabo'), 'Da origem (' + m.origin + ') até o ponto: ' + kmS(m.toPt), 'Da origem até ' + m.next + ': ' + kmS(m.toNext)].concat(m.warn ? [m.warn] : [], ['', ...distLines(r)]).join('\n') + '\nPonto: ' + r.ll[0].toFixed(6) + ', ' + r.ll[1].toFixed(6)); }
+    if (b.dataset.act === 'dist-close') { S.dpin = null; renderMap(); } });
   $('#btn-cons').addEventListener('click', () => { if (S.cons) { S.cons = null; setFocus(null); } else { S.cons = {}; S.form = null; S.confirm = null; applyCons(); } });
   const busca = $('#busca');
   function parseCoord(q) {
