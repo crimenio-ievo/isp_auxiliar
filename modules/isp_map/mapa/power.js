@@ -126,6 +126,7 @@
         if (port) return { p: null, why: 'porta de cliente da caixa não alimenta cabo' };
         const inp = boxIn(n.id, via); return inp.p == null ? { p: null, why: inp.why } : { p: inp.p, kind: 'pass', node: n, input: inp };
       }
+      if (isSite(n) && port == null) { const l = L.get(via); return { p: null, why: (l ? (l.code || 'cabo') + ' chega no ' : 'cabo chega no ') + (n.code || n.name) + ' sem porta definida (escolha a porta do DIO ou da PON)' }; }
       return { p: null, why: (n.code || n.name) + ' não é fonte óptica' };
     }
     /** Sinal na entrada do splitter. */
