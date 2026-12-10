@@ -188,13 +188,18 @@
     const placed = [];
     // 1) posições gravadas (arrastadas pelo usuário) primeiro
     all.forEach(b => { const p = lay[b.key]; if (!p) return; b.x = p[0]; b.y = p[1]; b.right = b.kind === 'spl' ? false : (p[2] === 'r' ? true : (p[2] === 'l' ? false : b.kind === 'ports')); b.manual = true; placed.push(b); });
-    // 2) disposição automática em colunas, sem sobrepor nada
+    // 2) disposição automática (rodada 4, item 4), sem sobrepor nada:
+    //    - FAIXA DOS CABOS no alto: os que chegam à esquerda; os que saem à direita NA MESMA ALTURA do cabo de onde vêm as
+    //      passantes (a fibra n de um na linha da fibra n do outro: passante = linha reta horizontal);
+    //    - ABAIXO da faixa: splitters (uma coluna por nível de cascata) e o bloco de portas de atendimento à direita, com a
+    //      saída n do splitter na altura da porta ligada a ela (linhas retas). A fibra que desce para o splitter sai do pino
+    //      e desce pelo corredor junto do bloco do cabo (o roteamento faz o resto).
     const lv = splLevels(); const nLv = spls.length ? Math.max.apply(null, spls.map(b => lv[b.key])) + 1 : 0;
     const colX = k => BW + GAPC + SPL_L + k * (SPL_L + SW + SPL_R + GAPC);
     const rightX = nLv ? colX(nLv) - SPL_L : BW + 2 * GAPC + 60;
     const srcY = (b, eps) => { let best = null; eps.forEach(ep => { const c = connOf(ep); if (!c) return; const o = otherEnd(c, ep); const xy = pinXY(o, placed); if (xy && (best == null || xy[1] < best[1])) best = [xy[1], pinOff(b, ep)]; }); return best; };
-    const stack = (list, x, right) => {
-      let cursor = 0; list.forEach(b => {
+    const stack = (list, x, right, y0) => {
+      let cursor = y0 || 0; list.forEach(b => {
         if (b.manual) return; const s = b.srcY; let y = s ? Math.max(cursor, Math.round(s[0] - s[1])) : cursor;
         b.x = x; b.y = y; b.right = right;
         for (let g = 0; g < 200; g++) { const o = clash(b, placed, PAD); if (!o) break; const ro = obst(o), r = obst(b); b.y = ro.y + ro.h + GAPV + (b.y - r.y); }
@@ -202,14 +207,17 @@
       });
     };
     const isLeft = b => b.dir === 'in' || (b.dir == null && ids.indexOf(b.l.to_node_id) >= 0 && ids.indexOf(b.l.from_node_id) < 0);
-    stack(cables.filter(isLeft), 0, false);
+    const fibEps = b => Array.from({ length: b.rows }, (_, i) => ({ t: 'f', l: b.l.id, f: i + 1 }));
+    stack(cables.filter(isLeft), 0, false, 0);
+    // cabos que saem: alinhados à fibra do cabo que chega (só ligações fibra↔fibra já posicionadas contam)
+    const outs = cables.filter(b => !isLeft(b)); outs.forEach(b => { b.srcY = srcY(b, fibEps(b)); });
+    outs.sort((a, b) => (a.srcY ? a.srcY[0] - a.srcY[1] : 1e9) - (b.srcY ? b.srcY[0] - b.srcY[1] : 1e9) || byCode(a.l, b.l)); stack(outs, rightX, true, 0);
+    const band = placed.filter(b => b.kind === 'cable'); const bandBottom = band.length ? Math.max.apply(null, band.map(b => obst(b).y + obst(b).h)) : -GAPV;
     for (let k = 0; k < nLv; k++) {
       const col = spls.filter(b => lv[b.key] === k); col.forEach(b => { b.srcY = srcY(b, [{ t: 'sp', s: b.key, r: 'in', n: 1 }]); });
-      col.sort((a, b) => (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9) || byCode(a.s, b.s)); stack(col, colX(k), false);
+      col.sort((a, b) => (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9) || byCode(a.s, b.s)); stack(col, colX(k), false, bandBottom + GAPV + 24 + 40);
     }
-    const rcol = cables.filter(b => !isLeft(b)).concat(ports ? [ports] : []);
-    rcol.forEach(b => { const eps = b.kind === 'cable' ? Array.from({ length: b.rows }, (_, i) => ({ t: 'f', l: b.l.id, f: i + 1 })) : b.ports.map(p => ({ t: 'p', p: p.id })); b.srcY = srcY(b, eps); });
-    rcol.sort((a, b) => (a.kind === 'ports') - (b.kind === 'ports') || (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9)); stack(rcol, rightX, true);
+    if (ports) { ports.srcY = srcY(ports, ports.ports.map(p => ({ t: 'p', p: p.id }))); stack([ports], rightX, true, bandBottom + GAPV); }
     return cables.concat(ports ? [ports] : [], spls);
   }
   /** Rodada 3, item 5: todo bloco sem posição recebe a da disposição automática UMA vez e ela fica gravada no layout;
@@ -526,7 +534,7 @@
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e5ea"><div class="k" style="margin-bottom:6px">LEGENDA</div>
       <div class="lg"><span style="width:12px;height:12px;border:2px solid #1c2430;border-radius:2px"></span>fusão · ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB</div><div class="lg"><span style="width:12px;height:12px;border-left:3px solid #1c2430;border-right:3px solid #1c2430"></span>conectorizado · ${(+pw.connector_db || 0.5).toFixed(2).replace('.', ',')} dB</div>
       <div class="lg"><span style="width:12px;display:flex;justify-content:center"><span style="width:7px;height:7px;border-radius:999px;background:#1c2430"></span></span>passante · 0 dB</div><div class="lg"><span style="width:12px;height:12px;border:2px dashed #9aa1ab;border-radius:999px"></span>pino livre</div>
-      <div class="lg"><span style="width:14px;border-top:1.6px solid #64748b"></span>cordão entre portas (cascata)</div><div class="lg"><span style="width:14px;border-top:2px dashed #b45309"></span>cabo na porta, fibra a definir</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#e3f1ef" stroke="#0f766e" stroke-width="1.6"/></svg>splitter balanceado</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#f1f2dc" stroke="#65741a" stroke-width="1.6"/></svg>splitter desbalanceado</div><div class="lg"><span style="width:14px;border-top:2.8px solid #16a34a"></span>ligação com fibra: cor da fibra (ABNT)</div><div class="mut" style="font-size:11.5px;margin-top:6px">dBm estimado pelos parâmetros do provedor; não é leitura da ONU. A fusão de cada ponta do cabo já está na perda do cabo (${(+pw.fusions_per_cable || 2)} × ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB): no diagrama só entra o que passar disso.</div></div></aside>`;
+      <div class="lg"><span style="width:14px;border-top:1.6px solid #64748b"></span>cordão entre portas (cascata)</div><div class="lg"><span style="width:14px;border-top:2px dashed #b45309"></span>cabo na porta, fibra a definir</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#e3f1ef" stroke="#0f766e" stroke-width="1.6"/></svg>splitter balanceado</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#f1f2dc" stroke="#65741a" stroke-width="1.6"/></svg>splitter desbalanceado</div><div class="lg"><span style="width:14px;border-top:2.8px solid #16a34a"></span>ligação com fibra: cor da fibra (ABNT)</div><div class="mut" style="font-size:11.5px;margin-top:6px">dBm estimado pelos parâmetros do provedor; não é leitura da ONU. A fusão de cada ponta real do cabo já está na perda do cabo (${String((+pw.fusions_per_cable || 2) / 2).replace('.', ',')} × ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB por ponta; ponta de sangria em que a fibra passa direto: 0): no diagrama só entra o que passar disso.</div></div></aside>`;
   }
   function drawMenu() {
     const m = D.menu;

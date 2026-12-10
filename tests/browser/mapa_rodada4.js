@@ -190,6 +190,39 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       ck('item 3: painel da caixa mostra o balanço com 1 fusão por trecho da sangria', /CB-002-A[^]*1 fusões[^]*CB-002-B[^]*1 fusões|CB-002-B[^]*1 fusões[^]*CB-002-A[^]*1 fusões/.test(await page.locator('#panel .budget').first().evaluate(e => e.textContent).catch(() => '')), txt.slice(0, 160));
       await shot('m03-depois'); await resetView();
     });
+
+    // geometria do diagrama aberto (só leitura do resultado): blocos, pinos e caminhos de cada ligação
+    const dgGeom = () => page.evaluate(() => { const D = window.MapDiagram.state(); const parse = d => { const o = []; const re = /[ML]\s*(-?[\d.]+)\s+(-?[\d.]+)/g; let m; while ((m = re.exec(d))) o.push([+m[1], +m[2]]); return o; };
+      const paths = D.conns.map((c, i) => { const el = document.querySelector('#dg-wrap path.hit[data-ln="' + i + '"]'); return { a: c.a, b: c.b, pts: el ? parse(el.getAttribute('d')) : [] }; });
+      return { B: D.B.map(b => ({ key: b.key, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, right: b.right })), paths: paths, layout: JSON.parse(JSON.stringify(D.layout)) }; });
+    const flat = P => P.length >= 2 && P.every(p => Math.abs(p[1] - P[0][1]) < 0.6);
+    if (want(4)) await step('item 4: disposição padrão do diagrama', async () => {
+      await resetView(); const o = [+c1.lat + 0.0042, +c1.lng + 0.0030];
+      const A0 = await newCto('R4 d origem', o), Z0 = await newCto('R4 d fim', [o[0], o[1] + 0.0030]);
+      const K = (await post('/links', { link_type: 'distribuicao', from_node_id: A0.id, to_node_id: Z0.id, fiber_count: '12' })).data.link; await reload();
+      const mid = await cableMid(K.id); await centerOn(mid, 17.4);
+      await pickTool('ponto', 'cto'); await click(...await llXY(mid)); await page.waitForSelector('[data-form="box"]'); await page.fill('#name', 'R4 diagrama'); await page.selectOption('#fspl', '2'); await clickSel('[data-act="form-save"]'); await sleep(2200); await esc();
+      d = await api(); const X = d.nodes.find(n => n.name === 'R4 diagrama'); ck('item 4: caixa em sangria (F2 no splitter) criada pela barra', !!X);
+      await pickTool('sel'); await resetView(); await centerOn([+X.lat, +X.lng], 17.4); await shot('m04-antes'); await dbl(...await mkXY(X.id)); await page.waitForSelector('#dg-wrap .blk'); await sleep(600);
+      await page.click('#dg-wrap [data-dg="full"]'); await sleep(300); await page.click('#dg-wrap [data-dg="fit"]'); await sleep(300);
+      const chk4 = async tag => { const g = await dgGeom(); const cab = g.B.filter(b => b.kind === 'cable'); const L = cab.find(b => !b.right), R = cab.find(b => b.right); const sp = g.B.find(b => b.kind === 'spl'), pt = g.B.find(b => b.kind === 'ports');
+        ck('item 4 (' + tag + '): cabo que chega à esquerda e o que sai à direita na mesma altura', !!L && !!R && Math.abs(L.y - R.y) < 0.6, JSON.stringify([L && L.y, R && R.y]));
+        const pas = g.paths.filter(p => p.a.t === 'f' && p.b.t === 'f' && p.a.f === p.b.f); ck('item 4 (' + tag + '): passantes (11) são linhas retas horizontais', pas.length === 11 && pas.every(p => flat(p.pts)), pas.filter(p => !flat(p.pts)).length + ' tortas de ' + pas.length);
+        const bandBot = Math.max(...cab.map(b => b.y + b.h)); ck('item 4 (' + tag + '): splitter e portas abaixo da faixa dos cabos', !!sp && !!pt && sp.y - 24 > bandBot && pt.y > bandBot, JSON.stringify([bandBot, sp && sp.y, pt && pt.y]));
+        const so = g.paths.filter(p => (p.a.t === 'sp' && p.a.r === 'out' && p.b.t === 'p') || (p.b.t === 'sp' && p.b.r === 'out' && p.a.t === 'p')); ck('item 4 (' + tag + '): saída n do splitter na altura da porta n (8 linhas retas)', so.length === 8 && so.every(p => flat(p.pts)), so.filter(p => !flat(p.pts)).length + ' tortas de ' + so.length);
+        const dn = g.paths.find(p => (p.a.t === 'f' && p.b.t === 'sp') || (p.b.t === 'f' && p.a.t === 'sp')); const bandTop = Math.min(...cab.map(b => b.y));
+        const hz = dn ? dn.pts.slice(1).map((q, i) => [dn.pts[i], q]).filter(([u, v]) => Math.abs(u[1] - v[1]) < 0.6 && u[1] > bandTop && u[1] < bandBot) : [];
+        const xs = dn ? dn.pts.slice(1).map((q, i) => [dn.pts[i], q]).filter(([u, v]) => Math.abs(u[0] - v[0]) < 0.6 && Math.min(u[1], v[1]) < bandBot) : [];
+        const cx = xs.length ? xs[0][0][0] : null; const shared = g.paths.filter(p => p !== dn && p.pts.slice(1).some((q, i) => Math.abs(q[0] - cx) < 0.6 && Math.abs(p.pts[i][0] - cx) < 0.6));
+        ck('item 4 (' + tag + '): fibra para o splitter sai do pino e desce por corredor próprio (só o trecho do pino na faixa; uma descida junto do cabo, sem outra linha nela)', !!dn && hz.length === 1 && xs.length === 1 && cx <= L.x + L.w + 120 && shared.length === 0, dn ? JSON.stringify(dn.pts) : 'sem linha');
+        return g; };
+      const g1 = await chk4('abrir'); await shot('m04-diagrama-aberto');
+      // arrastar o splitter para longe e "Reorganizar" volta à mesma disposição; layout salvo de outra caixa não muda
+      const spEl = page.locator('#dg-wrap .spl').first(); const sb = await boxC(spEl); await drag(sb, [sb[0] + 160, sb[1] + 120]);
+      await clickSel('#dg-wrap [data-dg="reorg"]'); await sleep(400); await page.click('#dg-wrap [data-dg="fit"]'); await sleep(200);
+      const g2 = await chk4('reorganizar'); ck('item 4: Reorganizar = disposição padrão', JSON.stringify(g2.layout) === JSON.stringify(g1.layout), JSON.stringify(g2.layout)); await shot('m04-depois');
+      await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); await resetView();
+    });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
     ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));
