@@ -45,7 +45,8 @@ a{color:var(--primary)}
 #main{flex:1;min-width:0;position:relative}
 #vp{position:absolute;inset:0;overflow:hidden;outline:none;user-select:none;background:#eef0ea;cursor:default}
 #vp.grid{background-image:radial-gradient(#cfd3c8 1.2px,transparent 1.4px);background-size:24px 24px}
-#tiles{position:absolute;inset:0;pointer-events:none}
+/* rodada 4, item 10: z-index 0 cria o contexto de empilhamento das camadas de fundo; sem ele a imagem da camada de ruas (z-index 1) subia acima dos cabos, marcadores e rótulos */
+#tiles{position:absolute;inset:0;pointer-events:none;z-index:0}
 #tiles img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
 #areas,#lines,#overlay{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 #lines path.hit{pointer-events:stroke;cursor:pointer}

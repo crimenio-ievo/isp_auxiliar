@@ -31,7 +31,7 @@
   const BASEMAPS = {
     sat: { label: 'Satélite (Esri)', url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, max: 17, attrib: '© Esri, Maxar, Earthstar Geographics' },
     satStreets: { label: 'Satélite + ruas', url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, max: 17, attrib: '© Esri, Maxar; referências © Esri, HERE, Garmin, OpenStreetMap',
-      overlays: [{ url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`, max: 19 }, { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`, max: 17 }] },
+      overlays: [{ url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`, max: 19, fade: true }, { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`, max: 17 }] },
     osm: { label: 'Mapa de ruas (OSM)', url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, max: 19, attrib: '© OpenStreetMap contributors' },
     none: { label: 'Sem fundo (grade)', url: null, attrib: '' }
   };
@@ -133,6 +133,8 @@
   const HALO = 3.5; // contorno do foco: 1,75 px de cada lado da linha
   /* ================= tiles ================= */
   const tileCache = new Map();
+  /** Rodada 4, item 10: ruas (Esri Transportation) mais fracas de longe, para não competir com a rede; os nomes (outra camada) ficam inteiros. */
+  const streetsOpacity = z => z >= 16 ? 1 : (z >= 15 ? 0.8 : (z >= 14 ? 0.6 : 0.45));
   function renderTiles() {
     const bm = BASEMAPS[S.basemap] || BASEMAPS.none; const box = $('#tiles'); const want = new Set();
     $('#vp').classList.toggle('grid', !bm.url); $('#attrib').textContent = bm.attrib || '';
@@ -145,7 +147,7 @@
         const wx = ((tx % n) + n) % n, key = li + '/' + z + '/' + wx + '/' + ty + '/' + S.basemap; want.add(key);
         let img = tileCache.get(key); if (!img) { img = new Image(); img.alt = ''; img.dataset.k = key; img.src = layer.url(z, wx, ty); img.onerror = () => { img.style.visibility = 'hidden'; }; tileCache.set(key, img); }
         img.style.left = ((tx / n - S.V.cx) * S.V.scale + S.W / 2) + 'px'; img.style.top = ((ty / n - S.V.cy) * S.V.scale + S.H / 2) + 'px';
-        img.style.width = img.style.height = (ts + 0.6) + 'px'; img.style.zIndex = li; if (img.parentNode !== box) box.appendChild(img);
+        img.style.width = img.style.height = (ts + 0.6) + 'px'; img.style.zIndex = li; img.style.opacity = layer.fade ? String(streetsOpacity(z)) : ''; if (img.parentNode !== box) box.appendChild(img);
       }
     });
     Array.from(box.children).forEach(img => { if (!want.has(img.dataset.k)) box.removeChild(img); });

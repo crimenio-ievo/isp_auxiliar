@@ -379,6 +379,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       ck('item 8: técnico no shell: Mapa ativo e mapa só leitura (2 ferramentas, selo de técnico)', (await p3.locator('.app-nav__link.is-active[href$="/mapa"]').count()) === 1 && (await ft.locator('#tools .tool').count()) === 2 && await ft.locator('#role-badge').isVisible());
       await p3.screenshot({ path: path.join(SHOTS, 'm08-tecnico.png') }); await ctxT.close();
     });
+    if (want(9)) await step('item 9: destaque de foco mais leve', async () => {
+      await resetView(); await pickTool('sel'); d = await api(); const cb = linkByCode('CB-001');
+      const mid = await cableMid(cb.id); await centerOn(mid, 16.4); await shot('m09-antes'); await click(...await llXY(mid)); await sleep(400);
+      const h = await page.evaluate(() => { const hp = document.querySelector('#lines path.halo'); if (!hp) return null; const main = hp.nextElementSibling; const dim = Array.from(document.querySelectorAll('#lines path[opacity="0.22"]')).length; return { halo: +hp.getAttribute('stroke-width'), line: +main.getAttribute('stroke-width'), col: hp.getAttribute('stroke'), dim: dim, focus: !!window.MapaApp.state.focus }; });
+      ck('item 9: clique no cabo põe em foco com contorno branco de 1,5–2 px de cada lado', !!h && h.focus && h.col === '#ffffff' && (h.halo - h.line) / 2 >= 1.5 && (h.halo - h.line) / 2 <= 2, JSON.stringify(h));
+      ck('item 9: o resto continua esmaecido como antes (opacidade 0,22)', !!h && h.dim > 0, h && String(h.dim));
+      await shot('m09-depois'); await resetView();
+    });
+    if (want(10)) await step('item 10: camadas de fundo abaixo da rede', async () => {
+      await resetView(); await clickSel('#btn-layers'); await page.waitForSelector('#layers input[data-bm="satStreets"]'); await clickSel('#layers input[data-bm="satStreets"]'); await sleep(300); await clickSel('#btn-layers'); await sleep(200);
+      ck('item 10: fundo "Satélite + ruas" escolhido pela tela', await page.evaluate(() => window.MapaApp.state.basemap) === 'satStreets');
+      const z = await page.evaluate(() => { const g = s => getComputedStyle(document.querySelector(s)); const t = document.querySelector('#tiles'); const after = ['#lines', '#marks'].every(s => t.compareDocumentPosition(document.querySelector(s)) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return { tiles: g('#tiles').zIndex, lines: g('#lines').zIndex, marks: g('#marks').zIndex, after: after, n: document.querySelectorAll('#tiles img').length }; });
+      ck('item 10: as camadas de fundo ficam num contexto próprio (z-index 0) e cabos/marcadores vêm depois, sem z-index menor', z.tiles === '0' && ['auto', '0'].includes(z.lines) && ['auto', '0'].includes(z.marks) && z.after && z.n > 0, JSON.stringify(z));
+      const op = async zl => { await centerOn([+c1.lat, +c1.lng], zl); return page.evaluate(() => { const im = Array.from(document.querySelectorAll('#tiles img')); const o = p => Array.from(new Set(im.filter(i => i.dataset.k.startsWith(p)).map(i => i.style.opacity || '1'))); return { ruas: o('1/'), nomes: o('2/') }; }); };
+      const lo = await op(13), hi = await op(17);
+      ck('item 10: de longe (z13) a camada de ruas fica mais fraca; os nomes ficam inteiros', lo.ruas.length === 1 && +lo.ruas[0] < 0.6 && lo.nomes.every(v => v === '1'), JSON.stringify(lo));
+      ck('item 10: de perto (z17) ruas com opacidade normal', hi.ruas.length === 1 && hi.ruas[0] === '1', JSON.stringify(hi));
+      await shot('m10-depois');
+      await clickSel('#btn-layers'); await clickSel('#layers input[data-bm="sat"]'); await sleep(200); await clickSel('#btn-layers'); await resetView();
+    });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
     ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));
