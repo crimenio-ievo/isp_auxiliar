@@ -176,6 +176,10 @@ function analyse(g) {
       report('B com splitters novos', await geom());
       const txt = await page.locator('#dg-wrap .cv').innerText();
       ck('20/80: saídas com "1 · 20 %" e "2 · 80 %"', /1 · 20 %/.test(txt) && /2 · 80 %/.test(txt));
+      { const e0 = await emptySpot(); await page.mouse.click(e0[0], e0[1]); await page.waitForTimeout(150); } // tira a seleção
+      const cols = await page.evaluate(() => { const c = sel => { const e = document.querySelector('#dg-wrap .spl.' + sel + ':not(.sel) polygon'); return e ? getComputedStyle(e).stroke : null; }; return [c('bal'), c('unb')]; });
+      const abnt = ['#16a34a', '#facc15', '#ffffff', '#2563eb', '#dc2626', '#7c3aed', '#8b5a2b', '#ec4899', '#111111', '#9ca3af', '#f97316', '#22d3ee'].map(h => 'rgb(' + [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16)).join(', ') + ')');
+      ck('cores: balanceado ≠ desbalanceado e nenhuma igual a uma cor ABNT', !!cols[0] && !!cols[1] && cols[0] !== cols[1] && !cols.some(c => abnt.indexOf(c) >= 0), cols.join(' / '));
       const t1 = (await geom()).pins.find(p => p.ep.t === 'sp' && p.ep.s === n28.key && p.ep.r === 'out' && p.ep.n === 1);
       ck('20/80: tooltip da saída 1 diz derivação', !!t1 && /derivação/.test(t1.title), t1 ? t1.title : '');
       const tin = (await geom()).pins.find(p => p.ep.t === 'sp' && p.ep.s === n28.key && p.ep.r === 'in');

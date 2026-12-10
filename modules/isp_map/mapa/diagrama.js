@@ -40,10 +40,10 @@
   .dgbox .blk .rw .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dgbox .blk.right .rw .nm{text-align:right}
   .dgbox .blk .rw .db{width:42px;flex-shrink:0;font-variant-numeric:tabular-nums;font-weight:600;color:#0e7490}
   .dgbox .spl{position:absolute;width:${SW}px;cursor:move}.dgbox .spl svg{position:absolute;left:0;top:0;overflow:visible}
-  .dgbox .spl .lb{position:absolute;left:0;top:-22px;white-space:nowrap;font-size:11px;font-weight:700;color:#6d28d9}
-  .dgbox .spl .ra{position:absolute;left:30px;font-size:13px;font-weight:700;color:#6d28d9}
+  .dgbox .spl .lb{position:absolute;left:0;top:-22px;white-space:nowrap;font-size:11px;font-weight:700}
+  .dgbox .spl .ra{position:absolute;left:30px;font-size:13px;font-weight:700}
   .dgbox .spl .din{position:absolute;left:-58px;width:50px;text-align:right;font-size:11px;font-weight:700;color:#0e7490}
-  .dgbox .spl polygon{fill:#f3e8ff;stroke:#6d28d9}.dgbox .spl.sel polygon{stroke:#127a5b}
+  .dgbox .spl.bal polygon{fill:#e3f1ef;stroke:#0f766e}.dgbox .spl.unb polygon{fill:#f1f2dc;stroke:#65741a}.dgbox .spl.sel polygon{stroke:#1c2430}.dgbox .spl.bal .lb,.dgbox .spl.bal .ra{color:#0f766e}.dgbox .spl.unb .lb,.dgbox .spl.unb .ra{color:#65741a}
   .dgbox .spl .ol{position:absolute;left:${SW + 16}px;max-width:${SPL_R - 18}px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:12px;color:#5f6672}
   .dgbox .spl .ol b{color:#1c2430;font-weight:800}.dgbox .spl .ol i{font-style:normal;font-weight:700;color:#0e7490}.dgbox .spl .ol em{display:inline-block;width:8px;height:8px;border-radius:999px;border:1px solid #1c2430;margin-right:3px;vertical-align:-1px}
   .dgbox .dgpin{position:absolute;pointer-events:auto;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:2px solid #1c2430;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
@@ -370,7 +370,8 @@
     html += '</div>' + (D.ask ? askHtml() : '') + '</div>';
     w.innerHTML = html; renderHead(); bind();
   }
-  function lineColor(c) { const f = c.a.t === 'f' ? c.a : (c.b.t === 'f' ? c.b : null); return f ? ABNT[(f.f - 1) % 12] : ['cordão', '#475569']; }
+  /** Linha que toca fibra = cor da fibra; cordão entre portas (cascata) = cinza ardósia, contínuo e mais fino. */
+  function lineColor(c) { const f = c.a.t === 'f' ? c.a : (c.b.t === 'f' ? c.b : null); return f ? ABNT[(f.f - 1) % 12] : ['cordão', '#64748b']; }
   function drawLines(B) {
     let s = '<svg class="ln" width="4000" height="4000">';
     const sel = D.sel && D.sel.k === 'c' ? D.sel.i : -1;
@@ -459,7 +460,7 @@
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e5ea"><div class="k" style="margin-bottom:6px">LEGENDA</div>
       <div class="lg"><span style="width:12px;height:12px;border:2px solid #1c2430;border-radius:2px"></span>fusão · ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB</div><div class="lg"><span style="width:12px;height:12px;border-left:3px solid #1c2430;border-right:3px solid #1c2430"></span>conectorizado · ${(+pw.connector_db || 0.5).toFixed(2).replace('.', ',')} dB</div>
       <div class="lg"><span style="width:12px;display:flex;justify-content:center"><span style="width:7px;height:7px;border-radius:999px;background:#1c2430"></span></span>passante · 0 dB</div><div class="lg"><span style="width:12px;height:12px;border:2px dashed #9aa1ab;border-radius:999px"></span>pino livre</div>
-      <div class="lg"><span style="width:14px;border-top:2px dashed #475569"></span>cordão (cascata)</div><div class="mut" style="font-size:11.5px;margin-top:6px">dBm estimado pelos parâmetros do provedor; não é leitura da ONU. A fusão de cada ponta do cabo já está na perda do cabo (${(+pw.fusions_per_cable || 2)} × ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB): no diagrama só entra o que passar disso.</div></div></aside>`;
+      <div class="lg"><span style="width:14px;border-top:1.6px solid #64748b"></span>cordão entre portas (cascata)</div><div class="lg"><span style="width:14px;border-top:2px dashed #b45309"></span>cabo na porta, fibra a definir</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#e3f1ef" stroke="#0f766e" stroke-width="1.6"/></svg>splitter balanceado</div><div class="lg"><svg width="14" height="14" viewBox="0 0 14 14"><polygon points="1,5 13,1 13,13 1,9" fill="#f1f2dc" stroke="#65741a" stroke-width="1.6"/></svg>splitter desbalanceado</div><div class="lg"><span style="width:14px;border-top:2.8px solid #16a34a"></span>ligação com fibra: cor da fibra (ABNT)</div><div class="mut" style="font-size:11.5px;margin-top:6px">dBm estimado pelos parâmetros do provedor; não é leitura da ONU. A fusão de cada ponta do cabo já está na perda do cabo (${(+pw.fusions_per_cable || 2)} × ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB): no diagrama só entra o que passar disso.</div></div></aside>`;
   }
   function drawMenu() {
     const m = D.menu;
