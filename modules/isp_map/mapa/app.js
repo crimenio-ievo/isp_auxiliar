@@ -707,7 +707,7 @@
     h += `<div class="ttl">${esc(code(n))} <span>${esc(n.name && n.name !== n.code ? n.name : '')}</span></div>`;
     h += `<div class="sub">${n.node_type === 'cto' ? freePorts(n) + ' porta(s) livre(s) · ' : ''}Área ${esc(areaOfNode(n) != null ? areaName(areaOfNode(n)) : '—')} · ${coordLink(n.id)}</div>`;
     if (n.description) h += `<div class="sub" style="color:#1c2430;margin-top:4px">${esc(n.description)}</div>`;
-    if (g) { const cap = (n.attrs_json || {}).capacity; h += `<div class="grid2" data-edit="node" data-id="${n.id}" data-rev="${n.revision}">${fld('e-cd', 'Código', n.code, null, { f: 'code' })}${fld('e-nm', 'Nome', n.name, null, { f: 'name' })}${fld('e-ds', 'Descrição', n.description || '', 'textarea', { f: 'notes', full: true })}${fld('e-lf', 'Situação', n.lifecycle, lifeOpts, { f: 'lifecycle' })}${parent ? '' : fld('e-ar', 'Área', n.area_id == null ? '' : n.area_id, areaOpts(), { f: 'area_id' })}${n.node_type === 'cto' ? fld('e-cap', 'Capacidade (portas)', cap == null ? '' : cap, [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']], { f: 'capacity' }) : ''}</div>`; }
+    if (g) { const cap = (n.attrs_json || {}).capacity; h += `<div class="grid2" data-edit="node" data-id="${n.id}" data-rev="${n.revision}">${fld('e-cd', 'Código', n.code, null, { f: 'code' })}${fld('e-nm', 'Nome', n.name, null, { f: 'name' })}${fld('e-ds', 'Descrição', n.description || '', 'textarea', { f: 'notes', full: true })}${fld('e-lf', 'Situação', n.lifecycle, lifeOpts, { f: 'lifecycle' })}${parent ? '' : fld('e-ar', 'Área', n.area_id == null ? '' : n.area_id, areaOpts().concat([['__new', '+ Nova área']]), { f: 'area_id' })}${n.node_type === 'cto' ? fld('e-cap', 'Capacidade (portas)', cap == null ? '' : cap, [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']], { f: 'capacity' }) : ''}</div>`; }
     if (o) { const sus = Object.keys(S.obs.links).filter(k => S.obs.links[k] === n.id).map(k => lcode(Lk(k))); h += `<div class="alert">Atenção: ${dec(o.diff)} dB abaixo do previsto. Suspeito: ${esc(sus.join(', ') || 'trecho de entrada')}.</div>`; }
     h += budgetHtml(n.id) + trailHtml(n.id);
     if (pv.p == null && pv.why) h += `<div class="note muted" style="font-size:12px">Previsto não determinado: ${esc(pv.why)}.</div>`;
@@ -742,7 +742,7 @@
     let h = header(TAG[n.node_type] + (parent ? ' · DENTRO DE ' + code(parent) : ''), n.lifecycle, false, { go: n.id });
     h += `<div class="ttl">${esc(code(n))} <span>${esc(n.name && n.name !== n.code ? n.name : '')}</span></div><div class="sub">Área ${esc(n.area_id != null ? areaName(n.area_id) : '—')} · ${coordLink(n.id)}</div>`;
     if (n.description) h += `<div class="sub" style="color:#1c2430;margin-top:4px">${esc(n.description)}</div>`;
-    if (g) h += `<div class="grid2" data-edit="node" data-id="${n.id}" data-rev="${n.revision}">${fld('e-cd', 'Código', n.code, null, { f: 'code' })}${fld('e-nm', 'Nome', n.name, null, { f: 'name' })}${fld('e-ds', 'Descrição', n.description || '', 'textarea', { f: 'notes', full: true })}${fld('e-lf', 'Situação', n.lifecycle, lifeOpts, { f: 'lifecycle' })}${parent ? '' : fld('e-ar', 'Área', n.area_id == null ? '' : n.area_id, areaOpts(), { f: 'area_id' })}</div>`;
+    if (g) h += `<div class="grid2" data-edit="node" data-id="${n.id}" data-rev="${n.revision}">${fld('e-cd', 'Código', n.code, null, { f: 'code' })}${fld('e-nm', 'Nome', n.name, null, { f: 'name' })}${fld('e-ds', 'Descrição', n.description || '', 'textarea', { f: 'notes', full: true })}${fld('e-lf', 'Situação', n.lifecycle, lifeOpts, { f: 'lifecycle' })}${parent ? '' : fld('e-ar', 'Área', n.area_id == null ? '' : n.area_id, areaOpts().concat([['__new', '+ Nova área']]), { f: 'area_id' })}</div>`;
     if (fs) h += sumKpis(fs);
     const used = id => S.data.links.filter(l => l.from_port_id === id || l.to_port_id === id).length;
     h += `<div class="h">DENTRO DESTE SITE (${inside.length})</div>` + inside.map(c => { const ps = portsOf(c.id); const sub = isBox(c) ? (c.name || '') + ' · ' + (S.pw ? fmt(S.pw.nodePower(c.id).p) + ' dBm' : '') : c.node_type === 'tower' ? 'torre dentro do POP' : c.node_type === 'radio' ? (S.data.links.filter(l => l.link_type === 'wireless' && (l.from_node_id === c.id || l.to_node_id === c.id)).map(l => lcode(l)).join(', ') || 'sem enlace') : ps.filter(p => used(p.id)).length + ' de ' + ps.length + ' portas em uso';
@@ -943,6 +943,7 @@
       body = side('from', 'a') + side('to', 'b'); if (f.ask) sub = f.ask.map(s => 'Ponta ' + (s === 'from' ? 'A' : 'B') + ' agora em ' + code(endMarker(l[s + '_node_id']))).join(' e ') + ': escolha a porta (ou deixe para definir depois).'; }
     else if (f.kind === 'pontx') { const p = S.ix.P.get(f.port); title = 'TX DA ' + p.label; sub = 'Vazio = usa o padrão da OLT.'; body = F('tx', 'Tx (dBm)', (p.attrs_json || {}).tx_dbm != null ? String(p.attrs_json.tx_dbm).replace('.', ',') : ''); }
     else if (f.kind === 'area') { title = 'SALVAR ÁREA'; sub = 'Polígono com ' + f.pts.length + ' cantos. Depois, atribua as caixas e sites de dentro.'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade' }) + F('parent', 'Dentro de', '', [['', '—']].concat(Array.from(S.ix.A.values()).map(a => [a.id, areaName(a.id)]))); }
+    else if (f.kind === 'newarea') { title = 'NOVA ÁREA'; sub = 'Já atribuída a ' + code(N(f.node)) + '. O contorno pode ser desenhado depois (ferramenta Área).'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade' }) + F('parent', 'Dentro de', '', [['', '—']].concat(Array.from(S.ix.A.values()).map(a => [a.id, areaName(a.id)]))); }
     else if (f.kind === 'route') { title = 'NOVA ROTA'; sub = 'Já atribuída ao ' + lcode(Lk(f.link)) + '.'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade / Russo' }) + F('color', 'Cor', PAL[S.ix.R.size % PAL.length][0], PAL.map(p => [p[0], p[1]])); }
     return `<div class="form" data-form="${f.kind}"><div class="ftitle">${esc(title)}</div><div class="fsub">${esc(sub)}</div>${body}<div class="acts"><button class="btn pri" data-act="form-save">Salvar</button><button class="btn" data-act="form-cancel">Cancelar</button>${del ? '<button class="btn dg" data-act="form-del">Remover</button>' : ''}</div></div>`;
   }
@@ -992,6 +993,8 @@
     if (f.kind === 'ports') { const l = Lk(f.link); const body = { id: l.id, revision: l.revision }; ['from', 'to'].forEach(s => { const v = fv(s + 'p'); if (!v) return; const q = v.split('|'); body[s + '_node_id'] = q[0]; body[s + '_port_id'] = q[1] || ''; }); return post('/links/editar', body, 'Portas alteradas', () => { S.form = null; }); }
     if (f.kind === 'pontx') return post('/portas/editar', { id: f.port, tx_dbm: numTxt(fv('tx')) }, 'Tx alterado', () => { S.form = null; });
     if (f.kind === 'area') return post('/areas', { name: fv('name'), parent_area_id: fv('parent'), geometry: JSON.stringify(f.pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)])) }, null, r => { S.form = null; toast('Área ' + r.data.area.name + ' criada', false, true); load(true).then(() => setFocus({ k: 'area', id: r.data.area.id }, true)); });
+    if (f.kind === 'newarea') { const nid = f.node; return post('/areas', { name: fv('name'), parent_area_id: fv('parent') }, null, r => { const ar = r.data.area; S.form = null; const n = N(nid);
+        post('/nos/editar', { id: nid, revision: n.revision, area_id: ar.id }, null, () => { toast('Área ' + ar.name + ' criada e atribuída a ' + code(n), false, true); }, true); }); }
     if (f.kind === 'route') return post('/rotas', { name: fv('name'), color: fv('color'), link_id: f.link }, null, r => { S.form = null; toast('Rota ' + r.data.route.code + ' criada', false, true); load(true); });
   }
 
@@ -1034,6 +1037,7 @@
       const n = N(id); const body = { id: id, revision: rev };
       if (f === 'capacity' || f === 'tx_padrao_dbm') { const a = Object.assign({}, n.attrs_json || {}); if (val === '') delete a[f]; else a[f] = f === 'capacity' ? +val : numTxt(val); body.attrs = JSON.stringify(a); }
       else body[f] = val;
+      if (f === 'area_id' && val === '__new') { done(); return openForm({ kind: 'newarea', node: id }); }
       if (f === 'code' && val === '') { done(); return; }
       return post('/nos/editar', body, null, null).then(done);
     }

@@ -502,6 +502,21 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const mm = /Entra ([+−][\d,]+) → distância ([−][\d,]+) \(.+\) → emendas ([−][\d,]+) \(.+\) → chega ([+−][\d,]+) dBm/.exec(bt);
       ck('item 12: painel do cabo mostra só o trecho e bate com a perda do cabo', !!mm && Math.abs(parseN(mm[2]) + parseN(mm[3]) + lp.loss) < 0.02 && Math.abs(parseN(mm[4]) - lp.arr) < 0.006 && Math.abs(parseN(mm[1]) + parseN(mm[2]) + parseN(mm[3]) - parseN(mm[4])) < 0.03, bt);
     });
+    if (want(13)) await step('item 13: + Nova área no painel', async () => {
+      await page.keyboard.press('Escape'); d = await api(); const n = byCode('CTO-003');
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'n', id: id }, true), n.id); await page.waitForTimeout(400);
+      const opts = await page.locator('#e-ar option').allInnerTexts();
+      ck('item 13: campo Área tem "+ Nova área" (como "+ Nova rota")', opts[opts.length - 1] === '+ Nova área', opts.slice(-2).join(' | '));
+      await page.selectOption('#e-ar', '__new'); await page.waitForSelector('[data-form="newarea"]');
+      await page.fill('#name', 'R3 Área do painel'); await page.click('[data-act="form-save"]'); await page.waitForTimeout(2200); d = await api();
+      const ar = (d.areas || []).find(a => a.name === 'R3 Área do painel'); const nn = d.nodes.find(x => x.id === n.id);
+      ck('item 13: cria a área e já atribui à caixa', !!ar && nn.area_id === ar.id, JSON.stringify([ar && ar.id, nn.area_id]));
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'n', id: id }, true), n.id); await page.waitForTimeout(400);
+      ck('item 13: o painel mostra a área nova selecionada', await page.inputValue('#e-ar') === String(ar && ar.id));
+      // cancelar não muda a área
+      await page.selectOption('#e-ar', '__new'); await page.waitForSelector('[data-form="newarea"]'); await page.click('[data-act="form-cancel"]'); await page.waitForTimeout(800); d = await api();
+      ck('item 13: cancelar não cria nem troca a área', d.nodes.find(x => x.id === n.id).area_id === ar.id && (d.areas || []).filter(a => a.name === 'R3 Área do painel').length === 1);
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
