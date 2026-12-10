@@ -130,6 +130,7 @@
   function measure() { const r = $('#vp').getBoundingClientRect(); S.W = r.width || 800; S.H = r.height || 600; }
   function metersPerPx() { const lat = unscr(S.W / 2, S.H / 2)[0]; return 40075016.686 * Math.cos(lat * Math.PI / 180) / S.V.scale; }
 
+  const HALO = 3.5; // contorno do foco: 1,75 px de cada lado da linha
   /* ================= tiles ================= */
   const tileCache = new Map();
   function renderTiles() {
@@ -218,9 +219,10 @@
       const w = wire ? 3 : ({ backbone: 5, distribuicao: 3.5, drop: 2.2, ethernet: 2.5 }[l.link_type] || 3);
       const lit = !!(fs && on), dim = !!(fs && !on), isObs = !!ob.links[l.id];
       if (isObs && !dim) lines.push(`<path d="${d}" fill="none" stroke="#f59e0b" stroke-width="${w + 7}" opacity=".55" stroke-linejoin="round" stroke-linecap="round"/>`);
-      // rodada 3, item 16: foco = linha dupla (contorno BRANCO por baixo sobre satélite; ESCURO sem satélite), o resto esmaecido; sem brilho colorido
-      if (lit) { const sat = /^sat/.test(S.basemap); if (sat) lines.push(`<path d="${d}" fill="none" stroke="#0b1f33" stroke-width="${w + 10}" opacity=".35" stroke-linejoin="round" stroke-linecap="round"/>`);
-        lines.push(`<path class="halo" d="${d}" fill="none" stroke="${sat ? '#ffffff' : '#17324d'}" stroke-width="${w + 6}" stroke-linejoin="round" stroke-linecap="round"/>`); }
+      // rodada 4, item 9: foco = contorno fino (BRANCO ~1,75 px de cada lado sobre satélite; ESCURO sem satélite) com um fio
+      // escuro de 1 px por fora só no satélite (separa o branco da imagem); o resto esmaecido como antes
+      if (lit) { const sat = /^sat/.test(S.basemap); if (sat) lines.push(`<path d="${d}" fill="none" stroke="#0b1f33" stroke-width="${w + HALO + 2}" opacity=".3" stroke-linejoin="round" stroke-linecap="round"/>`);
+        lines.push(`<path class="halo" d="${d}" fill="none" stroke="${sat ? '#ffffff' : '#17324d'}" stroke-width="${w + HALO}" stroke-linejoin="round" stroke-linecap="round"/>`); }
       else lines.push(`<path d="${d}" fill="none" stroke="#1c2430" stroke-width="${w + 2}" opacity="${dim || wire ? 0 : 0.3}" stroke-linejoin="round" stroke-linecap="round"/>`);
       lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" opacity="${dim ? 0.22 : 1}" stroke-dasharray="${wire ? '1 7' : (l.lifecycle === 'projeto' ? '10 7' : 'none')}" stroke-linejoin="round" stroke-linecap="${wire ? 'round' : 'butt'}"/>`);
       hits.push(`<path class="hit" data-link="${l.id}" d="${d}" fill="none" stroke="transparent" stroke-width="14"/>`);
