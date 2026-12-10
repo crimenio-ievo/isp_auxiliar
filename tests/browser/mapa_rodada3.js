@@ -86,7 +86,7 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await page.fill('#name', name); if (await page.locator('#fspl').count()) await page.selectOption('#fspl', fspl || ''); await page.click('[data-act="form-save"]'); await page.waitForTimeout(1500);
       await page.keyboard.press('Escape'); d = await api(); return d.nodes.find(n => n.name === name);
     };
-    if (want(1)) await step('item 1: sangria passante', async () => {
+    if (want(1) || want(3) || want(7)) await step('item 1: sangria passante', async () => {
       const cb = linkByCode('CB-002'); const nf = cb.fiber_count || 1; const far = cb.to_node_id; const farBefore = await arriveAt(far);
       ck('item 1: antes, o sinal chega na caixa depois do CB-002', farBefore != null, String(farBefore));
       const fieldOk = await (async () => { const mid = await cableMid(cb.id); await centerOn(mid, 17.5); await page.keyboard.press('c'); await page.waitForTimeout(100); await clickLL(mid); await page.waitForSelector('[data-form="box"]'); const n = await page.locator('#fspl option').count(); await page.click('[data-act="form-cancel"]'); await page.keyboard.press('Escape'); return n; })();
@@ -123,6 +123,19 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const K2 = (await post('/links', { link_type: 'distribuicao', from_node_id: Q.id, to_node_id: R.id, fiber_count: '12' })).data.link;
       await reload(); await openDiagram(Q.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
       await wire({ t: 'f', l: K1.id, f: 3 }, { t: 'f', l: K2.id, f: 5 }); await fit();
+      if (want(3)) { // item 3: fusão em duas cores, marcador no meio do comprimento
+        const f3 = await page.evaluate(() => { const D = window.MapDiagram.state(); const i = D.conns.length - 1;
+          const parse = d => { const out = []; const re = /[ML]\s*(-?[\d.]+)\s+(-?[\d.]+)/g; let m; while ((m = re.exec(d))) out.push([+m[1], +m[2]]); return out; };
+          const hs = [...document.querySelectorAll('#dg-wrap path[data-hl="' + i + '"]')].map(p => ({ k: p.dataset.half, col: p.getAttribute('stroke'), pts: parse(p.getAttribute('d')) }));
+          const full = parse(document.querySelector('#dg-wrap path.hit[data-ln="' + i + '"]').getAttribute('d')); let tot = 0; for (let k = 1; k < full.length; k++) tot += Math.abs(full[k][0] - full[k - 1][0]) + Math.abs(full[k][1] - full[k - 1][1]);
+          const len = P => { let t = 0; for (let k = 1; k < P.length; k++) t += Math.abs(P[k][0] - P[k - 1][0]) + Math.abs(P[k][1] - P[k - 1][1]); return t; };
+          const mk = document.querySelector('#dg-wrap .mkr[data-mk="' + i + '"]'); const mc = mk ? [parseFloat(mk.style.left) + 8, parseFloat(mk.style.top) + 8] : null;
+          const a = hs.find(h => h.k === 'a'), b = hs.find(h => h.k === 'b');
+          return { cols: hs.map(h => h.k + ':' + h.col), la: a ? len(a.pts) : 0, lb: b ? len(b.pts) : 0, tot: tot, mid: a ? a.pts[a.pts.length - 1] : null, mc: mc }; });
+        ck('item 3: fusão F3 (branco) ↔ F5 (vermelho) desenhada em duas cores', f3.cols.indexOf('a:#ffffff') >= 0 && f3.cols.indexOf('b:#dc2626') >= 0, f3.cols.join(' '));
+        ck('item 3: cada cor cobre metade do comprimento e o marcador fica no meio', Math.abs(f3.la - f3.tot / 2) < 1 && Math.abs(f3.lb - f3.tot / 2) < 1 && !!f3.mc && Math.hypot(f3.mc[0] - f3.mid[0], f3.mc[1] - f3.mid[1]) < 1.5, JSON.stringify([f3.la, f3.lb, f3.tot, f3.mid, f3.mc]));
+        await shot('d04-fusao-duas-cores');
+      }
       const hb = await page.evaluate(k => { const r = document.querySelector('#dg-wrap [data-blk="' + k + '"] .bh').getBoundingClientRect(); return [r.x + 40, r.y + 14]; }, 'c:' + K1.id);
       await page.mouse.click(hb[0], hb[1], { button: 'right' }); await page.waitForSelector('#dg-wrap .menu [data-dg="pass-' + K2.id + '"]');
       await page.click('#dg-wrap .menu [data-dg="pass-' + K2.id + '"]'); await page.waitForTimeout(250);

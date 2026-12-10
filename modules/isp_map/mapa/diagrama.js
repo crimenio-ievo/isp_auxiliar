@@ -305,11 +305,20 @@
   }
   function simplify(P) { const o = []; P.forEach(p => { if (o.length && Math.abs(o[o.length - 1][0] - p[0]) < 1e-6 && Math.abs(o[o.length - 1][1] - p[1]) < 1e-6) return; if (o.length >= 2) { const a = o[o.length - 2], b = o[o.length - 1]; if ((Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(b[0] - p[0]) < 1e-6) || (Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(b[1] - p[1]) < 1e-6)) o.pop(); } o.push(p); }); return o; }
   const pathD = P => P.map((p, k) => (k ? 'L' : 'M') + (+p[0].toFixed(2)) + ' ' + (+p[1].toFixed(2))).join(' ');
-  /** Marcador de emenda: no trecho interno mais longo, sem encostar em outro marcador. */
+  /** Divide a polilinha no meio do comprimento: [do início ao meio, do meio ao fim]. */
+  function splitAtHalf(P) {
+    let tot = 0; for (let k = 1; k < P.length; k++) tot += Math.abs(P[k][0] - P[k - 1][0]) + Math.abs(P[k][1] - P[k - 1][1]);
+    let acc = 0; for (let k = 1; k < P.length; k++) { const sl = Math.abs(P[k][0] - P[k - 1][0]) + Math.abs(P[k][1] - P[k - 1][1]);
+      if (acc + sl >= tot / 2) { const t = sl ? (tot / 2 - acc) / sl : 0; const m = [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * t, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * t]; return [P.slice(0, k).concat([m]), [m].concat(P.slice(k))]; }
+      acc += sl; }
+    return [P, [P[P.length - 1]]];
+  }
+  /** Marcador de emenda: fibra ↔ fibra no meio do comprimento do caminho; os demais no trecho interno mais longo, sem encostar em outro marcador. */
   function markerSpots(paths) {
     const out = {}, used = [];
+    D.conns.forEach((c, i) => { const P = paths['c' + i]; if (!P || c.cord || c.a.t !== 'f' || c.b.t !== 'f') return; const m = splitAtHalf(P)[1][0]; used.push(m); out[i] = m; });
     D.conns.forEach((c, i) => {
-      const P = paths['c' + i]; if (!P || c.cord) return; const cands = [];
+      const P = paths['c' + i]; if (!P || c.cord || (c.a.t === 'f' && c.b.t === 'f')) return; const cands = [];
       const segs = []; for (let k = 1; k < P.length; k++) segs.push([P[k - 1], P[k], Math.abs(P[k][0] - P[k - 1][0]) + Math.abs(P[k][1] - P[k - 1][1]), k]);
       const inner = segs.length > 2 ? segs.slice(1, -1) : segs; inner.sort((a, b) => b[2] - a[2]);
       inner.forEach(([a, b, len]) => { const n = Math.max(1, Math.floor(len / 12)); for (let q = 0; q <= n; q++) { const t = 0.5 + (q % 2 ? 1 : -1) * Math.ceil(q / 2) / n * 0.5; if (t < 0 || t > 1) continue; cands.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } });
@@ -397,9 +406,11 @@
     const order = D.conns.map((c, i) => i).filter(i => i !== sel).concat(sel >= 0 && D.conns[sel] ? [sel] : []);
     order.forEach(i => {
       const c = D.conns[i]; let P = paths['c' + i]; if (!P) { const a = pinXY(c.a, B), b = pinXY(c.b, B); if (!a || !b) return; P = simple(a, b); }
-      const d = pathD(P); const col = lineColor(c); const light = LIGHT.indexOf(col[0]) >= 0;
-      s += `<path d="${d}" fill="none" stroke="${i === sel ? '#1c2430' : (light ? '#5f6672' : '#fff')}" stroke-width="${i === sel ? 7 : 5}" stroke-linejoin="round"${quick ? ' opacity=".35"' : ''}/>`;
-      s += `<path d="${d}" fill="none" stroke="${col[1]}" stroke-width="${c.cord ? 1.6 : (c.splice === 'passante' ? 1.6 : 2.8)}" stroke-linejoin="round"${quick ? ' opacity=".5"' : ''}/>`;
+      const d = pathD(P); const col = lineColor(c); const w = c.cord ? 1.6 : (c.splice === 'passante' ? 1.6 : 2.8);
+      // fibra ↔ fibra: do pino A até o meio na cor da fibra A, do meio até B na cor da fibra B (item 3 da rodada 3)
+      const halves = c.a.t === 'f' && c.b.t === 'f' ? splitAtHalf(P).map((h, k) => [h, ABNT[((k ? c.b : c.a).f - 1) % 12], k ? 'b' : 'a']) : [[P, col, '']];
+      halves.forEach(([H, cc]) => { const light = LIGHT.indexOf(cc[0]) >= 0; s += `<path d="${pathD(H)}" fill="none" stroke="${i === sel ? '#1c2430' : (light ? '#5f6672' : '#fff')}" stroke-width="${i === sel ? 7 : 5}" stroke-linejoin="round"${quick ? ' opacity=".35"' : ''}/>`; });
+      halves.forEach(([H, cc, k]) => { s += `<path d="${pathD(H)}"${k ? ` data-half="${k}" data-hl="${i}"` : ''} fill="none" stroke="${cc[1]}" stroke-width="${w}" stroke-linejoin="round"${quick ? ' opacity=".5"' : ''}/>`; });
       s += `<path class="hit" data-ln="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="12"/>`;
     });
     D.cablePorts.forEach((cp, j) => { let P = paths['p' + j]; if (!P) { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinXY(cp.end, B); if (!bl || !b) return; P = simple([bl.right ? bl.x : bl.x + BW, bl.y + HEAD / 2], b); } s += `<path d="${pathD(P)}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"><title>Cabo ligado nesta porta pelo mapa; fibra a definir (arraste a fibra até a porta)</title></path>`; });
