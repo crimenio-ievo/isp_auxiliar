@@ -2244,7 +2244,16 @@ final class MapController
             }
             $g = $this->history->begin($providerId, $actorKey, $actorLabel, 'diagram.save', ($box['code'] ?? $box['name']) . ': diagrama salvo');
             $result = $this->applyDiagram($providerId, $userId, $actor, $box, $payload, $g);
-            $layout = json_encode($payload['layout'] ?? new \stdClass(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            // splitters criados neste salvamento: a posição gravada passa da chave provisória (s:newN) para s:<id>
+            $lay = is_array($payload['layout'] ?? null) ? $payload['layout'] : [];
+            foreach ($result['keys'] as $k => $id) {
+                $k = (string) $k;
+                if (array_key_exists($k, $lay) && $k !== 's:' . $id) {
+                    $lay['s:' . $id] = $lay[$k];
+                    unset($lay[$k]);
+                }
+            }
+            $layout = json_encode($lay === [] ? new \stdClass() : $lay, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $pdo->prepare('INSERT INTO map_diagrams (provider_id, box_node_id, layout_json, revision, updated_by, updated_at) VALUES (?, ?, ?, 1, ?, NOW())
                 ON DUPLICATE KEY UPDATE layout_json = VALUES(layout_json), revision = revision + 1, updated_by = VALUES(updated_by), updated_at = NOW()')
                 ->execute([$providerId, $boxId, $layout, $actorKey]);

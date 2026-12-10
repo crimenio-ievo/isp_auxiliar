@@ -31,7 +31,7 @@ try {
     $tokenHash = $pdo->query("SELECT token_hash FROM map_diagram_locks WHERE box_node_id = {$cto}")->fetchColumn();
     chk('só o hash do token fica no banco', $tokenHash === hash('sha256', $token));
     // rascunho
-    $payload = ['v' => 1, 'layout' => ['c:' . $cab => [0, 0, 'l']], 'splitters' => [['key' => 's:new1', 'id' => null, 'razao' => '1x4'], ['key' => 's:new2', 'id' => null, 'razao' => '1x2']],
+    $payload = ['v' => 1, 'layout' => ['c:' . $cab => [0, 0, 'l'], 's:new1' => [400, 10]], 'splitters' => [['key' => 's:new1', 'id' => null, 'razao' => '1x4'], ['key' => 's:new2', 'id' => null, 'razao' => '1x2']],
         'conns' => [['a' => ['t' => 'f', 'l' => $cab, 'f' => 3], 'b' => ['t' => 'sp', 's' => 's:new1', 'r' => 'in', 'n' => 1], 'splice' => 'fusao'],
                     ['a' => ['t' => 'sp', 's' => 's:new1', 'r' => 'out', 'n' => 1], 'b' => ['t' => 'sp', 's' => 's:new2', 'r' => 'in', 'n' => 1], 'splice' => 'conector'],
                     ['a' => ['t' => 'sp', 's' => 's:new1', 'r' => 'out', 'n' => 2], 'b' => ['t' => 'f', 'l' => $cab2, 'f' => 1], 'splice' => 'fusao'],
@@ -58,6 +58,8 @@ try {
     $L1 = $link($cab); $L2 = $link($cab2);
     chk('o cabo que chega passa a terminar na entrada do splitter (mapa segue o diagrama)', (int) $L1['to_node_id'] === $sp1 && $L1['to_port_id'] !== null);
     chk('o cabo que sai passa a sair da saída 2 do splitter', (int) $L2['from_node_id'] === $sp1 && (int) $pdo->query("SELECT port_num FROM map_ports WHERE id = " . (int) $L2['from_port_id'])->fetchColumn() === 2);
+    $lj = json_decode((string) $pdo->query("SELECT layout_json FROM map_diagrams WHERE box_node_id = {$cto}")->fetchColumn(), true);
+    chk('posição do splitter criado gravada com a chave definitiva (s:<id>)', ($lj['s:' . $sp1] ?? null) === [400, 10] && !isset($lj['s:new1']) && ($lj['c:' . $cab] ?? null) === [0, 0, 'l'], json_encode($lj));
     chk('salvar apagou o meu rascunho', (int) $pdo->query("SELECT COUNT(*) FROM map_diagram_drafts WHERE box_node_id = {$cto}")->fetchColumn() === 0);
     [$s, $mp] = call($app, 'GET', '/api/mapa', [], null, $g); $mp = $mp['data'];
     chk('GET /api/mapa traz as ligações fibra a fibra da caixa', count(array_filter($mp['fiber_connections'], fn ($x) => $x['box_node_id'] === $cto)) === 3);
