@@ -124,8 +124,8 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null));
     await mk(page, 'CTO-014').dblclick(); await page.waitForSelector('#dg-wrap .blk');
     ck('duplo clique abre o diagrama (2 cabos, 2 splitters)', (await page.locator('#dg-wrap .blk').count()) === 2 && (await page.locator('#dg-wrap .spl').count()) === 2);
-    ck('dBm estimado na entrada e nas saídas dos splitters', /−\d/.test(await page.locator('#dg-wrap .spl .din').first().innerText()) && (await page.locator('#dg-wrap .dout').count()) >= 6);
-    ck('saída do SP-2 no diagrama (−18,6) bate com o previsto da trilha', (await page.locator('#dg-wrap .dout', { hasText: '−18,6' }).count()) === 4);
+    ck('dBm estimado na entrada e nas saídas dos splitters', /−\d/.test(await page.locator('#dg-wrap .spl .din').first().innerText()) && (await page.locator('#dg-wrap .spl .ol.up i').count()) >= 6);
+    ck('saída do SP-2 no diagrama (−18,6) bate com o previsto da trilha', (await page.locator('#dg-wrap .spl .ol.up i', { hasText: '−18,6' }).count()) === 4);
     ck('ligação existente com marcador de emenda na linha', (await page.locator('#dg-wrap .mkr').count()) >= 2);
     await shot(page, '07-diagrama');
     await page.click('#dg-wrap [data-dg="tool-spl"]'); const cvb = await page.locator('#dg-wrap .cv').boundingBox();
