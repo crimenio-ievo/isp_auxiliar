@@ -31,7 +31,8 @@
     const BAL = P.balanced || {}, UNB = P.unbalanced || {};
     const onuMin = num(P.onu_min_dbm, -27), obsThr = num(P.obs_threshold_db, 3);
 
-    const N = new Map(), PT = new Map(), L = new Map();
+    const N = new Map(), PT = new Map(), L = new Map(), FCB = new Map();
+    (data.fiber_connections || []).forEach(fc => push(FCB, fc.box_node_id, fc));
     const portsOf = new Map(), linksOfPort = new Map(), linksOfNode = new Map(), kids = new Map(), resOf = new Map();
     (data.nodes || []).forEach(n => { N.set(n.id, n); });
     (data.nodes || []).forEach(n => { if (n.parent_node_id != null) push(kids, n.parent_node_id, n); });
@@ -204,6 +205,45 @@
       return { dir: dir, arrive: dir === 'to' ? atTo : (dir === 'from' ? atFrom : { p: null, why: atTo.why || atFrom.why }), leave: dir ? (dir === 'to' ? atTo.out : atFrom.out) : null, length: lengthInfo(l), loss: isOptical(l) ? linkLoss(l) : null };
     }
 
+    /**
+     * Rodada 3, item 4: fibras do cabo que levam sinal, olhando a ponta de ORIGEM (sentido calculado por linkPower).
+     *  - Ponta num DIO/OLT: attrs_json.fibra_a / fibra_b do cabo (editável no painel); senão a fibra a fibra gravada no
+     *    site para aquela porta; senão o padrão "porta n do DIO = fibra n do cabo" (PON direto: F1).
+     *  - Ponta numa caixa (ou splitter dela) com fibra a fibra: a fibra acende se do outro lado da emenda houver uma
+     *    fibra acesa de um cabo que CHEGA na caixa ou uma saída de splitter com sinal.
+     *  - Caixa sem fibra a fibra para este cabo (cadastro antigo): saída de splitter → F1 (suposição); passante → as
+     *    mesmas fibras acesas do cabo que alimenta a caixa (número com número).
+     * Devolve { set: Set<número>, how: 'dio'|'padrao'|'emenda'|'suposto'|'passante' } ou null (sem sinal no cabo).
+     */
+    const litMemo = new Map(), litBusy = new Set();
+    function litFibers(lid) {
+      if (litMemo.has(lid)) return litMemo.get(lid); if (litBusy.has(lid) || litBusy.size > 200) return null;
+      litBusy.add(lid); const r = litRaw(lid); litBusy.delete(lid); litMemo.set(lid, r); return r;
+    }
+    function litRaw(lid) {
+      const l = L.get(lid); if (!l || !isOptical(l)) return null; const lp = linkPower(lid); if (!lp || !lp.dir) return null;
+      const src = lp.dir === 'to' ? 'from' : 'to'; const nid = l[src + '_node_id']; const n = N.get(nid); if (!n) return null;
+      const cnt = Math.max(1, Math.min(+l.fiber_count || 1, 144)); const ok = f => Number.isInteger(f) && f >= 1 && f <= cnt;
+      const pid = l[src + '_port_id']; const port = pid != null ? PT.get(pid) : null; const box = boxOf(nid);
+      const fcs = box ? (FCB.get(box.id) || []).filter(x => x.a_link_id === lid || x.b_link_id === lid) : [];
+      if (n.node_type === 'dio' || n.node_type === 'olt') {
+        const at = +((l.attrs_json || {})[src === 'from' ? 'fibra_a' : 'fibra_b']); if (ok(at)) return { set: new Set([at]), how: 'escolhida' };
+        const fc = port ? fcs.find(x => (x.a_link_id === lid && x.b_port_id === port.id) || (x.b_link_id === lid && x.a_port_id === port.id)) : null;
+        if (fc) { const f = fc.a_link_id === lid ? fc.a_fiber : fc.b_fiber; if (ok(f)) return { set: new Set([f]), how: 'dio' }; }
+        const def = n.node_type === 'dio' && port && ok(+port.port_num) ? +port.port_num : 1; return { set: new Set([def]), how: 'padrao' };
+      }
+      if (fcs.length) {
+        const set = new Set(); const inBox = id => { const b = id != null ? boxOf(id) : null; return !!b && !!box && b.id === box.id; };
+        fcs.forEach(x => { const mineA = x.a_link_id === lid; const f = mineA ? x.a_fiber : x.b_fiber; const oL = mineA ? x.b_link_id : x.a_link_id, oF = mineA ? x.b_fiber : x.a_fiber, oP = mineA ? x.b_port_id : x.a_port_id;
+          if (oL != null) { const om = L.get(oL); const olp = om ? linkPower(oL) : null; if (!om || !olp || !olp.dir || !inBox(om[olp.dir + '_node_id'])) return; const ol = litFibers(oL); if (ol && ol.set.has(oF)) set.add(f); return; }
+          const op = oP != null ? PT.get(oP) : null; if (op && op.port_role === 'spl_out') { const sp = N.get(op.node_id); if (sp && outPowerRaw(sp.id, op.id, -1).p != null) set.add(f); } });
+        return { set: set, how: 'emenda' };
+      }
+      if (port && port.port_role === 'spl_out') return { set: new Set([1]), how: 'suposto' };
+      const out = lp.leave; const inp = out && out.input && out.input.link ? out.input.link : null; const il = inp ? litFibers(inp.id) : null;
+      return { set: new Set(il ? Array.from(il.set).filter(ok) : []), how: 'passante' };
+    }
+
     /** PON que alimenta a caixa (para a consulta "OLT/PON"). */
     function sourceOf(bid) { const t = trail(bid); const s = t.find(x => x.k === 'pon'); return s ? { olt: s.node.id, port: s.port.id } : null; }
 
@@ -228,7 +268,7 @@
     function status(p) { if (p == null) return 'none'; const m = p - onuMin; return m >= 3 ? 'ok' : (m >= 0 ? 'baixa' : 'abaixo'); }
 
     return { nodePower: nodePower, boxIn: (b) => boxIn(b, null), splIn: (sid) => splIn(N.get(sid)), portPower: portPower, trail: trail, linkPower: linkPower, lengthInfo: lengthInfo, line: line, linkLoss: linkLoss,
-      sourceOf: sourceOf, observations: observations, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
+      sourceOf: sourceOf, observations: observations, litFibers: litFibers, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
   }
 
   const api = { build: build, haversine: haversine, polyLen: polyLen };

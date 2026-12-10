@@ -718,12 +718,17 @@
   }
   function fibersHtml(l, lp) {
     const fo = Math.min(l.fiber_count, 144); const used = S.ix.fcOf.get(l.id) || []; const pw = lp ? lp.arrive.p : null;
-    const act = new Set(pw != null ? used.map(u => u.fiber).filter(x => x != null) : []); let h = `<div class="h">FIBRAS DO CABO · ativa = leva sinal da OLT</div><div class="fibs">`;
+    const lit = pw != null && S.pw && S.pw.litFibers ? S.pw.litFibers(l.id) : null;
+    const act = lit ? lit.set : new Set(); let h = `<div class="h">FIBRAS DO CABO · acesa = leva sinal da OLT</div><div class="fibs">`;
     for (let i = 1; i <= fo; i++) { if (i > 1 && (i - 1) % 12 === 0) h += `<div class="tube">tubo ${Math.ceil(i / 12)}</div>`; const c = ABNT[(i - 1) % 12]; const on = act.has(i); const inUse = used.some(u => u.fiber === i);
       h += `<button class="fib" title="F${i} ${c[0]}${fo > 12 ? ' (tubo ' + Math.ceil(i / 12) + ')' : ''}${on ? ' · ativa · chega com ' + fmt(pw) + ' dBm (previsto)' : (inUse ? ' · emendada, sem sinal determinado' : ' · livre')}" style="background:${c[1]};color:${['amarelo', 'branco', 'aqua'].indexOf(c[0]) >= 0 ? '#1c2430' : '#fff'};opacity:${on ? 1 : (inUse ? 0.7 : 0.32)};box-shadow:${on ? '0 0 0 2px #fff,0 0 0 4px #127a5b' : 'none'}">${i}</button>`; }
     h += '</div>';
     const far = lp && lp.dir ? l[lp.dir + '_node_id'] : null;
-    h += `<div class="sub" style="color:#1c2430;margin-top:8px">${act.size ? Array.from(act).sort((a, b) => a - b).map(i => 'F' + i + ' ' + ABNT[(i - 1) % 12][0]).join(', ') + ' → ' + esc(far != null ? code(boxOf(far)) : 'ponta solta') + ' · ' + fmt(pw) + ' dBm' : (pw != null ? 'Sinal chega (previsto ' + fmt(pw) + ' dBm); a fibra ativa ainda não foi ligada no diagrama.' : 'Nenhuma fibra com sinal determinado.')}</div>`;
+    const how = lit ? { escolhida: 'fibra escolhida neste cabo', dio: 'pela fibra a fibra do site', padrao: 'padrão: porta n do DIO = fibra n', emenda: 'pelas emendas da caixa de origem', suposto: 'suposto: saída de splitter sem fibra definida = F1', passante: 'passante: mesmas fibras do cabo que chega' }[lit.how] : '';
+    h += `<div class="sub" style="color:#1c2430;margin-top:8px">${act.size ? Array.from(act).sort((a, b) => a - b).map(i => fiberName(l, i)).join(', ') + ' → ' + esc(far != null ? code(boxOf(far)) : 'ponta solta') + ' · ' + fmt(pw) + ' dBm' + (how ? ` <small class="muted">(${esc(how)})</small>` : '') : (pw != null ? 'Sinal chega (previsto ' + fmt(pw) + ' dBm), mas nenhuma fibra deste cabo está ligada a uma fibra acesa na origem.' : 'Nenhuma fibra com sinal determinado.')}</div>`;
+    // ponta no DIO/OLT: escolher a fibra acesa (padrão: porta n do DIO = fibra n)
+    ['from', 'to'].forEach(side => { const n = N(l[side + '_node_id']); if (!canEdit() || !n || (n.node_type !== 'dio' && n.node_type !== 'olt')) return; const p = S.ix.P.get(l[side + '_port_id']); const k = side === 'from' ? 'fibra_a' : 'fibra_b'; const cur = (l.attrs_json || {})[k];
+      h += `<div class="grid2" data-edit="link" data-id="${l.id}" data-rev="${l.revision}">${fld('e-' + k, 'Fibra acesa na ponta ' + (side === 'from' ? 'A' : 'B') + ' (' + code(n) + (p ? ' · ' + p.label : '') + ')', cur == null ? '' : cur, [['', 'Padrão: ' + (n.node_type === 'dio' && p && p.port_num <= fo ? 'F' + p.port_num + ' (porta ' + p.port_num + ' do DIO)' : 'F1')]].concat(fiberOpts(l)), { f: k, full: true })}</div>`; });
     return h;
   }
   function setPanel(f, g) {
@@ -927,7 +932,8 @@
     if (kind === 'link') {
       const l = Lk(id); const body = { id: id, revision: rev };
       if (f === 'route_id' && val === '__new') { done(); return openForm({ kind: 'route', link: id }); }
-      if (f === 'folga') { const pj = l.path_json || {}; body.path = JSON.stringify({ pontos: pj.pontos || [], reservas: [], folga_pct: val === '' ? '' : +numTxt(val) }); }
+      if (f === 'fibra_a' || f === 'fibra_b') { const a = Object.assign({}, l.attrs_json || {}); if (val === '') delete a[f]; else a[f] = +val; body.attrs = JSON.stringify(a); }
+      else if (f === 'folga') { const pj = l.path_json || {}; body.path = JSON.stringify({ pontos: pj.pontos || [], reservas: [], folga_pct: val === '' ? '' : +numTxt(val) }); }
       else if (f === 'length_m') body.length_m = numTxt(val);
       else body[f] = val;
       return post('/links/editar', body, null, null).then(done);

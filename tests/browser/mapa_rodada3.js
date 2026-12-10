@@ -194,6 +194,36 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 2: cordões salvos', d.links.filter(l => l.link_type === 'cordao' && [l.from_node_id, l.to_node_id].indexOf(se.id) >= 0).length === 4, tsv);
     });
 
+    const rowsOf = code => page.evaluate(c => { const el = [...document.querySelectorAll('#dg-wrap .blk')].find(b => b.querySelector('.bh b') && b.querySelector('.bh b').textContent === c); return el ? [...el.querySelectorAll('.rw .db')].map(r => r.innerText.trim()) : []; }, code);
+    const hasDb = t => /[−+]\d+,\d/.test(t || '');
+    if (want(4)) await step('item 4: potência só nas fibras acesas', async () => {
+      d = await api(); const c1 = byCode('CTO-001');
+      const trailBefore = await page.evaluate(id => window.MapaApp.state.pw.trail(id).map(s => s.k + ':' + (s.p == null ? '' : s.p.toFixed(2))).join(' '), c1.id);
+      await openDiagram(c1.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      const r1 = await rowsOf('CB-001');
+      ck('item 4: CB-001 (DIO-01 porta 6, F6 acesa) — dBm só na F6; F1 mostra "—"', hasDb(r1[5]) && r1[0] === '—' && r1.filter(hasDb).length === 1, r1.join(' | '));
+      await shot('d05-fibras-acesas-cto001'); await closeDiagram('ask-drop');
+      // cabo novo saindo da porta 3 do DIO-01 (sem fibra a fibra no POP): padrão F3, editável no painel
+      const dio = byCode('DIO-01'); const used = new Set(d.links.map(l => l.from_port_id).concat(d.links.map(l => l.to_port_id)));
+      const p3 = d.ports.filter(p => p.node_id === dio.id && p.port_role === 'dio').find(p => p.port_num === 3 && !used.has(p.id));
+      const Z = (await post('/nos', { node_type: 'cto', name: 'R3 CTO DIO', lat: String(+c1.lat + 0.003), lng: String(+c1.lng - 0.003) })).data.node;
+      const pon = d.ports.find(p => p.node_id === byCode('OLT-01').id && p.port_role === 'pon' && !used.has(p.id));
+      if (pon) await post('/links', { link_type: 'cordao', from_node_id: byCode('OLT-01').id, from_port_id: pon.id, to_node_id: dio.id, to_port_id: p3.id });
+      const KD = (await post('/links', { link_type: 'backbone', from_node_id: dio.id, from_port_id: p3.id, to_node_id: Z.id, fiber_count: '12' })).data.link;
+      await reload(); await openDiagram(Z.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      let rz = await rowsOf(KD.code);
+      ck('item 4: cabo novo na porta 3 do DIO: padrão "porta n = fibra n" acende só a F3', hasDb(rz[2]) && rz.filter(hasDb).length === 1, rz.join(' | '));
+      await closeDiagram('ask-drop');
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), KD.id); await page.waitForTimeout(400);
+      ck('item 4: painel do cabo diz qual fibra leva sinal e por quê', /F3 branco[\s\S]*padrão: porta n do DIO/.test(await page.locator('#panel').innerText()));
+      await page.selectOption('#e-fibra_a', '5'); await page.waitForTimeout(1500); d = await api();
+      ck('item 4: fibra acesa editável (gravada em attrs_json do cabo)', (d.links.find(l => l.id === KD.id).attrs_json || {}).fibra_a === 5);
+      await openDiagram(Z.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit(); rz = await rowsOf(KD.code);
+      ck('item 4: depois de escolher F5, só a F5 mostra dBm', hasDb(rz[4]) && rz.filter(hasDb).length === 1, rz.join(' | ')); await closeDiagram('ask-drop');
+      const trailAfter = await page.evaluate(id => window.MapaApp.state.pw.trail(id).map(s => s.k + ':' + (s.p == null ? '' : s.p.toFixed(2))).join(' '), c1.id);
+      ck('item 4: trilha "Daqui até a OLT" da CTO-001 igual', trailAfter === trailBefore && /pon:/.test(trailAfter), trailAfter);
+    });
+
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

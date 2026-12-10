@@ -352,7 +352,8 @@
     depth = depth || 0; if (depth > 40) return null;
     if (ep.t === 'f') {
       const l = D.cables.find(x => x.id === ep.l); if (!l) return null;
-      if (arriveSide(l)) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; return lp && lp.arrive ? lp.arrive.p : null; }
+      // rodada 3, item 4: no cabo que chega, só as fibras que de fato levam sinal (ver litFibers em power.js)
+      if (arriveSide(l)) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; const lit = D.o.power && D.o.power.litFibers ? D.o.power.litFibers(l.id) : null; return lp && lp.arrive && (!lit || lit.set.has(ep.f)) ? lp.arrive.p : null; }
       const c = connOf(ep); if (!c || c.cord) return null; const o = otherEnd(c, ep); if (o.t === 'f') { const ol = D.cables.find(x => x.id === o.l); if (!ol || !arriveSide(ol)) return null; }
       const p = o.t === 'sp' && o.r === 'in' ? null : pinPower(o, depth + 1); return p == null ? null : p - extraLoss(c);
     }
@@ -446,7 +447,7 @@
           return `<div class="rw" title="${esc(p.label + (who ? ' · cliente: ' + who : (bound ? ' · cliente vinculado' : ' · sem cliente')) + (c ? ' · ligada em ' + epLabel(otherEnd(c, ep)) : ''))}"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> ${cl.length ? `<span class="cli">${esc(cl[0].login)}${cl.length > 1 ? ' +' + (cl.length - 1) : ''}</span> ` : ''}<span style="color:#5f6672">${c ? '← ' + esc(shortLabel(otherEnd(c, ep))[0]) : (bound ? (cl.length ? '' : 'cliente vinculado') : 'livre')}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`; }).join('') + '</div>';
     }
     const l = b.l; const R = (D.data.routes || []).find(r => r.id === l.route_id); const far = farName(l);
-    let rows = ''; for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const col = ABNT[(f - 1) % 12]; const p = pinPower(ep); rows += `<div class="rw" style="${f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">F${f} ${col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db">${c || p != null ? fmt(p) : ''}</span></div>`; }
+    let rows = ''; for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const col = ABNT[(f - 1) % 12]; const p = pinPower(ep); rows += `<div class="rw" style="${f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">F${f} ${col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db"${p == null ? ' style="color:#9aa1ab;font-weight:400"' : ''}>${fmt(p)}</span></div>`; }
     return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px;border-color:${sel ? '#127a5b' : (R ? R.color : '#c9ced6')}"><div class="bh">${b.dir === 'in' ? '<span title="Sinal calculado chega por este cabo">CHEGA</span>' : (b.dir === 'out' ? '<span title="Sinal calculado sai por este cabo">SAI</span>' : '<span class="und" title="Sentido do sinal não determinado (sem caminho até uma PON com Tx)">?</span>')}<b>${esc(l.code || 'cabo')}</b><div>${esc((l.fiber_count || 1) + 'FO · ' + (b.dir === 'in' ? 'de ' : (b.dir === 'out' ? 'para ' : '↔ ')) + far)}</div></div>${rows}</div>`;
   }
   function blkName(key) { if (key.startsWith('c:')) { const l = D.cables.find(x => 'c:' + x.id === key); return l ? l.code || 'cabo' : 'cabo'; } if (key.startsWith('s:')) { const sp = D.splitters.find(x => x.key === key); return sp ? sp.code : 'splitter'; } return 'portas'; }
