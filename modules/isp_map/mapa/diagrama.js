@@ -84,7 +84,7 @@
     fetchJson('GET', '/diagrama?caixa=' + o.box.id).then(r => {
       if (!r.ok) { close(true); return o.toast(r.message || 'Não foi possível abrir o diagrama.', true); }
       D.rev = r.data.revision; D.saved = r.data.revision > 0; D.layout = r.data.layout || {};
-      buildFromData(); resetHistory(true);
+      buildFromData(); fixLayout(); resetHistory(true);
       const afterLock = () => {
         if (!D.ro && r.data.draft) { D.ask = { kind: 'draft', when: r.data.draft.saved_at, payload: r.data.draft.payload, base: r.data.draft.base_revision }; }
         render(); fitView();
@@ -133,7 +133,7 @@
   function resetHistory(clean) { D.undoS = []; D.redoS = []; D.snap = snapOf(); if (clean) D.base = D.snap; }
   function restore(js) { const o = JSON.parse(js); D.splitters = o.splitters; D.conns = o.conns; D.cablePorts = o.cablePorts; D.layout = o.layout; D.seq = o.seq; D.snap = js; D.sel = null; D.menu = null; }
   function change(label) {
-    const now = snapOf(); if (D.snap != null && now !== D.snap) { D.undoS.push({ s: D.snap, label: label || 'alteração' }); if (D.undoS.length > 200) D.undoS.shift(); D.redoS = []; }
+    fixLayout(); const now = snapOf(); if (D.snap != null && now !== D.snap) { D.undoS.push({ s: D.snap, label: label || 'alteração' }); if (D.undoS.length > 200) D.undoS.shift(); D.redoS = []; }
     D.snap = now; afterEdit();
   }
   function afterEdit() { D.dirty = D.base == null || D.snap !== D.base; D.changed = true; clearTimeout(D.draftT); if (!D.ro && D.dirty) D.draftT = setTimeout(saveDraft, 1500); render(); }
@@ -211,6 +211,11 @@
     rcol.sort((a, b) => (a.kind === 'ports') - (b.kind === 'ports') || (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9)); stack(rcol, rightX, true);
     return cables.concat(ports ? [ports] : [], spls);
   }
+  /** Rodada 3, item 5: todo bloco sem posição recebe a da disposição automática UMA vez e ela fica gravada no layout;
+   *  depois disso nenhuma mudança move bloco que o usuário não arrastou (só "Reorganizar" refaz). */
+  function fixLayout() {
+    const B = blocks(); B.forEach(b => { if (D.layout[b.key]) return; D.layout[b.key] = b.kind === 'spl' ? [b.x, b.y] : [b.x, b.y, b.right ? 'r' : 'l']; });
+  }
   /** Distância vertical do topo do bloco até o pino. */
   function pinOff(b, ep) {
     if (ep.t === 'f') return HEAD + (ep.f - 1) * ROW + ROW / 2;
@@ -248,8 +253,8 @@
   }
   function routeAll(B) {
     const items = [];
-    D.conns.forEach((c, i) => { const a = pinInfo(c.a, B), b = pinInfo(c.b, B); if (a && b) items.push({ id: 'c' + i, a: a, b: b }); });
-    D.cablePorts.forEach((cp, j) => { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinInfo(cp.end, B); if (!bl || !b) return; items.push({ id: 'p' + j, a: { x: bl.right ? bl.x : bl.x + BW, y: bl.y + HEAD / 2, d: bl.right ? -1 : 1, stub: STUB }, b: b }); });
+    D.conns.forEach((c, i) => { const a = pinInfo(c.a, B), b = pinInfo(c.b, B); if (a && b) items.push({ id: 'c' + i, key: 'c:' + epKey(c.a) + '|' + epKey(c.b), a: a, b: b }); });
+    D.cablePorts.forEach((cp, j) => { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinInfo(cp.end, B); if (!bl || !b) return; items.push({ id: 'p' + j, key: 'p:' + cp.l + '|' + epKey(cp.end), a: { x: bl.right ? bl.x : bl.x + BW, y: bl.y + HEAD / 2, d: bl.right ? -1 : 1, stub: STUB }, b: b }); });
     const sig = JSON.stringify([B.map(b => [b.key, b.x, b.y, b.h, b.right]), items.map(t => [t.id, t.a.x, t.a.y, t.b.x, t.b.y])]);
     if (D.rcache && D.rcache.sig === sig) return D.rcache.paths;
     const paths = {};
@@ -271,7 +276,19 @@
     items.forEach((t, k) => [t.a, t.b].forEach(p => { const j = find(Y, p.y); const lo = Math.min(p.x, p.sx), hi = Math.max(p.x, p.sx); for (let i = find(X, lo); i < nx && X[i] <= hi; i++) stubOf[idx(i, j)] = k; }));
     const useH = new Uint16Array(NN), useV = new Uint16Array(NN); // trecho (i,j)→(i+1,j) e (i,j)→(i,j+1) já usados
     const nodeH = new Uint16Array(NN), nodeV = new Uint16Array(NN);
-    const order = items.map((t, k) => k).sort((p, q) => { const a = items[p], b = items[q]; return (Math.abs(a.a.sx - a.b.sx) + Math.abs(a.a.y - a.b.y)) - (Math.abs(b.a.sx - b.b.sx) + Math.abs(b.a.y - b.b.y)); });
+    // Item 5: ligação cujas pontas não mudaram mantém o traçado (se nenhum bloco caiu em cima dele); só as afetadas são
+    // roteadas de novo, e evitam os trechos das que ficaram.
+    const prevKeep = D.rkeep || {}; const keep = {}; const isig = t => [t.a.x, t.a.y, t.a.d, t.a.stub, t.b.x, t.b.y, t.b.d, t.b.stub].join(',');
+    const R0 = B.map(b => obst(b));
+    const crossesBlock = P => { for (let q = 2; q < P.length - 1; q++) { const [x1, y1] = P[q - 1], [x2, y2] = P[q]; for (const r of R0) { const l = r.x + 1, rr = r.x + r.w - 1, tp = r.y + 1, bo = r.y + r.h - 1;
+      if (Math.abs(y1 - y2) < 0.01 ? (y1 > tp && y1 < bo && Math.max(x1, x2) > l && Math.min(x1, x2) < rr) : (x1 > l && x1 < rr && Math.max(y1, y2) > tp && Math.min(y1, y2) < bo)) return true; } } return false; };
+    const at = (A, v) => { const k = find(A, v); return k < A.length && Math.abs(A[k] - v) < 0.01 ? k : -1; };
+    const mark = P => { for (let q = 2; q < P.length - 1; q++) { const [x1, y1] = P[q - 1], [x2, y2] = P[q];
+      if (Math.abs(y1 - y2) < 0.01) { const j = at(Y, y1), i0 = at(X, Math.min(x1, x2)), i1 = at(X, Math.max(x1, x2)); if (j < 0 || i0 < 0 || i1 < 0) continue; for (let i = i0; i < i1; i++) { useH[idx(i, j)]++; nodeH[idx(i, j)]++; nodeH[idx(i + 1, j)]++; } }
+      else { const i = at(X, x1), j0 = at(Y, Math.min(y1, y2)), j1 = at(Y, Math.max(y1, y2)); if (i < 0 || j0 < 0 || j1 < 0) continue; for (let j = j0; j < j1; j++) { useV[idx(i, j)]++; nodeV[idx(i, j)]++; nodeV[idx(i, j + 1)]++; } } } };
+    const todo = [];
+    items.forEach((t, k) => { const pv = prevKeep[t.key]; if (pv && pv.sig === isig(t) && !crossesBlock(pv.pts)) { paths[t.id] = pv.pts; keep[t.key] = pv; mark(pv.pts); } else todo.push(k); });
+    const order = todo.sort((p, q) => { const a = items[p], b = items[q]; return (Math.abs(a.a.sx - a.b.sx) + Math.abs(a.a.y - a.b.y)) - (Math.abs(b.a.sx - b.b.sx) + Math.abs(b.a.y - b.b.y)); });
     const BEND = 30;
     order.forEach(k => {
       const t = items[k]; const si = idx(find(X, t.a.sx), find(Y, t.a.y)), gi = idx(find(X, t.b.sx), find(Y, t.b.y));
@@ -299,9 +316,9 @@
           if (ja === jb) { useH[idx(Math.min(ia, ib), ja)]++; nodeH[a]++; nodeH[b]++; } else { useV[idx(ia, Math.min(ja, jb))]++; nodeV[a]++; nodeV[b]++; } }
         pts = [[t.a.x, t.a.y]].concat(nodes.map(n => [X[n % nx], Y[(n / nx) | 0]]), [[t.b.x, t.b.y]]);
       } else { const mx = (t.a.sx + t.b.sx) / 2; pts = [[t.a.x, t.a.y], [t.a.sx, t.a.y], [mx, t.a.y], [mx, t.b.y], [t.b.sx, t.b.y], [t.b.x, t.b.y]]; }
-      paths[t.id] = simplify(pts);
+      paths[t.id] = simplify(pts); keep[t.key] = { sig: isig(t), pts: paths[t.id] };
     });
-    D.rcache = { sig: sig, paths: paths }; return paths;
+    D.rkeep = keep; D.rcache = { sig: sig, paths: paths }; return paths;
   }
   function simplify(P) { const o = []; P.forEach(p => { if (o.length && Math.abs(o[o.length - 1][0] - p[0]) < 1e-6 && Math.abs(o[o.length - 1][1] - p[1]) < 1e-6) return; if (o.length >= 2) { const a = o[o.length - 2], b = o[o.length - 1]; if ((Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(b[0] - p[0]) < 1e-6) || (Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(b[1] - p[1]) < 1e-6)) o.pop(); } o.push(p); }); return o; }
   const pathD = P => P.map((p, k) => (k ? 'L' : 'M') + (+p[0].toFixed(2)) + ' ' + (+p[1].toFixed(2))).join(' ');
@@ -608,7 +625,7 @@
     if (a === 'tab-editor') { D.tab = 'editor'; return render(); } if (a === 'tab-plan') { D.tab = 'plan'; return render(); }
     if (a === 'print') return window.print();
     if (a.indexOf('tool-') === 0) { D.tool = a.slice(5); D.sel = null; return render(); }
-    if (a === 'reorg') { D.layout = {}; change('reorganizar'); return setTimeout(fitView, 30); }
+    if (a === 'reorg') { D.layout = {}; D.rkeep = {}; fixLayout(); change('reorganizar'); return setTimeout(fitView, 30); }
     if (a === 'z+' || a === 'z-') { D.view.z = Math.max(0.25, Math.min(2.5, D.view.z * (a === 'z+' ? 1.2 : 1 / 1.2))); return render(); }
     if (a === 'fit') return fitView();
     if (a === 'flip') { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b) return render(); D.layout[b.key] = [b.x, b.y, b.right ? 'l' : 'r']; return change('inverter lado de ' + blkName(b.key)); }
@@ -619,7 +636,7 @@
     if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; const c = D.conns[i]; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(c ? 'excluir ' + shortLabel(c.a)[0] + ' ↔ ' + shortLabel(c.b)[0] : 'excluir ligação'); }
     if (a === 'undo' || a === 'redo') return undoLocal(a === 'redo');
     if (a === 'del-spl') return removeSplitter(D.sel.key);
-    if (a === 'draft-keep') { loadPayload(D.ask.payload); D.undoS = []; D.redoS = []; D.snap = snapOf(); if (D.ask.base !== D.rev) D.o.toast('O diagrama publicado mudou depois deste rascunho: confira antes de salvar.', true); D.ask = null; D.dirty = true; render(); return setTimeout(fitView, 30); }
+    if (a === 'draft-keep') { loadPayload(D.ask.payload); fixLayout(); D.undoS = []; D.redoS = []; D.snap = snapOf(); if (D.ask.base !== D.rev) D.o.toast('O diagrama publicado mudou depois deste rascunho: confira antes de salvar.', true); D.ask = null; D.dirty = true; render(); return setTimeout(fitView, 30); }
     if (a === 'draft-drop') { D.ask = null; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); return render(); }
     if (a === 'ask-save') { const then = D.ask.then; D.ask = null; return save(then); }
     if (a === 'ask-drop') { const then = D.ask.then; D.ask = null; D.dirty = false; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); buildFromData(); resetHistory(true); return then(); }
@@ -634,7 +651,7 @@
       if (!r.ok) { D.o.toast(r.message || 'Não foi possível salvar.', true); if (r.lost) { D.ro = true; D.roMsg = r.message; render(); } return; }
       D.rev = r.data.revision; D.dirty = false; D.changed = true; clearTimeout(D.draftT);
       // novas chaves (splitters criados) passam a ser ids do banco
-      return fetch(D.api, { credentials: 'same-origin' }).then(x => x.json()).then(j => { D.data = j.data; if (window.MapPower) D.o.power = window.MapPower.build(j.data); const keys = r.data.keys || {}; Object.keys(keys).forEach(k => { if (D.layout[k] && !D.layout['s:' + keys[k]]) D.layout['s:' + keys[k]] = D.layout[k]; }); D.box = D.data.nodes.find(n => n.id === D.box.id) || D.box; buildFromData(); resetHistory(true); D.o.toast('Diagrama salvo: ' + r.data.resumo + '.', false, true); render(); if (then) then(); });
+      return fetch(D.api, { credentials: 'same-origin' }).then(x => x.json()).then(j => { D.data = j.data; if (window.MapPower) D.o.power = window.MapPower.build(j.data); const keys = r.data.keys || {}; Object.keys(keys).forEach(k => { if (D.layout[k] && !D.layout['s:' + keys[k]]) D.layout['s:' + keys[k]] = D.layout[k]; }); D.box = D.data.nodes.find(n => n.id === D.box.id) || D.box; buildFromData(); fixLayout(); resetHistory(true); D.o.toast('Diagrama salvo: ' + r.data.resumo + '.', false, true); render(); if (then) then(); });
     });
   }
   function close(silent) {

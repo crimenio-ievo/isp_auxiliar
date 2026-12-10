@@ -224,6 +224,49 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 4: trilha "Daqui até a OLT" da CTO-001 igual', trailAfter === trailBefore && /pon:/.test(trailAfter), trailAfter);
     });
 
+    if (want(5)) await step('item 5: layout estável', async () => {
+      d = await api(); const c1 = byCode('CTO-001');
+      // caixa com três cabos e splitter, sem posição gravada nenhuma
+      const mk = async (name, dl) => (await post('/nos', { node_type: 'cto', name: name, lat: String(+c1.lat + 0.005), lng: String(+c1.lng + dl), attrs: '{"capacity":4}' })).data.node;
+      const H = await mk('R3 L hub', 0), A1 = await mk('R3 L a', -0.002), B1 = await mk('R3 L b', 0.002), C1 = await mk('R3 L c', 0.004);
+      await post('/nos', { node_type: 'splitter', name: 'Splitter 1x4', parent_node_id: H.id, attrs: '{"razao":"1x4"}', ligar_portas: '1' });
+      const LA = (await post('/links', { link_type: 'distribuicao', from_node_id: A1.id, to_node_id: H.id, fiber_count: '12' })).data.link;
+      const LB = (await post('/links', { link_type: 'distribuicao', from_node_id: H.id, to_node_id: B1.id, fiber_count: '12' })).data.link;
+      const LC = (await post('/links', { link_type: 'distribuicao', from_node_id: H.id, to_node_id: C1.id, fiber_count: '6' })).data.link;
+      await reload(); await openDiagram(H.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      let s = await st(); const keys0 = Object.keys(s.layout).sort();
+      ck('item 5: ao abrir, todo bloco recebe posição (gravada no layout) e o diagrama continua "sem alterações"', keys0.length >= 5 && !s.dirty, keys0.join(','));
+      const pos = async () => JSON.stringify((await blocksPos()).filter(b => b[0] !== moving).sort()); let moving = null;
+      const p0 = await pos();
+      const sp = s.splitters[0]; const lineD = async (a, b) => page.evaluate(([ka, kb]) => { const D = window.MapDiagram.state(); const key = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
+        const i = D.conns.findIndex(c => (key(c.a) === ka && key(c.b) === kb) || (key(c.a) === kb && key(c.b) === ka)); const el = document.querySelector('#dg-wrap path.hit[data-ln="' + i + '"]'); return el ? el.getAttribute('d') : null; }, [epKey(a), epKey(b)]);
+      await wire({ t: 'f', l: LA.id, f: 1 }, { t: 'sp', s: sp.key, r: 'in', n: 1 }); await fit();
+      ck('item 5: ligar a entrada do splitter não move nenhum bloco', (await pos()) === p0);
+      const d1 = await lineD({ t: 'f', l: LA.id, f: 1 }, { t: 'sp', s: sp.key, r: 'in', n: 1 });
+      await wire({ t: 'f', l: LA.id, f: 2 }, { t: 'f', l: LB.id, f: 2 }); await fit();
+      ck('item 5: nova ligação não move blocos nem muda o traçado da que já existia', (await pos()) === p0 && (await lineD({ t: 'f', l: LA.id, f: 1 }, { t: 'sp', s: sp.key, r: 'in', n: 1 })) === d1);
+      const d2 = await lineD({ t: 'f', l: LA.id, f: 2 }, { t: 'f', l: LB.id, f: 2 });
+      await page.click('#dg-wrap [data-dg="tool-spl"]'); const e0 = await page.evaluate(() => { const r = document.querySelector('#dg-wrap .cv').getBoundingClientRect(); return [r.x + 160, r.bottom - 120]; });
+      await page.mouse.click(e0[0], e0[1]); await page.waitForTimeout(250);
+      s = await st(); const nw = s.splitters.find(x => !x.id);
+      const pAfter = JSON.stringify((await blocksPos()).filter(b => b[0] !== nw.key).sort());
+      ck('item 5: inserir splitter não move os outros blocos (o novo vai para um espaço livre)', pAfter === p0 && !!s.layout[nw.key]);
+      ck('item 5: traçados existentes mantidos depois de inserir o splitter', (await lineD({ t: 'f', l: LA.id, f: 1 }, { t: 'sp', s: sp.key, r: 'in', n: 1 })) === d1 && (await lineD({ t: 'f', l: LA.id, f: 2 }, { t: 'f', l: LB.id, f: 2 })) === d2);
+      // arrastar o bloco do LC: só ele se move; ligação que não toca nele mantém o traçado
+      const before = await blocksPos(); const hb = await page.evaluate(k => { const r = document.querySelector('#dg-wrap [data-blk="' + k + '"] .bh').getBoundingClientRect(); return [r.x + 30, r.y + 12]; }, 'c:' + LC.id);
+      await page.mouse.move(hb[0], hb[1]); await page.mouse.down(); await page.mouse.move(hb[0], hb[1] + 60, { steps: 5 }); await page.mouse.move(hb[0], hb[1] + 140, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(250);
+      const after = await blocksPos(); const movedK = after.filter(b => { const o = before.find(x => x[0] === b[0]); return !o || o[1] !== b[1] || o[2] !== b[2]; }).map(b => b[0]);
+      ck('item 5: arrastar um bloco move só ele', movedK.length === 1 && movedK[0] === 'c:' + LC.id, movedK.join(','));
+      ck('item 5: ligação que não toca no bloco arrastado mantém o traçado', (await lineD({ t: 'f', l: LA.id, f: 2 }, { t: 'f', l: LB.id, f: 2 })) === d2);
+      await page.click('#dg-wrap [data-dg="del-conn"]').catch(() => {}); await page.waitForTimeout(100);
+      await shot('d06-layout-estavel'); await saveDiagram(); await closeDiagram('ask-save');
+      await openDiagram(H.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200);
+      const re = await blocksPos(); ck('item 5: reaberto, os blocos estão onde ficaram', JSON.stringify(re.filter(b => after.some(x => x[0] === b[0])).sort()) === JSON.stringify(after.filter(b => re.some(x => x[0] === b[0])).sort()) && re.length === after.length && JSON.stringify(re.find(b => !after.some(x => x[0] === b[0])).slice(1)) === JSON.stringify(after.find(b => b[0] === 's:new1').slice(1)) && !(await st()).dirty, JSON.stringify(re) + ' × ' + JSON.stringify(after) + ' dirty=' + (await st()).dirty);
+      await page.click('#dg-wrap [data-dg="reorg"]'); await page.waitForTimeout(300); await fit(); s = await st();
+      ck('item 5: "Reorganizar" refaz a disposição (e marca alteração)', s.dirty);
+      await closeDiagram('ask-drop');
+    });
+
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
