@@ -1,6 +1,6 @@
 # ISP_Auxiliar — Roadmap e pendências (fonte única)
 
-Atualizado em 2026-12-10 (rodada 3 do mapa no .89).
+Atualizado em 2026-12-10 (rodada 4 do mapa no .89).
 
 ## Estado atual
 
@@ -25,6 +25,8 @@ Atualizado em 2026-12-10 (rodada 3 do mapa no .89).
 12. **ISP Map:** frente própria em chat separado, branch feature/mapa-fase1 (persistência NODE->PORT->LINK, cadastro pela interface, depois vínculo com cliente e equipamento).
     **Fase A do novo /mapa — FEITA no .89 em 2026-11-24 (main local, commits `1022e10`..fim, sem push):** front novo (foco, trilha até a OLT, edição inline com desfazer, sangria, reservas com posição relativa, ponta solta, consulta, modo técnico), diagrama da caixa persistido (trava, rascunho, salvar perguntado, fibra a fibra), migrations 049–051 (só .89) e rede de demonstração do protótipo. Relatório, pendências, rollback e roteiro de validação: `docs/mapa_fase_a/RELATORIO_EXECUCAO.md`. Produção (.86) ainda não: exige confirmação, backup e as migrations 049–051 junto com o código.
     **Rodada 3 do /mapa — FEITA no .89 em 2026-12-10 (main local, `856d199`..`6dafb7e` + commit de docs seguinte, sem push, sem migration):** sangria passante e "Passar fibras livres", saídas do splitter nas portas, fusão em duas cores, dBm só em fibra com sinal, layout estável, tubos (attrs_json.tubo_fibras), desfazer local no diagrama, edição de traçado por duplo clique, ponta solta vira caixa/encaixa, refazer no mapa (POST /api/mapa/refazer), distâncias sob o cursor, balanço de perdas, "+ Nova área", e acabamento visual (marcadores, pílula do cabo, foco em linha dupla, área com cor em geometry_json). Detalhes, NÃO TESTADO e reversão: `docs/mapa_fase_a/RELATORIO_RODADA_3.md`. Pendências: sangria soma 0,2 dB (2 fusões/trecho) a confirmar; tubo aberto pode sobrepor bloco no diagrama; cor de área em coluna própria se crescer; validação manual com a rede real do .89.
+
+    **Rodada 4 do /mapa — FEITA no .89 em 2026-12-10 (main local, `e5876f6`..`f414aa1` + commit de docs seguinte, sem push, sem migration):** ligar caixas com mouse real (ímã no marcador, ponta solta ≠ sangria, porta só quando há escolha), duplo clique por tempo/posição, sangria sem fusões inventadas (attrs sangria_to/sangria_from), disposição padrão do diagrama alinhada, splitter conectorizado plugado na porta da CTO (attrs conectorizado/porta_id; saídas "P16·S1" recebem cliente; `CtoClientPorts`; corrige porta com cordão interno que não aceitava cliente), grade + ímã ao soltar bloco, distância estilo Google Maps, /mapa no layout do sistema (iframe /mapa?embed=1, barra expansível), foco mais leve, camadas de fundo abaixo da rede. Detalhes, NÃO TESTADO, incidente (uma suíte rodou uma vez no banco real; sem dano, só buracos de auto_increment) e reversão: `docs/mapa_fase_a/RELATORIO_RODADA_4.md`. Pendências: `tests/map/common.php` recusar banco real por padrão; bloquear cabo do mapa em porta com plug; URL do topo seguir o foco do mapa no iframe; teste "reabrir B" da jornada com corrida intermitente; validação manual com a rede real do .89.
 
 ## Pendências técnicas
 
