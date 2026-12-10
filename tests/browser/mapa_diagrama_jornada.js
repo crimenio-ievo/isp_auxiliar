@@ -61,14 +61,14 @@ function analyse(g) {
 
 (async () => {
   let browser;
-  const step = async (name, fn) => { try { return await fn(); } catch (e) { fail++; console.log('[FALHA] passo "' + name + '" lançou: ' + e.message.split('\n')[0]); return null; } };
+  const step = async (name, fn) => { try { return await fn(); } catch (e) { fail++; if (global.__page) await global.__page.screenshot({ path: path.join(SHOTS, 'erro-' + name.replace(/\W+/g, '_') + '.png') }).catch(() => {}); console.log('[FALHA] passo "' + name + '" lançou: ' + e.message.split('\n').slice(0, 12).join(' / ')); return null; } };
   try {
     await new Promise(r => setTimeout(r, 1200));
     browser = await chromium.launch({ headless: true });
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
     await ctx.addCookies([{ name: 'isp_auxiliar_session', value: ses.gestor, url: BASE }]);
     await ctx.route(/arcgisonline|openstreetmap/, r => r.fulfill({ status: 204, body: '' }));
-    const page = await ctx.newPage(); const errors = [];
+    const page = await ctx.newPage(); const errors = []; global.__page = page;
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button');
@@ -88,9 +88,13 @@ function analyse(g) {
       await page.mouse.move(pa[0], pa[1]); await page.mouse.down(); await page.mouse.move((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, { steps: 6 }); await page.mouse.move(pb[0], pb[1], { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(250); };
     const hasConn = (s, a, b) => s.conns.some(c => (epKey(c.a) === epKey(a) && epKey(c.b) === epKey(b)) || (epKey(c.a) === epKey(b) && epKey(c.b) === epKey(a)));
     const fit = async () => { await page.click('#dg-wrap [data-dg="fit"]'); await page.waitForTimeout(150); };
-    const emptySpot = () => page.evaluate(() => { const D = window.MapDiagram.state(); const cv = document.querySelector('#dg-wrap .cv').getBoundingClientRect();
-      const x1 = Math.max.apply(null, D.B.map(b => b.x + (b.w || 230))), y1 = Math.max.apply(null, D.B.map(b => b.y + b.h)); const x0 = Math.min.apply(null, D.B.map(b => b.x));
-      const wx = (x0 + x1) / 2, wy = y1 + 90; return [cv.x + D.view.x + wx * D.view.z, cv.y + D.view.y + wy * D.view.z]; });
+    // ponto vazio visível no canvas (como o usuário faria: clicar num espaço livre do diagrama)
+    const emptySpot = () => page.evaluate(() => { const cv = document.querySelector('#dg-wrap .cv').getBoundingClientRect();
+      const free = (x, y) => { const e = document.elementFromPoint(x, y); return e && (e.classList.contains('cv') || e.classList.contains('world') || e.tagName === 'svg'); };
+      for (let y = cv.bottom - 90; y > cv.y + 90; y -= 30) for (let x = cv.x + 120; x < cv.right - 120; x += 30) {
+        let ok = true; for (let dx = -110; dx <= 110 && ok; dx += 55) for (let dy = -80; dy <= 80 && ok; dy += 40) if (!free(x + dx, y + dy)) ok = false;
+        if (ok) return [x, y]; }
+      return [cv.x + cv.width / 2, cv.bottom - 60]; });
     const openDiagram = async id => { await page.evaluate(i => window.MapaApp.setFocus({ k: 'n', id: i }, true), id); await page.waitForTimeout(300); await page.click('#panel [data-act="diag"]'); await page.waitForSelector('#dg-wrap .blk'); await page.waitForTimeout(400); };
     const closeDiagram = async (answer) => { await page.click('#dg-wrap [data-dg="close"]'); await page.waitForTimeout(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="' + answer + '"]'); await page.waitForTimeout(600); };
     const report = (label, g) => { const a = analyse(g);
@@ -98,7 +102,9 @@ function analyse(g) {
       ck(label + ': nenhum segmento atravessa bloco ou splitter', !a.crossings.length, a.crossings.slice(0, 6).join('; ') + (a.crossings.length > 6 ? ' … (' + a.crossings.length + ')' : ''));
       ck(label + ': só segmentos ortogonais', !a.diagonals.length, a.diagonals.slice(0, 4).join('; '));
       ck(label + ': cada linha termina no centro do pino certo', !a.badEnds.length, a.badEnds.slice(0, 3).join('; '));
-      ck(label + ': lado dos pinos acompanha a posição do cabo', !a.badSides.length, a.badSides.join('; ')); return a; };
+      ck(label + ': lado dos pinos acompanha a posição do cabo', !a.badSides.length, a.badSides.join('; '));
+      if (process.env.DEBUG_GEOM && (a.overlaps.length || a.crossings.length || a.badEnds.length || a.badSides.length)) console.log('   blocos:', JSON.stringify(g.blocks.map(b => [b.key, b.x, b.y, b.w, b.h, b.right ? 'r' : 'l'])));
+      return a; };
 
     // ---------- item 8: zoom do mapa ----------
     await step('zoom', async () => { const t = await page.locator('#zoombox').innerText(); ck('mapa: sem "z15,5" ao lado de Enquadrar (barra de escala fica)', !/z\d/.test(t) && await page.locator('#scale-bar').isVisible(), JSON.stringify(t)); });

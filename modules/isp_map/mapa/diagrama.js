@@ -28,7 +28,7 @@
   .dgbox nav{width:72px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;border-right:1px solid #e2e5ea}
   .dgbox nav button{width:60px;height:52px;padding:0;border-radius:8px;border:1px solid transparent;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:600;cursor:pointer}
   .dgbox nav button.on{background:#e2f3e8;color:#127a5b;border-color:#127a5b}.dgbox nav hr{width:40px;border:0;border-top:1px solid #e2e5ea;margin:4px 0}
-  .dgbox .cv{flex:1;min-width:0;position:relative;overflow:hidden;background-color:#fbfaf7;background-image:radial-gradient(#dcd8cf 1px,transparent 1.2px);background-size:20px 20px;outline:none;user-select:none}
+  .dgbox .cv{flex:1;min-width:0;position:relative;overflow:hidden;overflow:clip;background-color:#fbfaf7;background-image:radial-gradient(#dcd8cf 1px,transparent 1.2px);background-size:20px 20px;outline:none;user-select:none}
   .dgbox .world{position:absolute;left:0;top:0;transform-origin:0 0}
   .dgbox .blk{position:absolute;width:${BW}px;border-radius:10px;border:1.5px solid #c9ced6;background:#fff;box-shadow:0 1px 3px rgba(28,36,48,.14);cursor:move}
   .dgbox .blk.sel{border-color:#127a5b;box-shadow:0 0 0 3px rgba(18,122,91,.2)}
@@ -129,21 +129,90 @@
   function saveDraft() { if (D.ro || !D.dirty) return; fetchJson('POST', '/diagrama/rascunho', { caixa: D.box.id, base_revision: D.rev, payload: JSON.stringify(payload()) }).then(r => { if (r.ok) { D.draftAt = r.data.saved_at; renderHead(); } }); }
 
   /* ================= geometria ================= */
-  function arriveSide(l) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; const boxSet = [D.box.id].concat(splKids().map(s => s.id)); const mine = boxSet.indexOf(l.from_node_id) >= 0 ? 'from' : 'to'; return lp && lp.dir === mine; }
+  // Colunas: cabos que chegam | splitters (um nível de cascata por coluna) | cabos que saem e portas de atendimento.
+  const GAPC = 120, GAPV = 36, SPL_L = 60, SPL_R = 118;
+  const boxSetIds = () => [D.box.id].concat(splKids().map(s => s.id));
+  /** Sentido do cabo nesta caixa pelo sinal calculado: 'in' (chega), 'out' (sai) ou null (não determinado). */
+  function cableDir(l) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; if (!lp || !lp.dir) return null; const mine = boxSetIds().indexOf(l.from_node_id) >= 0 ? 'from' : 'to'; return lp.dir === mine ? 'in' : 'out'; }
+  function arriveSide(l) { return cableDir(l) === 'in'; }
+  /** Retângulo ocupado pelo bloco (com os rótulos): base para sobreposição e para o roteamento. */
+  function obst(b) { return b.kind === 'spl' ? { x: b.x - SPL_L, y: b.y - 24, w: SPL_L + SW + SPL_R, h: b.h + 28 } : { x: b.x, y: b.y, w: b.w, h: b.h }; }
+  const hit = (a, b, pad) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+  const clash = (b, others, pad) => { const r = obst(b); return others.find(o => hit(r, obst(o), pad)) || null; };
+  /** Posição livre mais próxima (soltar/criar bloco em cima de outro): tenta acima/abaixo/ao lado dos que colidem. */
+  function freeSpot(b, others) {
+    const pad = 24; if (!clash(b, others, pad)) return [b.x, b.y];
+    const seen = {}; let best = null, bd = 1e18; const q = [[b.x, b.y]];
+    for (let it = 0; it < 400 && q.length; it++) {
+      const [x, y] = q.shift(); const k = Math.round(x) + ',' + Math.round(y); if (seen[k]) continue; seen[k] = 1;
+      const c = Object.assign({}, b, { x: x, y: y }); const o = clash(c, others, pad); const dd = (x - b.x) * (x - b.x) + (y - b.y) * (y - b.y);
+      if (!o) { if (dd < bd) { bd = dd; best = [x, y]; } continue; }
+      if (dd >= bd) continue;
+      const r = obst(c), ro = obst(o), dx = c.x - r.x, dy = c.y - r.y;
+      q.push([x, ro.y + ro.h + pad + dy + 1], [x, ro.y - pad - r.h + dy - 1], [ro.x + ro.w + pad + dx + 1, y], [ro.x - pad - r.w + dx - 1, y]);
+    }
+    return best ? [Math.round(best[0]), Math.round(best[1])] : [b.x, b.y];
+  }
+  /** Nível de cascata de cada splitter (0 = alimentado por fibra/porta; n+1 = alimentado por uma saída do nível n). */
+  function splLevels() {
+    const lv = {}; const keys = D.splitters.map(s => s.key);
+    const feed = key => { const e = { t: 'sp', s: key, r: 'in', n: 1 }; const c = connOf(e); if (!c) return null; const o = otherEnd(c, e); return o.t === 'sp' && o.r === 'out' && keys.indexOf(o.s) >= 0 ? o.s : null; };
+    const get = (key, g) => { if (lv[key] != null) return lv[key]; lv[key] = 0; const p = feed(key); if (p && g < 30) lv[key] = get(p, g + 1) + 1; return lv[key]; };
+    keys.forEach(k => get(k, 0)); return lv;
+  }
   function blocks() {
-    const out = []; let yl = 0, yr = 0;
-    const cab = D.cables.slice().sort((a, b) => (a.code || '').localeCompare(b.code || '', 'pt', { numeric: true }));
-    cab.forEach(l => { const inc = arriveSide(l); const fo = Math.max(1, Math.min(l.fiber_count || 1, 144)); const h = HEAD + fo * ROW + 8; const key = 'c:' + l.id; const pos = D.layout[key] || (inc ? [0, yl] : [700, yr]); if (!D.layout[key]) { if (inc) yl += h + 24; else yr += h + 24; } out.push({ key: key, kind: 'cable', l: l, right: D.layout[key] ? (D.layout[key][2] === 'r') : !inc, x: pos[0], y: pos[1], h: h, rows: fo }); });
+    const lay = D.layout; const ids = boxSetIds(); const byCode = (a, b) => (a.code || '').localeCompare(b.code || '', 'pt', { numeric: true });
+    const cables = D.cables.slice().sort(byCode).map(l => { const fo = Math.max(1, Math.min(l.fiber_count || 1, 144)); return { key: 'c:' + l.id, kind: 'cable', l: l, w: BW, h: HEAD + fo * ROW + 8, rows: fo, dir: cableDir(l) }; });
     const fo = portsOf(D.box.id).filter(p => p.port_role === 'fo');
-    if (fo.length) { const key = 'p:box'; const h = HEAD + fo.length * ROW + 8; const pos = D.layout[key] || [700, yr]; if (!D.layout[key]) yr += h + 24; out.push({ key: key, kind: 'ports', right: true, x: pos[0], y: pos[1], h: h, rows: fo.length, ports: fo }); }
-    let ys = 0; D.splitters.forEach(s => { const nOut = outsOf(s.razao); const h = Math.max(2, nOut) * ROW + 20; const pos = D.layout[s.key] || [360, ys]; if (!D.layout[s.key]) ys += h + 50; out.push({ key: s.key, kind: 'spl', s: s, x: pos[0], y: pos[1], h: h, nOut: nOut }); });
-    return out;
+    const ports = fo.length ? { key: 'p:box', kind: 'ports', w: BW, h: HEAD + fo.length * ROW + 8, rows: fo.length, ports: fo } : null;
+    const spls = D.splitters.map(s => { const nOut = outsOf(s.razao); return { key: s.key, kind: 'spl', s: s, w: SW, h: Math.max(2, nOut) * ROW + 20, nOut: nOut }; });
+    const all = cables.concat(ports ? [ports] : [], spls);
+    const placed = [];
+    // 1) posições gravadas (arrastadas pelo usuário) primeiro
+    all.forEach(b => { const p = lay[b.key]; if (!p) return; b.x = p[0]; b.y = p[1]; b.right = b.kind === 'spl' ? false : (p[2] === 'r' ? true : (p[2] === 'l' ? false : b.kind === 'ports')); b.manual = true; placed.push(b); });
+    // 2) disposição automática em colunas, sem sobrepor nada
+    const lv = splLevels(); const nLv = spls.length ? Math.max.apply(null, spls.map(b => lv[b.key])) + 1 : 0;
+    const colX = k => BW + GAPC + SPL_L + k * (SPL_L + SW + SPL_R + GAPC);
+    const rightX = nLv ? colX(nLv) - SPL_L : BW + 2 * GAPC + 60;
+    const srcY = (b, eps) => { let best = null; eps.forEach(ep => { const c = connOf(ep); if (!c) return; const o = otherEnd(c, ep); const xy = pinXY(o, placed); if (xy && (best == null || xy[1] < best[1])) best = [xy[1], pinOff(b, ep)]; }); return best; };
+    const stack = (list, x, right) => {
+      let cursor = 0; list.forEach(b => {
+        if (b.manual) return; const s = b.srcY; let y = s ? Math.max(cursor, Math.round(s[0] - s[1])) : cursor;
+        b.x = x; b.y = y; b.right = right;
+        for (let g = 0; g < 200; g++) { const o = clash(b, placed, GAPV - 12); if (!o) break; const ro = obst(o), r = obst(b); b.y = ro.y + ro.h + GAPV + (b.y - r.y); }
+        placed.push(b); const r = obst(b); cursor = r.y + r.h + GAPV + (b.y - r.y);
+      });
+    };
+    const isLeft = b => b.dir === 'in' || (b.dir == null && ids.indexOf(b.l.to_node_id) >= 0 && ids.indexOf(b.l.from_node_id) < 0);
+    stack(cables.filter(isLeft), 0, false);
+    for (let k = 0; k < nLv; k++) {
+      const col = spls.filter(b => lv[b.key] === k); col.forEach(b => { b.srcY = srcY(b, [{ t: 'sp', s: b.key, r: 'in', n: 1 }]); });
+      col.sort((a, b) => (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9) || byCode(a.s, b.s)); stack(col, colX(k), false);
+    }
+    const rcol = cables.filter(b => !isLeft(b)).concat(ports ? [ports] : []);
+    rcol.forEach(b => { const eps = b.kind === 'cable' ? Array.from({ length: b.rows }, (_, i) => ({ t: 'f', l: b.l.id, f: i + 1 })) : b.ports.map(p => ({ t: 'p', p: p.id })); b.srcY = srcY(b, eps); });
+    rcol.sort((a, b) => (a.kind === 'ports') - (b.kind === 'ports') || (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9)); stack(rcol, rightX, true);
+    return cables.concat(ports ? [ports] : [], spls);
+  }
+  /** Distância vertical do topo do bloco até o pino. */
+  function pinOff(b, ep) {
+    if (ep.t === 'f') return HEAD + (ep.f - 1) * ROW + ROW / 2;
+    if (ep.t === 'sp') return ep.r === 'in' ? b.h / 2 : 10 + (ep.n - 1) * ROW + ROW / 2;
+    const i = b.ports.findIndex(p => p.id === ep.p); return HEAD + Math.max(0, i) * ROW + ROW / 2;
   }
   const outsOf = r => /^1x(\d+)$/.test(r) ? +/^1x(\d+)$/.exec(r)[1] : 2;
   function pinXY(ep, B) {
-    if (ep.t === 'f') { const b = B.find(x => x.key === 'c:' + ep.l); if (!b) return null; return [b.right ? b.x : b.x + BW, b.y + HEAD + (ep.f - 1) * ROW + ROW / 2]; }
-    if (ep.t === 'sp') { const b = B.find(x => x.key === ep.s); if (!b) return null; if (ep.r === 'in') return [b.x, b.y + b.h / 2]; return [b.x + SW, b.y + 10 + (ep.n - 1) * ROW + ROW / 2]; }
-    const b = B.find(x => x.key === 'p:box'); if (!b) return null; const i = b.ports.findIndex(p => p.id === ep.p); return i < 0 ? null : [b.x, b.y + HEAD + i * ROW + ROW / 2];
+    if (ep.t === 'f') { const b = B.find(x => x.key === 'c:' + ep.l); if (!b || b.x == null) return null; return [b.right ? b.x : b.x + BW, b.y + pinOff(b, ep)]; }
+    if (ep.t === 'sp') { const b = B.find(x => x.key === ep.s); if (!b || b.x == null) return null; return [ep.r === 'in' ? b.x : b.x + SW, b.y + pinOff(b, ep)]; }
+    const b = B.find(x => x.key === 'p:box'); if (!b || b.x == null) return null; const i = b.ports.findIndex(p => p.id === ep.p); return i < 0 ? null : [b.right ? b.x : b.x + BW, b.y + pinOff(b, ep)];
+  }
+  /** Depois de soltar/criar um bloco: afasta de quem estiver embaixo e grava o lado dos pinos pela metade do diagrama. */
+  function settle(key) {
+    const B = blocks(); const b = B.find(x => x.key === key); if (!b) return; const others = B.filter(x => x !== b);
+    const p = freeSpot(b, others); b.x = p[0]; b.y = p[1];
+    if (b.kind === 'spl') { D.layout[key] = [p[0], p[1]]; return; }
+    const x0 = Math.min.apply(null, B.map(o => o.x)), x1 = Math.max.apply(null, B.map(o => o.x + o.w));
+    D.layout[key] = [p[0], p[1], b.x + b.w / 2 < (x0 + x1) / 2 ? 'l' : 'r'];
   }
   const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
   const connOf = ep => { const k = epKey(ep); return D.conns.find(c => epKey(c.a) === k || epKey(c.b) === k) || null; };
@@ -238,7 +307,7 @@
         <span class="lb">${esc(s.code)} · ${/^1x/.test(s.razao) ? 'balanceado' : 'desbalanceado'}</span><span class="ra" style="top:${h / 2 - 9}px">${esc(s.razao)}</span><span class="din" style="top:${h / 2 - 22}px">${fmt(pin)}</span>${outs}</div>`;
     }
     if (b.kind === 'ports') {
-      return `<div class="blk right${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px"><div class="bh"><span>CLIENTES</span><b>${esc(D.box.code)}</b><div>Portas de atendimento (${b.ports.length})</div></div>`
+      return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px"><div class="bh"><span>CLIENTES</span><b>${esc(D.box.code)}</b><div>Portas de atendimento (${b.ports.length})</div></div>`
         + b.ports.map(p => { const ep = { t: 'p', p: p.id }; const c = connOf(ep); const bound = (D.data.bound_ports || []).indexOf(p.id) >= 0; return `<div class="rw"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> <span style="color:#5f6672">${c ? '← ' + esc(epLabel(otherEnd(c, ep))) : (bound ? 'cliente vinculado' : 'livre')}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`; }).join('') + '</div>';
     }
     const l = b.l; const R = (D.data.routes || []).find(r => r.id === l.route_id); const far = farName(l);
@@ -315,14 +384,14 @@
       if (k === 'razao') { const s = D.splitters.find(x => x.key === D.sel.key); s.razao = t.value; const max = outsOf(t.value); D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > max)); if (!/^1x/.test(t.value)) D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > 2)); return change(); } };
     if (!cv) return;
     cv.onmousedown = e => {
-      if (e.button !== 0) return; D.menu = null; const p = toWorld(e, cv);
+      if (e.button !== 0 || e.target.closest('.zm, .menu, .hint, .ro')) return; D.menu = null; const p = toWorld(e, cv);
       const pin = e.target.closest('[data-pin]');
       if (pin && !D.ro) { e.preventDefault(); const ep = JSON.parse(pin.dataset.pin); D.drag = { kind: 'wire', ep: ep, from: pinXY(ep, D.B), to: null }; return; }
       const mk = e.target.closest('[data-mk]'); if (mk) { const i = +mk.dataset.mk; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change(); } D.sel = { k: 'c', i: i }; return render(); }
       const ln = e.target.closest('[data-ln]'); if (ln) { const i = +ln.dataset.ln; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change(); } D.sel = { k: 'c', i: i }; return render(); }
       const bl = e.target.closest('[data-blk]');
       if (bl) { const key = bl.dataset.blk; if (D.tool === 'rm' && !D.ro && key.startsWith('s:')) return removeSplitter(key); D.sel = { k: 'b', key: key }; const b = D.B.find(x => x.key === key); D.drag = { kind: 'blk', key: key, sx: p[0], sy: p[1], ox: b.x, oy: b.y, right: b.right, moved: false }; return render(); }
-      if (D.tool === 'spl' && !D.ro) { const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: D.newRazao, code: 'SP novo' }); D.layout[key] = [Math.round(p[0]), Math.round(p[1])]; D.sel = { k: 'b', key: key }; D.tool = 'sel'; return change(); }
+      if (D.tool === 'spl' && !D.ro) { const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: D.newRazao, code: 'SP novo' }); D.layout[key] = [Math.round(p[0]), Math.round(p[1])]; settle(key); D.sel = { k: 'b', key: key }; D.tool = 'sel'; return change(); }
       D.sel = null; D.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: D.view.x, oy: D.view.y }; render();
     };
     cv.onmousemove = e => {
@@ -333,7 +402,7 @@
     };
     cv.onmouseup = e => {
       const d = D.drag; D.drag = null; if (!d) return;
-      if (d.kind === 'blk' && d.moved) return change();
+      if (d.kind === 'blk' && d.moved) { settle(d.key); return change(); }
       if (d.kind === 'wire') { const t = document.elementFromPoint(e.clientX, e.clientY); const pin = t && t.closest ? t.closest('[data-pin]') : null; if (pin) connect(d.ep, JSON.parse(pin.dataset.pin)); else render(); }
     };
     cv.oncontextmenu = e => { e.preventDefault(); const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]'); if (!mk || D.ro) return; const r = cv.getBoundingClientRect(); const i = +(mk.dataset.mk || mk.dataset.ln); if (D.conns[i].cord) return; D.sel = { k: 'c', i: i }; D.menu = { i: i, x: e.clientX - r.left + 8, y: e.clientY - r.top }; render(); };
@@ -354,7 +423,7 @@
   function removeSplitter(key) { D.splitters = D.splitters.filter(s => s.key !== key); D.conns = D.conns.filter(c => ![c.a, c.b].some(e => e.t === 'sp' && e.s === key)); D.cablePorts = D.cablePorts.filter(cp => !(cp.end.t === 'sp' && cp.end.s === key)); delete D.layout[key]; D.sel = null; change(); }
   function fitView() {
     const cv = document.querySelector('#dg-wrap .cv'); if (!cv || !D.B || !D.B.length) return; const r = cv.getBoundingClientRect();
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; D.B.forEach(b => { const w = b.kind === 'spl' ? SW + 60 : BW; x0 = Math.min(x0, b.x - 60); y0 = Math.min(y0, b.y - 30); x1 = Math.max(x1, b.x + w); y1 = Math.max(y1, b.y + b.h); });
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; D.B.forEach(b => { const r = obst(b); x0 = Math.min(x0, r.x - 30); y0 = Math.min(y0, r.y - 20); x1 = Math.max(x1, r.x + r.w + 30); y1 = Math.max(y1, r.y + r.h + 20); });
     const z = Math.max(0.25, Math.min(1.2, Math.min((r.width - 40) / (x1 - x0), (r.height - 60) / (y1 - y0)))); D.view = { z: z, x: 20 - x0 * z + Math.max(0, (r.width - 40 - (x1 - x0) * z) / 2), y: 46 - y0 * z }; render();
   }
   function act(a) {
