@@ -128,7 +128,7 @@
     D.splitters.forEach(s => { const m = /^s:new(\d+)$/.exec(s.key); if (m) D.seq = Math.max(D.seq, +m[1] + 1); });
   }
   function change() { D.dirty = true; D.changed = true; clearTimeout(D.draftT); if (!D.ro) D.draftT = setTimeout(saveDraft, 1500); render(); }
-  function saveDraft() { if (D.ro || !D.dirty) return; fetchJson('POST', '/diagrama/rascunho', { caixa: D.box.id, base_revision: D.rev, payload: JSON.stringify(payload()) }).then(r => { if (r.ok) { D.draftAt = r.data.saved_at; renderHead(); } }); }
+  function saveDraft() { if (D.ro || !D.dirty) return; const DD = D; D.draftP = fetchJson('POST', '/diagrama/rascunho', { caixa: D.box.id, base_revision: D.rev, payload: JSON.stringify(payload()) }).then(r => { if (r.ok && D === DD) { D.draftAt = r.data.saved_at; renderHead(); } }); }
 
   /* ================= geometria ================= */
   // Colunas: cabos que chegam | splitters (um nível de cascata por coluna) | cabos que saem e portas de atendimento.
@@ -561,7 +561,9 @@
   function askClose(then) { if (D.dirty && !D.ro) { D.ask = { kind: 'close', then: then }; return render(); } then(); }
   function save(then) {
     if (D.ro || !D.dirty) return then ? then() : undefined;
-    fetchJson('POST', '/diagrama/salvar', { caixa: D.box.id, token: D.token || '', base_revision: D.rev, payload: JSON.stringify(payload()) }).then(r => {
+    // um rascunho automático ainda em voo chegaria ao servidor depois do salvar e recriaria o rascunho: espera ele antes
+    clearTimeout(D.draftT); const pend = D.draftP || Promise.resolve(); const DD = D;
+    pend.then(() => D === DD ? fetchJson('POST', '/diagrama/salvar', { caixa: D.box.id, token: D.token || '', base_revision: D.rev, payload: JSON.stringify(payload()) }) : null).then(r => { if (!r) return;
       if (!r.ok) { D.o.toast(r.message || 'Não foi possível salvar.', true); if (r.lost) { D.ro = true; D.roMsg = r.message; render(); } return; }
       D.rev = r.data.revision; D.dirty = false; D.changed = true; clearTimeout(D.draftT);
       // novas chaves (splitters criados) passam a ser ids do banco
