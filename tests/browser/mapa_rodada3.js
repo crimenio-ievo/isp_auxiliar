@@ -475,6 +475,33 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 11: sem sentido: aviso e origem na ponta A (¼ do traçado)', /não determinado: medido a partir da ponta A \(CEO/.test(tu) && !/^Da /m.test(tu) && tol(pu.tr, (await page.evaluate(id => window.MapaApp.state.pw.lengthInfo(window.MapaApp.state.data.links.find(x => x.id === id)).trace, KU.id)) / 4, 3), tu.replace(/\n/g, ' | '));
       await page.mouse.move(vp.x + 5, vp.y + 5);
     });
+    if (want(12)) await step('item 12: balanço de perdas', async () => {
+      await page.keyboard.press('Escape'); await reload(); d = await api();
+      const parseN = t => +String(t).replace('−', '-').replace(',', '.');
+      for (const cc of ['CTO-001', 'CTO-002']) {
+        const n = byCode(cc); await page.evaluate(id => window.MapaApp.setFocus({ k: 'n', id: id }, true), n.id); await page.waitForTimeout(400);
+        const bl = await page.locator('#panel .budget .bl').first().innerText().catch(() => '');
+        const prev = await page.evaluate(id => window.MapaApp.state.pw.nodePower(id).p, n.id);
+        const m = /Sai ([+−-][\d,]+) \((.+?)\) → distância ([−+][\d,]+) \(([\d,]+) km × ([\d,]+)\) → emendas\/conectores ([−+][\d,]+) → splitters ([−+][\d,]+) → previsto ([−+][\d,]+) dBm/.exec(bl);
+        ck('item 12: ' + cc + ': linha simples do balanço no painel da caixa', !!m, bl);
+        if (!m) continue;
+        const sum = parseN(m[1]) + parseN(m[3]) + parseN(m[6]) + parseN(m[7]);
+        ck('item 12: ' + cc + ': as parcelas somam o previsto e o previsto bate com o power.js', Math.abs(sum - parseN(m[8])) < 0.03 && Math.abs(parseN(m[8]) - prev) < 0.006, `soma ${sum.toFixed(2)} · linha ${m[8]} · power.js ${prev.toFixed(3)}`);
+        ck('item 12: ' + cc + ': distância = km × atenuação', Math.abs(parseN(m[4]) * parseN(m[5]) + parseN(m[3])) < 0.02, m[3] + ' = ' + m[4] + ' × ' + m[5]);
+        await page.click('#panel .budget summary'); await page.waitForTimeout(150);
+        const li = await page.locator('#panel .budget ol li').allInnerTexts();
+        const trailN = await page.evaluate(id => window.MapaApp.state.pw.trail(id).filter(s => s.k === 'link').length, n.id);
+        ck('item 12: ' + cc + ': expandir mostra trecho a trecho (Tx, cada cabo, DIO, splitters)', li.length >= 3 && /Tx/.test(li[0]) && li.filter(x => /fusões/.test(x)).length === trailN, li.join(' | '));
+        const lastOut = parseN((/(?:sai|chega) ([−+][\d,]+)/.exec(li[li.length - 1]) || [])[1]);
+        ck('item 12: ' + cc + ': o último passo termina no previsto', Math.abs(lastOut - prev) < 0.006, li[li.length - 1]);
+        if (cc === 'CTO-002') await shot('m12-balanco-caixa');
+      }
+      const cb = linkByCode('CB-001'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await page.waitForTimeout(400);
+      const bt = await page.locator('#panel .budget .bl').first().innerText().catch(() => '');
+      const lp = await page.evaluate(id => { const x = window.MapaApp.state.pw.linkPower(id); return { loss: x.loss, arr: x.arrive.p, leave: x.leave ? x.leave.p : null }; }, cb.id);
+      const mm = /Entra ([+−][\d,]+) → distância ([−][\d,]+) \(.+\) → emendas ([−][\d,]+) \(.+\) → chega ([+−][\d,]+) dBm/.exec(bt);
+      ck('item 12: painel do cabo mostra só o trecho e bate com a perda do cabo', !!mm && Math.abs(parseN(mm[2]) + parseN(mm[3]) + lp.loss) < 0.02 && Math.abs(parseN(mm[4]) - lp.arr) < 0.006 && Math.abs(parseN(mm[1]) + parseN(mm[2]) + parseN(mm[3]) - parseN(mm[4])) < 0.03, bt);
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

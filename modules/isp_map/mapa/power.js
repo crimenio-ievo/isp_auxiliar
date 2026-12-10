@@ -214,6 +214,32 @@
       return null;
     }
 
+    /**
+     * Rodada 3, item 12: balanço de perdas da caixa, pelo MESMO caminho de nodePower (o total bate com o previsto).
+     * Devolve { p, tx, src:{node,port}, km, att, dist, splice, spl, steps:[...] } (steps da PON até a caixa) ou { p:null, why }.
+     *  dist = Σ comprimento × atenuação; splice = Σ fusões por cabo (fusions_per_cable × fusion_db) + conectores do DIO;
+     *  spl = Σ perdas de splitter. tx − dist − splice − spl = p.
+     */
+    function budget(bid) {
+      const top = nodePower(bid); if (top.p == null) return { p: null, why: top.why };
+      const steps = []; let x = top, g = 0, dist = 0, m = 0, spc = 0, spl = 0, tx = null, src = null;
+      while (x && g++ < 120) {
+        if (x.kind === 'spl') { spl += x.loss; steps.push({ k: 'spl', node: x.node, port: x.port, loss: x.loss, p: x.p }); x = x.input; continue; }
+        if (x.kind === 'pass') { x = x.input; continue; }
+        if (x.kind === 'dio') { spc += x.loss; steps.push({ k: 'dio', node: x.node, port: x.port, loss: x.loss, n: dioN, each: con, p: x.p }); x = x.input; continue; }
+        if (x.kind === 'pon') { tx = x.p; src = { node: x.node, port: x.port }; break; }
+        if (x.link) {
+          if (x.link.link_type !== 'cordao') { const li = lengthInfo(x.link); const d = li.total / 1000 * att, f = fusN * fus; dist += d; m += li.total; spc += f; steps.push({ k: 'link', link: x.link, m: li.total, dist: d, splice: f, n: fusN, each: fus, p: x.p }); }
+          x = x.out; continue;
+        }
+        return { p: null, why: x.why || 'origem não definida' };
+      }
+      if (tx == null) return { p: null, why: 'origem não definida' };
+      return { p: top.p, tx: tx, src: src, km: m / 1000, att: att, dist: dist, splice: spc, spl: spl, steps: steps.reverse(), total: tx - dist - spc - spl };
+    }
+    /** Só o trecho do cabo: distância × atenuação + fusões (a mesma linkLoss). */
+    function budgetLink(lid) { const l = L.get(lid); if (!l || !isOptical(l) || l.link_type === 'cordao') return null; const li = lengthInfo(l); return { m: li.total, att: att, dist: li.total / 1000 * att, splice: fusN * fus, n: fusN, each: fus, loss: linkLoss(l) }; }
+
     /** Cabo: sinal que chega em cada ponta (sentido = de onde vier o sinal). */
     function linkPower(lid) {
       const l = L.get(lid); if (!l) return null;
@@ -286,7 +312,7 @@
     function status(p) { if (p == null) return 'none'; const m = p - onuMin; return m >= 3 ? 'ok' : (m >= 0 ? 'baixa' : 'abaixo'); }
 
     return { nodePower: nodePower, boxIn: (b) => boxIn(b, null), splIn: (sid) => splIn(N.get(sid)), portPower: portPower, trail: trail, linkPower: linkPower, lengthInfo: lengthInfo, line: line, linkLoss: linkLoss,
-      sourceOf: sourceOf, observations: observations, litFibers: litFibers, upstream: upstream, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
+      sourceOf: sourceOf, observations: observations, litFibers: litFibers, upstream: upstream, budget: budget, budgetLink: budgetLink, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
   }
 
   const api = { build: build, haversine: haversine, polyLen: polyLen };

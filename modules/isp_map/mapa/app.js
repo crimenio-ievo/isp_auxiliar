@@ -616,6 +616,25 @@
       <button class="btn x" data-act="close" aria-label="Fechar">×</button></div>`;
   }
   const coordLink = id => { const p = xyOf(id); return p ? `<a data-act="center" data-id="${id}" title="Centralizar no mapa">${p[0].toFixed(6)}, ${p[1].toFixed(6)}</a>` : ''; };
+  /* --- rodada 3, item 12: balanço de perdas (mesma conta do power.js; o total bate com o previsto) --- */
+  const sg = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2).replace('.', ',');
+  const kmTxt = k => k.toFixed(k >= 10 ? 1 : 2).replace('.', ',') + ' km';
+  const attTxt = a => String(+a.toFixed(3)).replace('.', ',');
+  function budgetHtml(bid) {
+    if (!S.pw || !S.pw.budget) return ''; const b = S.pw.budget(bid); if (b.p == null) return '';
+    const line = `Sai ${fmt(b.tx)} (${esc(code(b.src.node))} ${esc(b.src.port.label)}) → distância ${sg(-b.dist)} (${kmTxt(b.km)} × ${attTxt(b.att)}) → emendas/conectores ${sg(-b.splice)} → splitters ${sg(-b.spl)} → <b>previsto ${sg(b.total)} dBm</b>`;
+    const rows = b.steps.map(st => {
+      if (st.k === 'link') return `<li><i><b>${esc(lcode(st.link))}</b> · ${kmTxt(st.m / 1000)} × ${attTxt(b.att)} = ${sg(-st.dist)} · ${st.n} fusões × ${String(st.each).replace('.', ',')} = ${sg(-st.splice)}</i><span>chega ${sg(st.p)}</span></li>`;
+      if (st.k === 'dio') return `<li><i><b>${esc(code(st.node))} ${esc(st.port ? st.port.label : '')}</b> · ${st.n} conectores × ${String(st.each).replace('.', ',')} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`;
+      const box = st.node.parent_node_id != null ? N(st.node.parent_node_id) : null; const r = String((st.node.attrs_json || {}).razao || '');
+      return `<li><i><b>${esc((box ? code(box) + ' · ' : '') + code(st.node))} ${esc(r)}</b> ${esc(st.port ? st.port.label : '')} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`; }).join('');
+    return `<details class="budget"><summary><span class="bh">BALANÇO DE PERDAS</span><span class="bl">${line}</span></summary><ol><li><i><b>${esc(code(b.src.node))} ${esc(b.src.port.label)}</b> · Tx</i><span>sai ${sg(b.tx)}</span></li>${rows}</ol></details>`;
+  }
+  function budgetLinkHtml(l, lp) {
+    if (!S.pw || !S.pw.budgetLink) return ''; const b = S.pw.budgetLink(l.id); if (!b) return '';
+    const leave = lp && lp.dir && lp.leave && lp.leave.p != null ? lp.leave.p : null; const arr = lp && lp.dir ? lp.arrive.p : null;
+    return `<div class="budget"><div class="bh">BALANÇO DO TRECHO</div><div class="bl">${leave != null ? 'Entra ' + sg(leave) + ' → ' : ''}distância ${sg(-b.dist)} (${kmTxt(b.m / 1000)} × ${attTxt(b.att)}) → emendas ${sg(-b.splice)} (${b.n} × ${String(b.each).replace('.', ',')}) → <b>${arr != null ? 'chega ' + sg(arr) + ' dBm' : 'perda ' + sg(-b.loss) + ' dB'}</b></div></div>`;
+  }
   function trailHtml(bid, hiLink) {
     if (!S.pw) return ''; const steps = S.pw.trail(bid); const m = lastMeasure(bid); const avg = clientAvg(bid);
     const X = v => Math.max(0, Math.min(100, (v + 32) / 27 * 100)); const ob = S.obs;
@@ -690,7 +709,7 @@
     if (n.description) h += `<div class="sub" style="color:#1c2430;margin-top:4px">${esc(n.description)}</div>`;
     if (g) { const cap = (n.attrs_json || {}).capacity; h += `<div class="grid2" data-edit="node" data-id="${n.id}" data-rev="${n.revision}">${fld('e-cd', 'Código', n.code, null, { f: 'code' })}${fld('e-nm', 'Nome', n.name, null, { f: 'name' })}${fld('e-ds', 'Descrição', n.description || '', 'textarea', { f: 'notes', full: true })}${fld('e-lf', 'Situação', n.lifecycle, lifeOpts, { f: 'lifecycle' })}${parent ? '' : fld('e-ar', 'Área', n.area_id == null ? '' : n.area_id, areaOpts(), { f: 'area_id' })}${n.node_type === 'cto' ? fld('e-cap', 'Capacidade (portas)', cap == null ? '' : cap, [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']], { f: 'capacity' }) : ''}</div>`; }
     if (o) { const sus = Object.keys(S.obs.links).filter(k => S.obs.links[k] === n.id).map(k => lcode(Lk(k))); h += `<div class="alert">Atenção: ${dec(o.diff)} dB abaixo do previsto. Suspeito: ${esc(sus.join(', ') || 'trecho de entrada')}.</div>`; }
-    h += trailHtml(n.id);
+    h += budgetHtml(n.id) + trailHtml(n.id);
     if (pv.p == null && pv.why) h += `<div class="note muted" style="font-size:12px">Previsto não determinado: ${esc(pv.why)}.</div>`;
     h += chipsHtml('CABOS QUE SAEM DAQUI', linksOut(n.id));
     // splitters
@@ -774,6 +793,7 @@
       h += fld('e-lf', 'Situação', l.lifecycle, lifeOpts, { f: 'lifecycle' }) + '</div>';
     }
     if (S.obs.links[l.id]) h += `<div class="alert">Trecho suspeito: a caixa ${esc(code(N(S.obs.links[l.id])))} mede abaixo do previsto e a caixa anterior está normal.</div>`;
+    if (!wire && fiberLink(l)) h += budgetLinkHtml(l, lp);
     if (!wire) { const bn = l.to_node_id != null ? boxOf(l.to_node_id) : null, an = l.from_node_id != null ? boxOf(l.from_node_id) : null; const far = lp && lp.dir ? (lp.dir === 'to' ? bn : an) : (bn && isBox(bn) ? bn : an); if (far && isBox(far)) h += trailHtml(far.id, l.id); }
     const end = side => { const nid = l[side + '_node_id']; const p = lp ? (lp.dir === side ? lp.arrive.p : null) : null; return `<div class="det"><button class="l" ${nid != null ? `data-go="n:${nid}"` : ''}><b>Ponta ${side === 'from' ? 'A' : 'B'} · ${esc(portTxt(nid, l[side + '_port_id']))}</b><small>${nid == null ? 'pendente: “Editar traçado” e arraste a ponta até uma caixa' : (p != null ? 'chega com ' + fmt(p) + ' dBm (previsto)' : (lp && lp.dir && lp.dir !== side ? 'sai com ' + fmt(lp.leave ? lp.leave.p : null) + ' dBm' : 'sinal não determinado'))}</small></button>${g && nid != null && !wire ? `<button class="btn sm" data-act="ports" data-id="${l.id}">Portas</button>` : ''}</div>`; };
     h += `<div class="h">DETALHES</div>` + end('from') + end('to');
