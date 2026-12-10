@@ -300,7 +300,7 @@
   function drawScale() {
     const mpp = metersPerPx(); let sm = 10; [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].forEach(v => { if (v / mpp <= 130) sm = v; });
     $('#scale-bar').style.width = Math.round(sm / mpp) + 'px'; $('#scale-txt').textContent = sm >= 1000 ? (sm / 1000) + ' km' : sm + ' m';
-    $('#zoom-pct').textContent = 'z' + zoomLevel().toFixed(1).replace('.', ',');
+    $('#zoombox').title = 'Zoom ' + zoomLevel().toFixed(1).replace('.', ',');
   }
 
   /* ================= ferramentas (barra esquerda) ================= */
