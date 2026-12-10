@@ -21,12 +21,15 @@ const context = vm.createContext({
     cepInput: null, contractCommercialForm: null,
     updatePlanOptions() {}, updateGeoMapButton() {},
     localDraftSaves: new WeakMap(), autosaveTimer: null,
+    maybeAutoCaptureGeolocation() {}, getPhotoItems: () => [], photoUploader: null, photoCount: null,
+    focusFieldOnSubmit() {},
     document: {createElement: () => ({setAttribute() {}, focus() {this.focused = true;}})},
 });
 for (const name of ['safeJsonParse', 'getDraftStorageKey', 'isDraftSecurityField',
     'sanitizeLocalDraft', 'readDraftStorage', 'writeDraftStorage', 'collectFormState',
     'applyDraftToField', 'restoreDraftToForm', 'getFormUploadSizeError',
-    'showLocalDraftStatus', 'saveDraftFromForm', 'wireDraftSubmit']) {
+    'showLocalDraftStatus', 'collectFileState', 'saveDraftFromForm', 'scheduleDraftSave',
+    'clearDraftStorageKeys', 'wireAutosave']) {
     vm.runInContext(loadFunction(name), context);
 }
 (async () => {
@@ -70,76 +73,92 @@ for (const name of ['safeJsonParse', 'getDraftStorageKey', 'isDraftSecurityField
     assert.equal(context.getFormUploadSizeError(uploadForm), '');
     uploadForm.querySelector = () => ({});
     assert.match(context.getFormUploadSizeError(uploadForm), /Aguarde/);
-    function submitFixture() {
+    // O rascunho local NUNCA pode cancelar nem adiar o envio: o submit original segue sozinho.
+    const realCollectFileState = context.collectFileState;
+    function submitFixture(files = {}) {
         const handlers = [];
         const target = {dataset: {draftKey: 'submit-test'}, elements: [
             {name: 'nome_completo', type: 'text', value: 'Antes'},
             {name: 'assinatura_cliente', type: 'hidden', value: 'assinatura-sintética'},
-        ], nativeSubmits: 0, status: null, reject: false,
-        querySelector: () => target.status,
+        ], status: null, requestSubmitCalls: 0, fields: [], checkValidity: () => true,
+        querySelector: (selector) => (String(selector).includes('data-local-draft-status') ? target.status : null),
+        querySelectorAll: () => [],
         prepend: (status) => {target.status = status;},
-        addEventListener: (type, handler) => handlers.push(handler),
-        requestSubmit(submitter) {
-            const event = target.event(submitter);
-            handlers.forEach((handler) => handler(event));
-            if (!event.defaultPrevented) target.nativeSubmits++;
+        addEventListener: (type, handler, capture) => handlers.push({type, handler, capture}),
+        requestSubmit() { target.requestSubmitCalls++; },
+        // Dispara o evento submit como o navegador: sincronamente, em todos os listeners.
+        submit() {
+            const event = {type: 'submit', defaultPrevented: false, preventDefault() {this.defaultPrevented = true;}};
+            handlers.filter((h) => h.type === 'submit').forEach((h) => h.handler(event));
+            return event;
         },
-        event: (submitter) => ({submitter, defaultPrevented: target.reject,
-            preventDefault() {this.defaultPrevented = true;}}),
-        dispatch() {return Promise.all(handlers.map((handler) => handler(target.event())));},
         };
-        context.wireDraftSubmit(target);
+        context.collectFileState = async () => files;
+        context.wireAutosave(target);
         return target;
     }
+    function cancelers(source) {
+        // Nenhum listener de submit do fluxo de rascunho pode chamar preventDefault ou requestSubmit.
+        const body = loadFunction('wireAutosave');
+        const idx = body.indexOf("form.addEventListener('submit', () => {");
+        assert.ok(idx > -1, 'Listener de submit do rascunho existe.');
+        return body.slice(idx, body.indexOf('});', idx));
+    }
+    const draftListener = cancelers();
+    assert.ok(!/preventDefault|requestSubmit|\.submit\(|await /.test(draftListener), 'Listener do rascunho não cancela, reenvia nem espera.');
+    assert.ok(!/function wireDraftSubmit/.test(source), 'Portão wireDraftSubmit removido.');
+
     let releaseFiles;
     let reads = 0;
-    context.collectFileState = () => {reads++; return new Promise((resolve) => {releaseFiles = resolve;});};
     const submitting = submitFixture();
-    const first = submitting.dispatch();
-    await Promise.resolve(); await Promise.resolve();
-    assert.equal(submitting.nativeSubmits, 0, 'Não pode navegar durante FileReader.');
-    await submitting.dispatch();
-    assert.equal(reads, 1, 'Clique duplo não inicia outro envio.');
+    context.collectFileState = () => {reads++; return new Promise((resolve) => {releaseFiles = resolve;});};
+    const evt = submitting.submit();
+    assert.equal(evt.defaultPrevented, false, 'Submit não é cancelado enquanto os arquivos são lidos.');
+    assert.equal(submitting.requestSubmitCalls, 0, 'Nenhum requestSubmit é necessário.');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads, 1, 'O rascunho é salvo em paralelo ao envio.');
     submitting.elements[0].value = 'Durante leitura';
     releaseFiles({'fotos_instalacao[]': [{dataUrl: 'data:image/jpeg;base64,AA=='}]});
-    await first;
-    assert.equal(submitting.nativeSubmits, 1);
+    await new Promise((resolve) => setImmediate(resolve));
     const saved = JSON.parse(storage.get('submit-test'));
-    assert.equal(saved.nome_completo, 'Durante leitura');
     assert.equal(saved.assinatura_cliente, 'assinatura-sintética');
     assert.ok(saved.__files);
-    context.collectFileState = async () => ({});
-    const invalid = submitFixture();
-    invalid.reject = true;
-    await invalid.dispatch();
-    assert.equal(invalid.nativeSubmits, 0, 'Validador existente continua impedindo envio.');
+
+    // Quota cheia: aviso neutro (sem alerta vermelho) e o envio não é cancelado.
     const quota = submitFixture();
     const originalSet = context.window.localStorage.setItem;
     context.window.localStorage.setItem = () => {throw new Error('QuotaExceededError');};
-    await quota.dispatch();
-    assert.equal(quota.nativeSubmits, 1, 'Falha de quota não bloqueia o envio ao servidor.');
-    assert.match(quota.status.textContent, /Falha ao salvar/, 'Alerta de quota continua visível.');
+    const quotaEvent = quota.submit();
+    await new Promise((resolve) => setImmediate(resolve));
     context.window.localStorage.setItem = originalSet;
-    await quota.dispatch();
-    assert.equal(quota.nativeSubmits, 2, 'Com armazenamento disponível o envio segue normal.');
-    // Navegador sem requestSubmit (ex.: Safari < 16): usa o submit() nativo.
-    context.HTMLFormElement = {prototype: {submit() { this.nativeSubmits++; }}};
-    const legacy = submitFixture();
-    delete legacy.requestSubmit;
-    await legacy.dispatch();
-    assert.equal(legacy.nativeSubmits, 1, 'Sem requestSubmit o formulário ainda é enviado.');
-    assert.match(legacy.status.textContent, /Rascunho salvo/);
-    const legacyQuota = submitFixture();
-    delete legacyQuota.requestSubmit;
-    context.window.localStorage.setItem = () => {throw new Error('QuotaExceededError');};
-    await legacyQuota.dispatch();
-    context.window.localStorage.setItem = originalSet;
-    assert.equal(legacyQuota.nativeSubmits, 1, 'Sem requestSubmit e com quota cheia o envio segue.');
-    const legacyInvalid = submitFixture();
-    delete legacyInvalid.requestSubmit;
-    legacyInvalid.reject = true;
-    await legacyInvalid.dispatch();
-    assert.equal(legacyInvalid.nativeSubmits, 0, 'Sem requestSubmit, validador que cancela continua impedindo.');
+    assert.equal(quotaEvent.defaultPrevented, false, 'Quota cheia não bloqueia o envio.');
+    assert.ok(quota.status, 'O aviso do rascunho local aparece.');
+    assert.doesNotMatch(String(quota.status.className), /alert--error/, 'Falha automática do rascunho não usa o alerta vermelho.');
+    assert.notEqual(quota.status.getAttribute?.('role'), 'alert');
+    assert.match(quota.status.textContent, /não impede o envio/);
+    assert.doesNotMatch(quota.status.textContent, /reduza as fotos/);
+    // Leitura de arquivo que falha também não cancela.
+    const readFail = submitFixture();
+    context.collectFileState = async () => {throw new Error('FileReader falhou');};
+    const failEvent = readFail.submit();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(failEvent.defaultPrevented, false, 'Erro ao ler fotos não bloqueia o envio.');
+    // Navegador sem requestSubmit e sem HTMLFormElement: nada no fluxo depende deles.
+    delete readFail.requestSubmit;
+    assert.equal(readFail.submit().defaultPrevented, false);
+
+    // Autosave ignora campos de arquivo ainda em compressão (evita ler a foto original gigante).
+    context.collectFileState = realCollectFileState;
+    function fileInput(name, processing) {
+        const input = {type: 'file', name, files: [new Blob(['x'])], dataset: processing ? {photoProcessing: '1'} : {}};
+        return input;
+    }
+    const FileReaderReal = global.FileReader;
+    context.FileReader = class { readAsDataURL() { this.result = 'data:image/jpeg;base64,AA=='; setImmediate(() => this.onload()); } };
+    const processingForm = {querySelectorAll: () => [fileInput('fotos_instalacao[]', true), fileInput('outra[]', false)]};
+    const state = await context.collectFileState(processingForm);
+    assert.deepEqual(Object.keys(state), ['outra[]'], 'Campo em compressão fica fora do autosave.');
+    assert.equal(FileReaderReal === context.FileReader, false);
     let activeReads = 0;
     let maxReads = 0;
     context.collectFileState = async () => {
@@ -150,5 +169,5 @@ for (const name of ['safeJsonParse', 'getDraftStorageKey', 'isDraftSecurityField
     assert.equal(maxReads, 1, 'Autosave e submit são serializados por formulário.');
     console.log('OK: rascunhos antigos/novos preservam tokens do servidor e excluem credenciais.');
     console.log('OK: 3 fotos, limites por arquivo/POST, assinatura grande e compressão pendente.');
-    console.log('OK: submit aguarda arquivos, preserva assinatura, respeita validação, bloqueia clique duplo; quota cheia exibe alerta sem bloquear o envio; sem requestSubmit usa submit nativo; salvamentos serializados.');
+    console.log('OK: o rascunho local nunca cancela nem adia o envio (nem com quota cheia ou erro de leitura); falha automática vira aviso neutro; campos em compressão ficam fora do autosave; salvamentos serializados.');
 })().catch((error) => {console.error(error); process.exitCode = 1;});

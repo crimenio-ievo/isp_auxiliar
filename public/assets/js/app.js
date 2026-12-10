@@ -289,7 +289,7 @@ function writeDraftStorage(form, payload) {
     try {
         window.localStorage.setItem(key, JSON.stringify(sanitizeLocalDraft(payload)));
     } catch (error) {
-        throw new Error('Não foi possível salvar o rascunho neste navegador: armazenamento cheio ou indisponível. Os dados continuam nesta página. Libere espaço ou reduza as fotos e tente novamente.');
+        throw new Error('Rascunho local indisponível: armazenamento cheio ou bloqueado.');
     }
 }
 
@@ -684,6 +684,11 @@ async function collectFileState(form) {
             continue;
         }
 
+        // Ainda guarda a foto original (sem compressão); a compressão agenda o próprio salvamento ao terminar.
+        if (input.dataset.photoProcessing === '1') {
+            continue;
+        }
+
         const items = [];
 
         for (const file of Array.from(input.files)) {
@@ -725,55 +730,12 @@ async function saveDraftFromForm(form) {
             writeDraftStorage(form, payload);
             showLocalDraftStatus(form, 'Rascunho salvo neste navegador.');
         } catch (error) {
-            showLocalDraftStatus(form, 'Falha ao salvar o rascunho local. Libere espaço ou reduza as fotos e tente novamente. Os dados continuam nesta página.', true);
+            showLocalDraftStatus(form, 'O rascunho não coube neste navegador (fotos grandes). Isso não impede o envio: os dados e as fotos desta página serão enviados normalmente.');
             throw error;
         }
     });
     localDraftSaves.set(form, saving);
     return saving;
-}
-
-function wireDraftSubmit(form) {
-    let pending = false;
-    let saved = false;
-    // Registrado depois dos validadores existentes; requestSubmit os executa novamente.
-    // O rascunho local é só conveniência: se falhar (quota cheia, armazenamento
-    // indisponível), o alerta continua visível, mas o envio ao servidor segue.
-    // O servidor já guarda rascunho e fotos desde o primeiro passo.
-    form.addEventListener('submit', async (event) => {
-        if (event.defaultPrevented || saved) {
-            return;
-        }
-        event.preventDefault();
-        if (pending) {
-            return;
-        }
-        pending = true;
-        const submitter = event.submitter;
-        try {
-            if (autosaveTimer) {
-                window.clearTimeout(autosaveTimer);
-            }
-            try {
-                await saveDraftFromForm(form);
-            } catch (error) {
-                // Alerta já exibido por saveDraftFromForm; não bloqueia o envio.
-            }
-            saved = true;
-            if (typeof form.requestSubmit === 'function') {
-                form.requestSubmit(submitter || undefined);
-            } else {
-                // Sem requestSubmit (ex.: Safari anterior ao iOS 16). O submit() nativo
-                // não reemite o evento; os validadores já aprovaram este mesmo envio.
-                HTMLFormElement.prototype.submit.call(form);
-            }
-        } catch (error) {
-            form.querySelector('[data-local-draft-status]')?.focus();
-        } finally {
-            saved = false;
-            pending = false;
-        }
-    });
 }
 
 function clearDraftStorageAndServer(form) {
@@ -960,6 +922,12 @@ function wireAutosave(form) {
             window.location.href = buildAppUrl('/clientes/novo');
         });
     }
+
+    // O rascunho local é só conveniência: nunca cancela nem adia o envio ao servidor.
+    // O salvamento corre em paralelo e qualquer falha dele é ignorada aqui.
+    form.addEventListener('submit', () => {
+        saveDraftFromForm(form).catch(() => {});
+    });
 
     const focusFieldOnSubmit = (field) => {
         if (!field) {
@@ -4454,5 +4422,3 @@ document.querySelectorAll('[data-network-search]').forEach((form) => {
     document.addEventListener('click', (event) => { if (!form.contains(event.target)) { generation++; list.hidden = true; } });
 });
 
-// Após os demais listeners para respeitar aceite, assinatura e validação de campos.
-autosaveForms.forEach((form) => wireDraftSubmit(form));
