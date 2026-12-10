@@ -14,7 +14,7 @@
   const ABNT = [['verde', '#16a34a'], ['amarelo', '#facc15'], ['branco', '#ffffff'], ['azul', '#2563eb'], ['vermelho', '#dc2626'], ['violeta', '#7c3aed'], ['marrom', '#8b5a2b'], ['rosa', '#ec4899'], ['preto', '#111111'], ['cinza', '#9ca3af'], ['laranja', '#f97316'], ['aqua', '#22d3ee']];
   const LIGHT = ['amarelo', 'branco', 'aqua'];
   const BAL = ['1x2', '1x4', '1x8', '1x16', '1x32', '1x64'], UNB = ['1/99', '2/98', '5/95', '10/90', '15/85', '20/80', '25/75', '30/70', '35/65', '40/60', '45/55', '50/50'];
-  const BW = 230, HEAD = 52, ROW = 28, SW = 110;
+  const BW = 230, HEAD = 52, ROW = 28, SW = 110, SPL_L = 60, SPL_R = 118;
   let D = null;
 
   const css = `
@@ -43,8 +43,10 @@
   .dgbox .spl .lb{position:absolute;left:0;top:-22px;white-space:nowrap;font-size:11px;font-weight:700;color:#6d28d9}
   .dgbox .spl .ra{position:absolute;left:30px;font-size:13px;font-weight:700;color:#6d28d9}
   .dgbox .spl .din{position:absolute;left:-58px;width:50px;text-align:right;font-size:11px;font-weight:700;color:#0e7490}
-  .dgbox .spl .dout{position:absolute;left:${SW + 14}px;font-size:10.5px;font-weight:700;padding:0 3px;border-radius:3px;background:rgba(255,255,255,.9);color:#0e7490;white-space:nowrap}
-  .dgbox .dgpin{position:absolute;pointer-events:auto;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;border:2px solid #1c2430;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
+  .dgbox .spl polygon{fill:#f3e8ff;stroke:#6d28d9}.dgbox .spl.sel polygon{stroke:#127a5b}
+  .dgbox .spl .ol{position:absolute;left:${SW + 16}px;max-width:${SPL_R - 18}px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:12px;color:#5f6672}
+  .dgbox .spl .ol b{color:#1c2430;font-weight:800}.dgbox .spl .ol i{font-style:normal;font-weight:700;color:#0e7490}.dgbox .spl .ol em{display:inline-block;width:8px;height:8px;border-radius:999px;border:1px solid #1c2430;margin-right:3px;vertical-align:-1px}
+  .dgbox .dgpin{position:absolute;pointer-events:auto;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:2px solid #1c2430;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
   .dgbox .dgpin.free{border-style:dashed;border-color:#9aa1ab}.dgbox .dgpin:hover{box-shadow:0 0 0 3px rgba(18,122,91,.35)}
   .dgbox svg.ln{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}.dgbox svg.ln path.hit{pointer-events:stroke;cursor:pointer}
   .dgbox .mkr{position:absolute;padding:0;background:#fff;cursor:pointer;z-index:4}
@@ -131,7 +133,7 @@
   /* ================= geometria ================= */
   // Colunas: cabos que chegam | splitters (um nível de cascata por coluna) | cabos que saem e portas de atendimento.
   // PAD: folga mínima entre blocos, para caber o trecho reto do pino e um corredor de linhas
-  const GAPC = 120, GAPV = 44, PAD = 44, SPL_L = 60, SPL_R = 118;
+  const GAPC = 120, GAPV = 44, PAD = 44;
   const boxSetIds = () => [D.box.id].concat(splKids().map(s => s.id));
   /** Sentido do cabo nesta caixa pelo sinal calculado: 'in' (chega), 'out' (sai) ou null (não determinado). */
   function cableDir(l) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; if (!lp || !lp.dir) return null; const mine = boxSetIds().indexOf(l.from_node_id) >= 0 ? 'from' : 'to'; return lp.dir === mine ? 'in' : 'out'; }
@@ -166,7 +168,7 @@
     const cables = D.cables.slice().sort(byCode).map(l => { const fo = Math.max(1, Math.min(l.fiber_count || 1, 144)); return { key: 'c:' + l.id, kind: 'cable', l: l, w: BW, h: HEAD + fo * ROW + 8, rows: fo, dir: cableDir(l) }; });
     const fo = portsOf(D.box.id).filter(p => p.port_role === 'fo');
     const ports = fo.length ? { key: 'p:box', kind: 'ports', w: BW, h: HEAD + fo.length * ROW + 8, rows: fo.length, ports: fo } : null;
-    const spls = D.splitters.map(s => { const nOut = outsOf(s.razao); return { key: s.key, kind: 'spl', s: s, w: SW, h: Math.max(2, nOut) * ROW + 20, nOut: nOut }; });
+    const spls = D.splitters.map(s => { const nOut = outsOf(s.razao); return { key: s.key, kind: 'spl', s: s, w: SW, h: 48 + (nOut - 1) * splGap(s.razao), nOut: nOut }; });
     const all = cables.concat(ports ? [ports] : [], spls);
     const placed = [];
     // 1) posições gravadas (arrastadas pelo usuário) primeiro
@@ -198,9 +200,14 @@
   /** Distância vertical do topo do bloco até o pino. */
   function pinOff(b, ep) {
     if (ep.t === 'f') return HEAD + (ep.f - 1) * ROW + ROW / 2;
-    if (ep.t === 'sp') return ep.r === 'in' ? b.h / 2 : 10 + (ep.n - 1) * ROW + ROW / 2;
+    if (ep.t === 'sp') return ep.r === 'in' ? b.h / 2 : 24 + (ep.n - 1) * splGap(b.s.razao);
     const i = b.ports.findIndex(p => p.id === ep.p); return HEAD + Math.max(0, i) * ROW + ROW / 2;
   }
+  /** Distância entre saídas: o desbalanceado ganha mais espaço para "1 · 20 %". */
+  const splGap = r => /^1x/.test(r) ? ROW : 2 * ROW;
+  /** % da saída n do desbalanceado (coerente com splLossLocal: saída 1 = primeiro número da razão). */
+  const outPct = (r, n) => { const m = /^(\d+)\/(\d+)$/.exec(r || ''); return m ? +m[n === 1 ? 1 : 2] : null; };
+  const pctRole = p => p < 50 ? 'derivação' : (p > 50 ? 'passagem' : 'divisão igual');
   const outsOf = r => /^1x(\d+)$/.test(r) ? +/^1x(\d+)$/.exec(r)[1] : 2;
   function pinXY(ep, B) {
     if (ep.t === 'f') { const b = B.find(x => x.key === 'c:' + ep.l); if (!b || b.x == null) return null; return [b.right ? b.x : b.x + BW, b.y + pinOff(b, ep)]; }
@@ -301,8 +308,15 @@
   const otherEnd = (c, ep) => epKey(c.a) === epKey(ep) ? c.b : c.a;
   function epLabel(ep) {
     if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); const c = ABNT[(ep.f - 1) % 12]; return (l ? l.code : 'cabo') + ' · F' + ep.f + ' ' + c[0] + ((l && l.fiber_count > 12) ? ' (tubo ' + Math.ceil(ep.f / 12) + ')' : ''); }
-    if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); const r = s ? s.razao : ''; return (s ? s.code : 'SP') + ' · ' + (ep.r === 'in' ? 'entrada' : (/^1x/.test(r) ? 'saída ' + ep.n : 'saída ' + (ep.n === 1 ? r.split('/')[0] : r.split('/')[1]) + '%')); }
+    if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); const r = s ? s.razao : ''; const pc = outPct(r, ep.n); return (s ? s.code : 'SP') + ' · ' + (ep.r === 'in' ? 'entrada' : 'saída ' + ep.n + (pc == null ? '' : ' · ' + pc + ' % (' + pctRole(pc) + ')')); }
     const p = P(ep.p); return D.box.code + ' · ' + (p ? p.label : 'porta');
+  }
+
+  /** Rótulo curto do outro lado de uma ligação (ao lado da saída do splitter), com a cor da fibra quando houver. */
+  function shortLabel(ep) {
+    if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); return [(l ? l.code : 'cabo') + ' F' + ep.f, ABNT[(ep.f - 1) % 12][1]]; }
+    if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); return [(s ? s.code : 'SP') + (ep.r === 'in' ? ' E' : ' S' + ep.n), null]; }
+    const p = P(ep.p); return [(D.box.code || '') + ' P' + (p ? p.port_num : '?'), null];
   }
 
   /* ================= potência local (estimada, inclui o que não foi salvo) ================= */
@@ -390,10 +404,14 @@
   function drawBlock(b) {
     const sel = D.sel && D.sel.k === 'b' && D.sel.key === b.key;
     if (b.kind === 'spl') {
-      const s = b.s, h = b.h; const pin = pinPower({ t: 'sp', s: s.key, r: 'in', n: 1 });
-      let outs = ''; for (let n = 1; n <= b.nOut; n++) { const p = pinPower({ t: 'sp', s: s.key, r: 'out', n: n }); outs += `<span class="dout" style="top:${10 + (n - 1) * ROW + 6}px">${fmt(p)}</span>`; }
-      return `<div class="spl" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${h}px"><svg width="${SW}" height="${h}"><polygon points="0,${h / 2 - 12} ${SW},0 ${SW},${h} 0,${h / 2 + 12}" fill="#f3e8ff" stroke="${sel ? '#127a5b' : '#6d28d9'}" stroke-width="${sel ? 3 : 2}" stroke-linejoin="round"/></svg>
-        <span class="lb">${esc(s.code)} · ${/^1x/.test(s.razao) ? 'balanceado' : 'desbalanceado'}</span><span class="ra" style="top:${h / 2 - 9}px">${esc(s.razao)}</span><span class="din" style="top:${h / 2 - 22}px">${fmt(pin)}</span>${outs}</div>`;
+      const s = b.s, h = b.h; const pin = pinPower({ t: 'sp', s: s.key, r: 'in', n: 1 }); const bal = /^1x/.test(s.razao);
+      let outs = ''; for (let n = 1; n <= b.nOut; n++) {
+        const ep = { t: 'sp', s: s.key, r: 'out', n: n }; const p = pinPower(ep); const y = pinOff(b, ep); const pc = outPct(s.razao, n); const c = connOf(ep);
+        outs += `<span class="ol up" style="top:${y - 14}px" title="${esc(epLabel(ep))}">${pc == null ? '' : `<b>${n} · ${pc} %</b> `}<i>${fmt(p)}</i></span>`;
+        if (c) { const o = shortLabel(otherEnd(c, ep)); outs += `<span class="ol dn" style="top:${y + 2}px">${o[1] ? `<em style="background:${o[1]}"></em>` : ''}${esc(o[0])}</span>`; }
+      }
+      return `<div class="spl ${bal ? 'bal' : 'unb'}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${h}px"><svg width="${SW}" height="${h}"><polygon points="0,${h / 2 - 12} ${SW},0 ${SW},${h} 0,${h / 2 + 12}" stroke-width="${sel ? 3 : 2}" stroke-linejoin="round"/></svg>
+        <span class="lb">${esc(s.code)} · ${esc(s.razao)} ${bal ? 'balanceado' : 'desbalanceado'}</span><span class="ra" style="top:${h / 2 - 9}px">${esc(s.razao)}</span><span class="din" style="top:${h / 2 - 22}px">${fmt(pin)}</span>${outs}</div>`;
     }
     if (b.kind === 'ports') {
       return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px"><div class="bh"><span>CLIENTES</span><b>${esc(D.box.code)}</b><div>Portas de atendimento (${b.ports.length})</div></div>`
@@ -409,7 +427,7 @@
     const pin = (ep, xy, txt, col) => { const c = connOf(ep); const light = col && LIGHT.indexOf(col[0]) >= 0; s += `<button class="dgpin${c || D.cablePorts.some(cp => epKey(cp.end) === epKey(ep)) ? '' : ' free'}" data-pin='${esc(JSON.stringify(ep))}' title="${esc(epLabel(ep) + (c ? ' · ligado em ' + epLabel(otherEnd(c, ep)) : ' · livre'))}" style="left:${xy[0]}px;top:${xy[1]}px;background:${col ? col[1] : '#fff'};color:${col && !light ? '#fff' : '#1c2430'}">${txt}</button>`; };
     B.forEach(b => {
       if (b.kind === 'cable') for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: b.l.id, f: f }; pin(ep, pinXY(ep, B), f, ABNT[(f - 1) % 12]); }
-      else if (b.kind === 'spl') { pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), '', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
+      else if (b.kind === 'spl') { pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), 'E', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
       else b.ports.forEach(p => { const ep = { t: 'p', p: p.id }; pin(ep, pinXY(ep, B), p.port_num, null); });
     });
     return s;
