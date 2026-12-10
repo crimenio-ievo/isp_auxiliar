@@ -5,7 +5,10 @@
  * Regras (decisão 6 do PLANO §12; parâmetros vêm de GET /api/mapa → data.power, nunca fixos aqui):
  *  - PON: Tx da porta (attrs.tx_dbm) ou o padrão da OLT (attrs.tx_padrao_dbm). Sem Tx → "não determinado".
  *  - DIO: a porta passa o sinal do cordão interno para o cabo externo, perdendo dio_connectors × connector_db.
- *  - Cabo: comprimento (manual ou traçado × (1+folga) + reservas) × atenuação + fusions_per_cable × fusion_db.
+ *  - Cabo: comprimento (manual ou traçado × (1+folga) + reservas) × atenuação + fusões nas pontas: cada ponta real vale
+ *    metade de fusions_per_cable × fusion_db (padrão: 1 fusão por ponta). Rodada 4, item 3: ponta de SANGRIA (attrs_json
+ *    sangria_from|sangria_to = caixa, gravado pela sangria; cadastro anterior: a caixa tem ligação 'passante' do cabo)
+ *    vale 0 quando a fibra passa direto; a fibra que entra no splitter da caixa de sangria conta a fusão.
  *    Cordão (link_type 'cordao') não soma perda.
  *  - Splitter: entrada (spl_in) → saída (spl_out) com a perda do catálogo; desbalanceado: saída de menor % =
  *    derivação, a outra = passagem. Cascata por porta = cordão de spl_out para spl_in de outro splitter.
@@ -66,6 +69,13 @@
       if (l.link_type === 'cordao') return 0;
       return lengthInfo(l).total / 1000 * att + fusN * fus;
     }
+    const fusEnd = fusN / 2;
+    /** Ponta `end` do cabo é ponto de sangria (a fibra pode passar direto pela caixa)? */
+    function sangEnd(l, end) {
+      const nid = l[end + '_node_id']; if (nid == null) return false; const b = boxOf(nid); if (!b || !isBox(b)) return false;
+      const mk = (l.attrs_json || {})['sangria_' + end]; if (mk != null && mk !== '') return +mk === b.id;
+      return (FCB.get(b.id) || []).some(fc => fc.splice === 'passante' && (fc.a_link_id === l.id || fc.b_link_id === l.id));
+    }
     function boxOf(nid) { let n = N.get(nid), g = 0; while (n && !isBox(n) && !isSite(n) && n.parent_node_id != null && g++ < 6) n = N.get(n.parent_node_id); return n || null; }
 
     /** Perda do splitter na saída (porta). */
@@ -85,14 +95,17 @@
     const busy = new Set(), memo = new Map();
     const better = (a, b) => (!b || b.p == null) ? a : (!a || a.p == null) ? b : (a.p >= b.p ? a : b);
 
-    /** Sinal que chega na ponta `side` do link L (vindo da outra ponta). */
-    function arrival(l, side) {
+    /** Sinal que chega na ponta `side` do link L (vindo da outra ponta). pass = a fibra segue direto (passante) depois dessa ponta. */
+    function arrival(l, side, pass) {
       if (!isOptical(l)) return { p: null, why: 'ligação não óptica' };
       const o = side === 'from' ? 'to' : 'from'; const on = l[o + '_node_id'];
       if (on == null) return { p: null, why: (l.code || 'cabo') + ' com ponta solta' };
       const out = outPower(on, l[o + '_port_id'], l.id);
       if (out.p == null) return { p: null, why: out.why, link: l, out: out };
-      return { p: out.p - linkLoss(l), link: l, side: side, out: out, loss: linkLoss(l) };
+      if (l.link_type === 'cordao') return { p: out.p, link: l, side: side, out: out, loss: 0, nf: 0, dist: 0 };
+      const nf = (out.kind === 'pass' && l[o + '_port_id'] == null && sangEnd(l, o) ? 0 : fusEnd) + (pass && sangEnd(l, side) ? 0 : fusEnd);
+      const dist = lengthInfo(l).total / 1000 * att, loss = dist + nf * fus;
+      return { p: out.p - loss, link: l, side: side, out: out, loss: loss, nf: nf, dist: dist };
     }
     /** Sinal que SAI do nó pela porta (ou pela caixa, sem porta) para dentro do link `via`. */
     function outPower(nid, pid, via) {
@@ -131,17 +144,17 @@
       return { p: null, why: (n.code || n.name) + ' não é fonte óptica' };
     }
     /** Sinal na entrada do splitter. */
-    function splIn(s) {
+    function splIn(s, pass) {
       const inp = (portsOf.get(s.id) || []).find(p => p.port_role === 'spl_in');
       if (!inp) return { p: null, why: (s.code || 'splitter') + ' sem porta de entrada' };
-      let best = null; (linksOfPort.get(inp.id) || []).forEach(e => { best = better(arrival(e.l, e.side), best); });
+      let best = null; (linksOfPort.get(inp.id) || []).forEach(e => { best = better(arrival(e.l, e.side, pass), best); });
       return best || { p: null, why: (s.code || 'splitter') + ': entrada sem ligação' };
     }
     /** Sinal que chega na caixa (cabo passante ou na entrada de um splitter dela). */
     function boxIn(bid, exclude) {
       let best = null;
-      (linksOfNode.get(bid) || []).forEach(e => { if (e.l.id !== exclude && e.port == null && isOptical(e.l) && e.l.link_type !== 'cordao') best = better(arrival(e.l, e.side), best); });
-      (kids.get(bid) || []).forEach(k => { if (k.node_type === 'splitter') { const r = splIn(k); if (r && r.p != null && r.link && r.link.link_type !== 'cordao') best = better(r, best); } });
+      (linksOfNode.get(bid) || []).forEach(e => { if (e.l.id !== exclude && e.port == null && isOptical(e.l) && e.l.link_type !== 'cordao') best = better(arrival(e.l, e.side, true), best); });
+      (kids.get(bid) || []).forEach(k => { if (k.node_type === 'splitter') { const r = splIn(k, true); if (r && r.p != null && r.link && r.link.link_type !== 'cordao') best = better(r, best); } });
       return best || { p: null, why: 'caixa sem cabo de chegada com sinal' };
     }
 
@@ -229,7 +242,7 @@
         if (x.kind === 'dio') { spc += x.loss; steps.push({ k: 'dio', node: x.node, port: x.port, loss: x.loss, n: dioN, each: con, p: x.p }); x = x.input; continue; }
         if (x.kind === 'pon') { tx = x.p; src = { node: x.node, port: x.port }; break; }
         if (x.link) {
-          if (x.link.link_type !== 'cordao') { const li = lengthInfo(x.link); const d = li.total / 1000 * att, f = fusN * fus; dist += d; m += li.total; spc += f; steps.push({ k: 'link', link: x.link, m: li.total, dist: d, splice: f, n: fusN, each: fus, p: x.p }); }
+          if (x.link.link_type !== 'cordao') { const li = lengthInfo(x.link); const d = x.dist != null ? x.dist : li.total / 1000 * att, nf = x.nf != null ? x.nf : fusN, f = nf * fus; dist += d; m += li.total; spc += f; steps.push({ k: 'link', link: x.link, m: li.total, dist: d, splice: f, n: nf, each: fus, p: x.p }); }
           x = x.out; continue;
         }
         return { p: null, why: x.why || 'origem não definida' };
@@ -238,15 +251,17 @@
       return { p: top.p, tx: tx, src: src, km: m / 1000, att: att, dist: dist, splice: spc, spl: spl, steps: steps.reverse(), total: tx - dist - spc - spl };
     }
     /** Só o trecho do cabo: distância × atenuação + fusões (a mesma linkLoss). */
-    function budgetLink(lid) { const l = L.get(lid); if (!l || !isOptical(l) || l.link_type === 'cordao') return null; const li = lengthInfo(l); return { m: li.total, att: att, dist: li.total / 1000 * att, splice: fusN * fus, n: fusN, each: fus, loss: linkLoss(l) }; }
+    function budgetLink(lid) { const l = L.get(lid); if (!l || !isOptical(l) || l.link_type === 'cordao') return null; const li = lengthInfo(l); const lp = linkPower(lid); const a = lp && lp.dir && lp.arrive.nf != null ? lp.arrive : null; const nf = a ? a.nf : fusN, dist = li.total / 1000 * att;
+      return { m: li.total, att: att, dist: dist, splice: nf * fus, n: nf, each: fus, loss: dist + nf * fus }; }
 
     /** Cabo: sinal que chega em cada ponta (sentido = de onde vier o sinal). */
     function linkPower(lid) {
       const l = L.get(lid); if (!l) return null;
-      const atTo = l.to_node_id != null ? arrival(l, 'to') : { p: null }, atFrom = l.from_node_id != null ? arrival(l, 'from') : { p: null };
+      const atTo = l.to_node_id != null ? arrival(l, 'to', l.to_port_id == null) : { p: null }, atFrom = l.from_node_id != null ? arrival(l, 'from', l.from_port_id == null) : { p: null };
       // sinal só "chega" numa ponta se não for o próprio cabo alimentando de volta: escolhe a ponta com sinal maior vindo do outro lado
       const dir = atTo.p != null && (atFrom.p == null || atTo.p >= atFrom.p) ? 'to' : (atFrom.p != null ? 'from' : null);
-      return { dir: dir, arrive: dir === 'to' ? atTo : (dir === 'from' ? atFrom : { p: null, why: atTo.why || atFrom.why }), leave: dir ? (dir === 'to' ? atTo.out : atFrom.out) : null, length: lengthInfo(l), loss: isOptical(l) ? linkLoss(l) : null };
+      const arrive = dir === 'to' ? atTo : (dir === 'from' ? atFrom : { p: null, why: atTo.why || atFrom.why });
+      return { dir: dir, arrive: arrive, leave: dir ? (dir === 'to' ? atTo.out : atFrom.out) : null, length: lengthInfo(l), loss: isOptical(l) ? (arrive.loss != null ? arrive.loss : linkLoss(l)) : null };
     }
 
     /**
@@ -312,7 +327,7 @@
     function status(p) { if (p == null) return 'none'; const m = p - onuMin; return m >= 3 ? 'ok' : (m >= 0 ? 'baixa' : 'abaixo'); }
 
     return { nodePower: nodePower, boxIn: (b) => boxIn(b, null), splIn: (sid) => splIn(N.get(sid)), portPower: portPower, trail: trail, linkPower: linkPower, lengthInfo: lengthInfo, line: line, linkLoss: linkLoss,
-      sourceOf: sourceOf, observations: observations, litFibers: litFibers, upstream: upstream, budget: budget, budgetLink: budgetLink, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
+      sourceOf: sourceOf, observations: observations, litFibers: litFibers, upstream: upstream, budget: budget, budgetLink: budgetLink, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, sangEnd: sangEnd, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
   }
 
   const api = { build: build, haversine: haversine, polyLen: polyLen };

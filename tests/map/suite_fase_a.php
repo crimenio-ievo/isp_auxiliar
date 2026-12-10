@@ -206,6 +206,7 @@ try {
     $pass = array_filter($fcs, static fn ($x) => $x['splice'] === 'passante' && (int) $x['a_link_id'] === $ls && (int) $x['b_link_id'] === (int) $B['id'] && $x['a_fiber'] === $x['b_fiber']);
     $toSpl = array_values(array_filter($fcs, static fn ($x) => $x['splice'] === 'fusao' && (int) $x['a_link_id'] === $ls && (int) $x['a_fiber'] === 2 && (int) $x['b_port_id'] === (int) $A['to_port_id']));
     chk('sangria: 11 fibras passantes número com número (F2 fora) e F2 de A fundida na entrada do splitter', count($fcs) === 12 && count($pass) === 11 && !array_filter($pass, static fn ($x) => (int) $x['a_fiber'] === 2) && count($toSpl) === 1, json_encode($fcs));
+    chk('rodada 4: sangria marca a ponta de sangria de cada trecho (A.sangria_to = B.sangria_from = caixa)', (int) ($A['attrs_json']['sangria_to'] ?? 0) === (int) $box && (int) ($B['attrs_json']['sangria_from'] ?? 0) === (int) $box && !isset($A['attrs_json']['sangria_from']) && !isset($B['attrs_json']['sangria_to']), json_encode([$A['attrs_json'], $B['attrs_json']]));
     chk('traçado repartido (1 ponto em cada)', count($A['path_json']['pontos']) === 1 && count($B['path_json']['pontos']) === 1 && ($A['path_json']['folga_pct'] ?? null) == 10);
     chk('comprimento manual rateado pela geometria (soma 1000)', abs($A['length_m'] + $B['length_m'] - 1000) < 0.02 && abs($A['length_m'] - 500) < 15, $A['length_m'] . ' + ' . $B['length_m']);
     $resA = $pdo->query('SELECT meters, t FROM map_link_reserves WHERE link_id=' . (int) $ls)->fetchAll();
@@ -216,6 +217,7 @@ try {
     $r = $undo();
     $after = $link($ls);
     chk('desfazer a sangria recompõe o cabo original', $r[0] === 200 && $after['code'] === 'ZZT-1' && (int) $after['to_node_id'] === $nb && $after['path_json'] === $before['path_json'] && (float) $after['length_m'] == 1000 && $link($B['id']) === false && $node($box) === false && $node($spl) === false, $msg($r));
+    chk('rodada 4: desfazer a sangria tira a marca de sangria do cabo original', !isset(($after['attrs_json'] ?? [])['sangria_to']), json_encode($after['attrs_json']));
     chk('desfazer a sangria remove a fibra a fibra da caixa', (int) $pdo->query('SELECT COUNT(*) FROM map_fiber_connections WHERE box_node_id=' . (int) $box)->fetchColumn() === 0);
     $rs = $pdo->query('SELECT meters, t FROM map_link_reserves WHERE link_id=' . (int) $ls . ' ORDER BY t')->fetchAll();
     chk('reservas voltam ao cabo original com o t original', count($rs) === 2 && abs((float) $rs[0]['t'] - 0.2) < 1e-9 && abs((float) $rs[1]['t'] - 0.8) < 1e-9, json_encode($rs));
@@ -226,6 +228,12 @@ try {
     chk('encaixar caixa solta no cabo (sangria com caixa existente) move a caixa para a linha', $r[0] === 200 && $r[1]['data']['a']['to_node_id'] === $solta && abs((float) $node($solta)['lat'] + 20.861) < 0.0001, $msg($r));
     $np = (int) $pdo->query("SELECT COUNT(*) FROM map_fiber_connections WHERE box_node_id=" . (int) $solta . " AND splice='passante' AND a_fiber=b_fiber")->fetchColumn();
     chk('encaixar sem fibra do splitter: as 12 fibras passam (passante) e A fica na caixa sem porta', $np === 12 && $r[1]['data']['a']['to_port_id'] === null, (string) $np);
+    $A2 = $r[1]['data']['a'];
+    $B2 = $r[1]['data']['b'];
+    $r2 = $P('/links/dividir', ['id' => $B2['id'], 'lat' => '-20.8612', 'lng' => '-42.8030', 'node_type' => 'cto', 'name' => $C . 'sangria2']);
+    $created[] = $r2[1]['data']['b']['id'] ?? 0;
+    $box2 = (int) ($r2[1]['data']['box']['id'] ?? 0);
+    chk('rodada 4: sangria de um trecho B: o novo A mantém a ponta de origem marcada e ganha a nova; o novo B só tem a nova', $r2[0] === 200 && (int) ($r2[1]['data']['a']['attrs_json']['sangria_from'] ?? 0) === $solta && (int) ($r2[1]['data']['a']['attrs_json']['sangria_to'] ?? 0) === $box2 && (int) ($r2[1]['data']['b']['attrs_json']['sangria_from'] ?? 0) === $box2 && !isset($r2[1]['data']['b']['attrs_json']['sangria_to']), $msg($r2) . json_encode([$A2['attrs_json'] ?? null, $r2[1]['data']['a']['attrs_json'] ?? null, $r2[1]['data']['b']['attrs_json'] ?? null]));
 
     // ---------- DIO: cordão interno + cabo externo na mesma porta; cordão só dentro do site ----------
     $olt = $id($c(['node_type' => 'olt', 'name' => $C . 'OLT', 'parent_node_id' => (string) $pop, 'ports_pon' => '4']));

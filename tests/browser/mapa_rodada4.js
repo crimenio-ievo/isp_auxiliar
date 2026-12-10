@@ -166,6 +166,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       ck('item 2: fibra: duplo clique no marcador de destino liga nele (não começa outro cabo)', new RegExp('→ ' + Z.code).test(f2), f2);
       await shot('m02-fibra-dbl'); await esc(); await resetView();
     });
+
+    const cableMid = lid => page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); let bi = 1, bl = -1; for (let i = 1; i < ln.length; i++) { const q = S.pw.haversine(ln[i - 1], ln[i]); if (q > bl) { bl = q; bi = i; } } return [(ln[bi - 1][0] + ln[bi][0]) / 2, (ln[bi - 1][1] + ln[bi][1]) / 2]; }, lid);
+    const arriveAt = (lid) => page.evaluate(id => { const lp = window.MapaApp.state.pw.linkPower(id); return lp && lp.arrive ? lp.arrive.p : null; }, lid);
+    if (want(3)) await step('item 3: sangria sem perda inventada', async () => {
+      await resetView(); d = await api(); const cb = linkByCode('CB-002'); const far = d.nodes.find(n => n.id === cb.to_node_id) || {}; const farBox = far.parent_node_id || far.id;
+      const p0 = await arriveAt(cb.id); const n0 = await page.evaluate(id => window.MapaApp.state.pw.nodePower(id).p, farBox);
+      const mid = await cableMid(cb.id); await centerOn(mid, 17.5); await shot('m03-antes');
+      await pickTool('ponto', 'cto'); await click(...await llXY(mid)); await page.waitForSelector('[data-form="box"]');
+      ck('item 3: clique da CTO sobre o cabo abre a sangria', (await page.locator('#sang').count()) === 1);
+      await page.fill('#name', 'R4 sangria'); await page.selectOption('#fspl', ''); await clickSel('[data-act="form-save"]'); await sleep(2000); await esc();
+      d = await api(); const X = d.nodes.find(n => n.name === 'R4 sangria'); const A = d.links.find(l => l.id === cb.id); const B = d.links.find(l => l.from_node_id === (X || {}).id && l.id !== cb.id);
+      ck('item 3: sangria gravada com a marca de ponta (A.sangria_to = B.sangria_from = caixa)', !!X && !!B && +(A.attrs_json || {}).sangria_to === X.id && +(B.attrs_json || {}).sangria_from === X.id, JSON.stringify([A.attrs_json, B && B.attrs_json]));
+      const p1 = await arriveAt(B.id); const n1 = await page.evaluate(id => window.MapaApp.state.pw.nodePower(id).p, farBox);
+      ck('item 3: sinal na caixa seguinte igual ao de antes da sangria (passante 0 dB, sem 2 fusões a mais)', p0 != null && p1 != null && Math.abs(p1 - p0) < 0.005 && Math.abs(n1 - n0) < 0.005, [p0, p1, n0, n1].map(v => v == null ? '—' : v.toFixed(3)).join(' / '));
+      const bud = await page.evaluate(([bid, a, b]) => { const P = window.MapaApp.state.pw; const bg = P.budget(bid); const st = bg.steps.filter(x => x.k === 'link'); const tr = P.trail(bid).filter(x => x.k === 'link');
+        return { ok: Math.abs(bg.total - bg.p) < 1e-9, nA: (st.find(x => x.link.id === a) || {}).n, nB: (st.find(x => x.link.id === b) || {}).n, same: st.every(x => { const t = tr.find(y => y.link.id === x.link.id); return t && Math.abs(t.loss - (x.dist + x.splice)) < 1e-9; }) }; }, [farBox, A.id, B.id]);
+      ck('item 3: balanço da caixa seguinte: 1 fusão em cada trecho (ponta real) e 0 na sangria; soma = previsto', bud.ok && bud.nA === 1 && bud.nB === 1, JSON.stringify(bud));
+      ck('item 3: trilha e balanço com a mesma perda por trecho', bud.same);
+      // painel (clique real na caixa seguinte): o texto do balanço mostra "1 fusões"
+      await resetView(); const fn = d.nodes.find(n => n.id === farBox); await centerOn([+fn.lat, +fn.lng], 17); await click(...await mkXY(farBox)); await sleep(400);
+      const txt = await page.locator('#panel .budget').first().innerText().catch(() => '');
+      ck('item 3: painel da caixa mostra o balanço com 1 fusão por trecho da sangria', /CB-002-A[^]*1 fusões[^]*CB-002-B[^]*1 fusões|CB-002-B[^]*1 fusões[^]*CB-002-A[^]*1 fusões/.test(await page.locator('#panel .budget').first().evaluate(e => e.textContent).catch(() => '')), txt.slice(0, 160));
+      await shot('m03-depois'); await resetView();
+    });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
     ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));

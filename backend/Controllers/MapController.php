@@ -1416,17 +1416,25 @@ final class MapController
             $pathB = ['pontos' => $cut['b']] + (isset($path['folga_pct']) ? ['folga_pct' => $path['folga_pct']] : []);
             $enc = static fn (array $p): ?string => $p['pontos'] === [] && !isset($p['folga_pct']) ? null : json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $manual = $link['length_m'];
+            // Rodada 4, item 3: marca a ponta de sangria de cada trecho (id da caixa) para o cálculo de potência não somar
+            // fusão de ponta de cabo onde a fibra passa direto. A ponta original de cada lado mantém a marca que já tinha.
+            $attrsA = is_array($link['attrs_json']) ? $link['attrs_json'] : [];
+            $attrsB = $attrsA;
+            unset($attrsB['sangria_from']);
+            $attrsA['sangria_to'] = $boxId;
+            $attrsB['sangria_from'] = $boxId;
             $linkB = $this->createLinkIn($providerId, $userId, $actor, [
                 'link_type' => $link['link_type'], 'medium' => $link['medium'], 'code' => $codeB,
                 'from_node_id' => $boxId, 'from_port_id' => null, 'to_node_id' => $link['to_node_id'], 'to_port_id' => $link['to_port_id'],
                 'to_lat' => $link['to_lat'], 'to_lng' => $link['to_lng'], 'status' => $link['status'], 'lifecycle' => $link['lifecycle'],
                 'label' => $link['label'], 'description' => $link['description'], 'route_id' => $link['route_id'],
                 'length_m' => $manual === null ? null : round($manual * (1 - $cut['s']), 2), 'fiber_count' => $link['fiber_count'],
-                'attrs_json' => $link['attrs_json'] === null ? null : json_encode($link['attrs_json'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'attrs_json' => json_encode($attrsB, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'path_json' => $enc($pathB),
             ], $g);
             $this->mapRepository->updateLink($providerId, $id, $userId, [
                 'code' => $codeA, 'to_node_id' => $toNode, 'to_port_id' => $toPort, 'to_lat' => null, 'to_lng' => null,
+                'attrs_json' => json_encode($attrsA, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'path_json' => $enc($pathA), 'length_m' => $manual === null ? null : round($manual * $cut['s'], 2),
             ]);
             foreach ($reserves as $r) {
