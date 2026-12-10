@@ -130,7 +130,8 @@
 
   /* ================= geometria ================= */
   // Colunas: cabos que chegam | splitters (um nível de cascata por coluna) | cabos que saem e portas de atendimento.
-  const GAPC = 120, GAPV = 36, SPL_L = 60, SPL_R = 118;
+  // PAD: folga mínima entre blocos, para caber o trecho reto do pino e um corredor de linhas
+  const GAPC = 120, GAPV = 44, PAD = 44, SPL_L = 60, SPL_R = 118;
   const boxSetIds = () => [D.box.id].concat(splKids().map(s => s.id));
   /** Sentido do cabo nesta caixa pelo sinal calculado: 'in' (chega), 'out' (sai) ou null (não determinado). */
   function cableDir(l) { const lp = D.o.power ? D.o.power.linkPower(l.id) : null; if (!lp || !lp.dir) return null; const mine = boxSetIds().indexOf(l.from_node_id) >= 0 ? 'from' : 'to'; return lp.dir === mine ? 'in' : 'out'; }
@@ -141,7 +142,7 @@
   const clash = (b, others, pad) => { const r = obst(b); return others.find(o => hit(r, obst(o), pad)) || null; };
   /** Posição livre mais próxima (soltar/criar bloco em cima de outro): tenta acima/abaixo/ao lado dos que colidem. */
   function freeSpot(b, others) {
-    const pad = 24; if (!clash(b, others, pad)) return [b.x, b.y];
+    const pad = PAD; if (!clash(b, others, pad)) return [b.x, b.y];
     const seen = {}; let best = null, bd = 1e18; const q = [[b.x, b.y]];
     for (let it = 0; it < 400 && q.length; it++) {
       const [x, y] = q.shift(); const k = Math.round(x) + ',' + Math.round(y); if (seen[k]) continue; seen[k] = 1;
@@ -179,7 +180,7 @@
       let cursor = 0; list.forEach(b => {
         if (b.manual) return; const s = b.srcY; let y = s ? Math.max(cursor, Math.round(s[0] - s[1])) : cursor;
         b.x = x; b.y = y; b.right = right;
-        for (let g = 0; g < 200; g++) { const o = clash(b, placed, GAPV - 12); if (!o) break; const ro = obst(o), r = obst(b); b.y = ro.y + ro.h + GAPV + (b.y - r.y); }
+        for (let g = 0; g < 200; g++) { const o = clash(b, placed, PAD); if (!o) break; const ro = obst(o), r = obst(b); b.y = ro.y + ro.h + GAPV + (b.y - r.y); }
         placed.push(b); const r = obst(b); cursor = r.y + r.h + GAPV + (b.y - r.y);
       });
     };
@@ -213,6 +214,87 @@
     if (b.kind === 'spl') { D.layout[key] = [p[0], p[1]]; return; }
     const x0 = Math.min.apply(null, B.map(o => o.x)), x1 = Math.max.apply(null, B.map(o => o.x + o.w));
     D.layout[key] = [p[0], p[1], b.x + b.w / 2 < (x0 + x1) / 2 ? 'l' : 'r'];
+  }
+  /* ================= roteamento ortogonal (próprio, sem biblioteca) =================
+   * Cada linha sai do pino por um trecho reto curto para fora do bloco (passando pelos rótulos), anda por uma grade
+   * ortogonal (passo de 10 px, mais as linhas exatas dos pinos) com A* que evita blocos e splitters (com folga),
+   * penaliza curvas, trechos já usados por outra linha (faixas separadas) e cruzamentos, e termina no centro do pino. */
+  const STEP = 10, MARG = 12, STUB = 20;
+  function pinInfo(ep, B) {
+    const xy = pinXY(ep, B); if (!xy) return null;
+    if (ep.t === 'sp') return ep.r === 'in' ? { x: xy[0], y: xy[1], d: -1, stub: SPL_L + MARG + 6 } : { x: xy[0], y: xy[1], d: 1, stub: SPL_R + MARG + 6 };
+    const b = B.find(x => x.key === (ep.t === 'f' ? 'c:' + ep.l : 'p:box')); return b ? { x: xy[0], y: xy[1], d: b.right ? -1 : 1, stub: STUB } : null;
+  }
+  function routeAll(B) {
+    const items = [];
+    D.conns.forEach((c, i) => { const a = pinInfo(c.a, B), b = pinInfo(c.b, B); if (a && b) items.push({ id: 'c' + i, a: a, b: b }); });
+    D.cablePorts.forEach((cp, j) => { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinInfo(cp.end, B); if (!bl || !b) return; items.push({ id: 'p' + j, a: { x: bl.right ? bl.x : bl.x + BW, y: bl.y + HEAD / 2, d: bl.right ? -1 : 1, stub: STUB }, b: b }); });
+    const sig = JSON.stringify([B.map(b => [b.key, b.x, b.y, b.h, b.right]), items.map(t => [t.id, t.a.x, t.a.y, t.b.x, t.b.y])]);
+    if (D.rcache && D.rcache.sig === sig) return D.rcache.paths;
+    const paths = {};
+    if (!items.length) { D.rcache = { sig: sig, paths: paths }; return paths; }
+    items.forEach(t => [t.a, t.b].forEach(p => { p.sx = p.x + p.d * p.stub; }));
+    const O = B.map(b => { const r = obst(b); return [r.x - MARG, r.y - MARG, r.x + r.w + MARG, r.y + r.h + MARG]; });
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    O.forEach(o => { x0 = Math.min(x0, o[0]); y0 = Math.min(y0, o[1]); x1 = Math.max(x1, o[2]); y1 = Math.max(y1, o[3]); });
+    items.forEach(t => [t.a, t.b].forEach(p => { x0 = Math.min(x0, p.sx); x1 = Math.max(x1, p.sx); }));
+    x0 -= 60; y0 -= 60; x1 += 60; y1 += 60;
+    const axis = (lo, hi, extra) => { const ex = Array.from(new Set(extra)).sort((a, b) => a - b); const out = ex.slice(); let k = 0;
+      for (let v = Math.floor(lo / STEP) * STEP; v <= hi; v += STEP) { while (k < ex.length && ex[k] < v - 4) k++; if ((k < ex.length && Math.abs(ex[k] - v) < 4) || (k > 0 && Math.abs(ex[k - 1] - v) < 4)) continue; out.push(v); }
+      return out.sort((a, b) => a - b); };
+    const X = axis(x0, x1, items.reduce((a, t) => a.concat([t.a.sx, t.b.sx]), [])), Y = axis(y0, y1, items.reduce((a, t) => a.concat([t.a.y, t.b.y]), []));
+    const nx = X.length, ny = Y.length, NN = nx * ny; const idx = (i, j) => j * nx + i;
+    const find = (A, v) => { let lo = 0, hi = A.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (A[m] < v) lo = m + 1; else hi = m; } return lo; };
+    const blocked = new Uint8Array(NN); const stubOf = new Int32Array(NN).fill(-1);
+    O.forEach(o => { for (let i = find(X, o[0]); i < nx && X[i] < o[2]; i++) { if (X[i] <= o[0]) continue; for (let j = find(Y, o[1]); j < ny && Y[j] < o[3]; j++) if (Y[j] > o[1]) blocked[idx(i, j)] = 1; } });
+    items.forEach((t, k) => [t.a, t.b].forEach(p => { const j = find(Y, p.y); const lo = Math.min(p.x, p.sx), hi = Math.max(p.x, p.sx); for (let i = find(X, lo); i < nx && X[i] <= hi; i++) stubOf[idx(i, j)] = k; }));
+    const useH = new Uint16Array(NN), useV = new Uint16Array(NN); // trecho (i,j)→(i+1,j) e (i,j)→(i,j+1) já usados
+    const nodeH = new Uint16Array(NN), nodeV = new Uint16Array(NN);
+    const order = items.map((t, k) => k).sort((p, q) => { const a = items[p], b = items[q]; return (Math.abs(a.a.sx - a.b.sx) + Math.abs(a.a.y - a.b.y)) - (Math.abs(b.a.sx - b.b.sx) + Math.abs(b.a.y - b.b.y)); });
+    const BEND = 30;
+    order.forEach(k => {
+      const t = items[k]; const si = idx(find(X, t.a.sx), find(Y, t.a.y)), gi = idx(find(X, t.b.sx), find(Y, t.b.y));
+      const free = n => n === si || n === gi || (!blocked[n] && (stubOf[n] < 0 || stubOf[n] === k));
+      const g = new Float64Array(NN * 2).fill(Infinity), prev = new Int32Array(NN * 2).fill(-1); const gx = X[gi % nx], gy = Y[(gi / nx) | 0];
+      const heap = []; const push = (f, st) => { heap.push([f, st]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+      const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+      const h = n => Math.abs(X[n % nx] - gx) + Math.abs(Y[(n / nx) | 0] - gy);
+      g[si * 2] = 0; push(h(si), si * 2); let found = -1, it = 0;
+      while (heap.length && it++ < 400000) {
+        const [f, st] = pop(); const n = st >> 1, dir = st & 1; const gc = g[st]; if (f - h(n) > gc + 1e-6) continue;
+        if (n === gi) { found = st; break; }
+        const i = n % nx, j = (n / nx) | 0;
+        [[i + 1, j, 0], [i - 1, j, 0], [i, j + 1, 1], [i, j - 1, 1]].forEach(([a, b, d]) => {
+          if (a < 0 || b < 0 || a >= nx || b >= ny) return; const m = idx(a, b); if (!free(m)) return;
+          const len = d ? Math.abs(Y[b] - Y[j]) : Math.abs(X[a] - X[i]); const eu = d ? useV[idx(i, Math.min(j, b))] : useH[idx(Math.min(i, a), j)];
+          const cost = gc + len + (d !== dir ? BEND : 0) + eu * (len * 6 + 40) + (d ? nodeH[m] : nodeV[m]) * 10;
+          const s2 = m * 2 + d; if (cost < g[s2] - 1e-6) { g[s2] = cost; prev[s2] = st; push(cost + h(m) + (m === gi && d ? BEND : 0), s2); }
+        });
+      }
+      let pts;
+      if (found >= 0) {
+        const nodes = []; for (let st = found; st >= 0; st = prev[st]) nodes.push(st >> 1); nodes.reverse();
+        for (let q = 1; q < nodes.length; q++) { const a = nodes[q - 1], b = nodes[q]; const ia = a % nx, ja = (a / nx) | 0, ib = b % nx, jb = (b / nx) | 0;
+          if (ja === jb) { useH[idx(Math.min(ia, ib), ja)]++; nodeH[a]++; nodeH[b]++; } else { useV[idx(ia, Math.min(ja, jb))]++; nodeV[a]++; nodeV[b]++; } }
+        pts = [[t.a.x, t.a.y]].concat(nodes.map(n => [X[n % nx], Y[(n / nx) | 0]]), [[t.b.x, t.b.y]]);
+      } else { const mx = (t.a.sx + t.b.sx) / 2; pts = [[t.a.x, t.a.y], [t.a.sx, t.a.y], [mx, t.a.y], [mx, t.b.y], [t.b.sx, t.b.y], [t.b.x, t.b.y]]; }
+      paths[t.id] = simplify(pts);
+    });
+    D.rcache = { sig: sig, paths: paths }; return paths;
+  }
+  function simplify(P) { const o = []; P.forEach(p => { if (o.length && Math.abs(o[o.length - 1][0] - p[0]) < 1e-6 && Math.abs(o[o.length - 1][1] - p[1]) < 1e-6) return; if (o.length >= 2) { const a = o[o.length - 2], b = o[o.length - 1]; if ((Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(b[0] - p[0]) < 1e-6) || (Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(b[1] - p[1]) < 1e-6)) o.pop(); } o.push(p); }); return o; }
+  const pathD = P => P.map((p, k) => (k ? 'L' : 'M') + (+p[0].toFixed(2)) + ' ' + (+p[1].toFixed(2))).join(' ');
+  /** Marcador de emenda: no trecho interno mais longo, sem encostar em outro marcador. */
+  function markerSpots(paths) {
+    const out = {}, used = [];
+    D.conns.forEach((c, i) => {
+      const P = paths['c' + i]; if (!P || c.cord) return; const cands = [];
+      const segs = []; for (let k = 1; k < P.length; k++) segs.push([P[k - 1], P[k], Math.abs(P[k][0] - P[k - 1][0]) + Math.abs(P[k][1] - P[k - 1][1]), k]);
+      const inner = segs.length > 2 ? segs.slice(1, -1) : segs; inner.sort((a, b) => b[2] - a[2]);
+      inner.forEach(([a, b, len]) => { const n = Math.max(1, Math.floor(len / 12)); for (let q = 0; q <= n; q++) { const t = 0.5 + (q % 2 ? 1 : -1) * Math.ceil(q / 2) / n * 0.5; if (t < 0 || t > 1) continue; cands.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } });
+      const p = cands.find(q => used.every(u => Math.abs(u[0] - q[0]) > 20 || Math.abs(u[1] - q[1]) > 20)) || cands[0]; if (!p) return; used.push(p); out[i] = p;
+    });
+    return out;
   }
   const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
   const connOf = ep => { const k = epKey(ep); return D.conns.find(c => epKey(c.a) === k || epKey(c.b) === k) || null; };
@@ -278,19 +360,26 @@
   function drawLines(B) {
     let s = '<svg class="ln" width="4000" height="4000">';
     const sel = D.sel && D.sel.k === 'c' ? D.sel.i : -1;
-    D.conns.forEach((c, i) => {
-      const a = pinXY(c.a, B), b = pinXY(c.b, B); if (!a || !b) return; const mx = a[0] + (b[0] - a[0]) / 2;
-      const d = `M${a[0]} ${a[1]} H${mx} V${b[1]} H${b[0]}`; const col = lineColor(c); const light = LIGHT.indexOf(col[0]) >= 0;
-      s += `<path d="${d}" fill="none" stroke="${i === sel ? '#1c2430' : (light ? '#5f6672' : 'transparent')}" stroke-width="${i === sel ? 7 : 4.5}" stroke-linejoin="round"/>`;
-      s += `<path d="${d}" fill="none" stroke="${col[1]}" stroke-width="${c.splice === 'passante' ? 1.6 : 2.8}" stroke-linejoin="round" stroke-dasharray="${c.cord ? '6 4' : 'none'}"/>`;
+    // durante o arraste de um bloco: prévia simples; o roteamento completo roda ao soltar
+    const quick = D.drag && D.drag.kind === 'blk' && D.drag.moved;
+    const paths = quick ? {} : routeAll(B);
+    const simple = (a, b) => { const mx = a[0] + (b[0] - a[0]) / 2; return [a, [mx, a[1]], [mx, b[1]], b]; };
+    const order = D.conns.map((c, i) => i).filter(i => i !== sel).concat(sel >= 0 && D.conns[sel] ? [sel] : []);
+    order.forEach(i => {
+      const c = D.conns[i]; let P = paths['c' + i]; if (!P) { const a = pinXY(c.a, B), b = pinXY(c.b, B); if (!a || !b) return; P = simple(a, b); }
+      const d = pathD(P); const col = lineColor(c); const light = LIGHT.indexOf(col[0]) >= 0;
+      s += `<path d="${d}" fill="none" stroke="${i === sel ? '#1c2430' : (light ? '#5f6672' : '#fff')}" stroke-width="${i === sel ? 7 : 5}" stroke-linejoin="round"${quick ? ' opacity=".35"' : ''}/>`;
+      s += `<path d="${d}" fill="none" stroke="${col[1]}" stroke-width="${c.cord ? 1.6 : (c.splice === 'passante' ? 1.6 : 2.8)}" stroke-linejoin="round"${quick ? ' opacity=".5"' : ''}/>`;
       s += `<path class="hit" data-ln="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="12"/>`;
     });
-    D.cablePorts.forEach(cp => { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinXY(cp.end, B); if (!bl || !b) return; const a = [bl.right ? bl.x : bl.x + BW, bl.y + HEAD / 2]; s += `<path d="M${a[0]} ${a[1]} H${(a[0] + b[0]) / 2} V${b[1]} H${b[0]}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"><title>Cabo ligado nesta porta pelo mapa; fibra a definir (arraste a fibra até a porta)</title></path>`; });
+    D.cablePorts.forEach((cp, j) => { let P = paths['p' + j]; if (!P) { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinXY(cp.end, B); if (!bl || !b) return; P = simple([bl.right ? bl.x : bl.x + BW, bl.y + HEAD / 2], b); } s += `<path d="${pathD(P)}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"><title>Cabo ligado nesta porta pelo mapa; fibra a definir (arraste a fibra até a porta)</title></path>`; });
     s += '</svg>';
     if (D.drag && D.drag.kind === 'wire' && D.drag.to) { const a = D.drag.from; s += `<svg class="ln" width="4000" height="4000"><path d="M${a[0]} ${a[1]} L${D.drag.to[0]} ${D.drag.to[1]}" stroke="#127a5b" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/></svg>`; }
-    // marcadores de emenda (na linha)
-    D.conns.forEach((c, i) => {
-      if (c.cord) return; const a = pinXY(c.a, B), b = pinXY(c.b, B); if (!a || !b) return; const mx = a[0] + (b[0] - a[0]) / 2, my = a[1] + (b[1] - a[1]) / 2; const ring = i === sel ? '#127a5b' : '#1c2430';
+    if (quick) return s;
+    // marcadores de emenda (na linha, sem sobrepor outro marcador)
+    const spots = markerSpots(paths);
+    order.forEach(i => {
+      const c = D.conns[i]; const q = spots[i]; if (c.cord || !q) return; const mx = q[0], my = q[1]; const ring = i === sel ? '#127a5b' : '#1c2430';
       const tip = esc((c.splice === 'fusao' ? 'Fusão' : c.splice === 'conector' ? 'Conectorizado' : 'Passante') + ' · ' + (spliceLoss(c.splice).toFixed(2).replace('.', ',')) + ' dB · ' + epLabel(c.a) + ' ↔ ' + epLabel(c.b));
       if (c.splice === 'fusao') s += `<button class="mkr" data-mk="${i}" title="${tip}" style="left:${mx - 8}px;top:${my - 8}px;width:16px;height:16px;border-radius:3px;border:2px solid ${ring}"></button>`;
       else if (c.splice === 'conector') s += `<button class="mkr" data-mk="${i}" title="${tip}" style="left:${mx - 9}px;top:${my - 8}px;width:18px;height:16px;border:0;border-left:3px solid ${ring};border-right:3px solid ${ring}"></button>`;
