@@ -1222,7 +1222,8 @@ final class MapController
      * reservas repartidas pela fração t (no corte exato ficam em A); length_m manual rateado pela geometria;
      * fibra a fibra da caixa da ponta B passa para o trecho B. Tudo num grupo de histórico (desfazer recompõe).
      * Entrada: id, revision?, lat, lng e node_id (caixa existente, "encaixar") ou node_type cto|ceo + name, notes,
-     * lifecycle, capacity, splitter (razão opcional), area_id.
+     * lifecycle, capacity, splitter (razão opcional), area_id; fibra_splitter (opcional): número da fibra de A fundida
+     * na entrada de um splitter da caixa. As demais fibras de A passam para a de mesmo número em B (passante, 0 dB).
      */
     public function splitLink(Request $request): Response
     {
@@ -1268,6 +1269,11 @@ final class MapController
             return $this->fail('Ponto perto demais da ponta do cabo: a sangria precisa ficar no meio do trecho.', 422);
         }
 
+        $fibers = max(1, (int) ($link['fiber_count'] ?? 1));
+        $splFiber = $this->intOrNull($request->input('fibra_splitter'));
+        if ($splFiber !== null && ($splFiber < 1 || $splFiber > $fibers)) {
+            return $this->fail('Fibra do splitter fora do cabo (1 a ' . $fibers . ').', 422);
+        }
         $existingBox = null;
         if ($request->input('node_id') !== null && $request->input('node_id') !== '') {
             $existingBox = $this->mapRepository->findNode($providerId, (int) $this->intOrNull($request->input('node_id')));
@@ -1320,16 +1326,23 @@ final class MapController
                 }
             }
             $boxId = (int) $box['id'];
-            // A chega na entrada livre de um splitter da caixa (se houver); senão fica na caixa sem porta (passante).
+            // Rodada 3: todas as fibras de A passam para a fibra de mesmo número em B (passante, 0 dB). Se o formulário
+            // escolheu uma fibra para o splitter, ela é fundida na entrada livre de um splitter da caixa (A chega nele) e
+            // a mesma fibra de B fica livre. Sem fibra escolhida, A fica na caixa sem porta (passante puro).
             $toNode = $boxId;
             $toPort = null;
-            foreach ($this->mapRepository->idsWhere('map_nodes', $providerId, "parent_node_id = ? AND node_type = 'splitter'", [$boxId]) as $sid) {
-                foreach ($this->mapRepository->portsOfFamily($providerId, $sid, 'spl_in') as $p) {
-                    if ($this->mapRepository->linksUsingPort($providerId, (int) $p['id']) === []) {
-                        $toNode = $sid;
-                        $toPort = (int) $p['id'];
-                        break 2;
+            if ($splFiber !== null) {
+                foreach ($this->mapRepository->idsWhere('map_nodes', $providerId, "parent_node_id = ? AND node_type = 'splitter'", [$boxId]) as $sid) {
+                    foreach ($this->mapRepository->portsOfFamily($providerId, $sid, 'spl_in') as $p) {
+                        if ($this->mapRepository->linksUsingPort($providerId, (int) $p['id']) === [] && $this->mapRepository->idsWhere('map_fiber_connections', $providerId, 'a_port_id = ? OR b_port_id = ?', [(int) $p['id'], (int) $p['id']]) === []) {
+                            $toNode = $sid;
+                            $toPort = (int) $p['id'];
+                            break 2;
+                        }
                     }
+                }
+                if ($toPort === null) {
+                    throw new \DomainException('A caixa não tem splitter com entrada livre para a fibra F' . $splFiber . ': escolha "nenhuma" ou crie a caixa com splitter.');
                 }
             }
             $farBox = $link['to_node_id'] !== null ? $this->siteIdOf($this->mapRepository->findNode($providerId, (int) $link['to_node_id'])) : null;
@@ -1374,11 +1387,25 @@ final class MapController
                 $pdo->prepare('UPDATE map_fiber_connections SET a_link_id = IF(a_link_id = ?, ?, a_link_id), b_link_id = IF(b_link_id = ?, ?, b_link_id),
                     revision = revision + 1, updated_at = NOW() WHERE id = ? AND provider_id = ?')->execute([$id, $linkB['id'], $id, $linkB['id'], $fc, $providerId]);
             }
+            // fibra a fibra na caixa da sangria: passantes número com número e, opcionalmente, a fibra do splitter
+            $ins = $pdo->prepare('INSERT INTO map_fiber_connections (provider_id, box_node_id, a_link_id, a_fiber, a_port_id, b_link_id, b_fiber, b_port_id, splice, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())');
+            for ($f = 1; $f <= $fibers; $f++) {
+                if ($f === $splFiber) {
+                    $ins->execute([$providerId, $boxId, $id, $f, null, null, null, $toPort, 'fusao']);
+                } else {
+                    $ins->execute([$providerId, $boxId, $id, $f, null, (int) $linkB['id'], $f, null, 'passante']);
+                }
+                $g->created('fiberconn', (int) $pdo->lastInsertId());
+            }
             $linkA = $this->mapRepository->findLink($providerId, $id);
             $this->audit($userId, $actor, 'map.link.split', $id, ['before' => $this->linkForAudit($link), 'a' => $this->linkForAudit($linkA), 'b' => $this->linkForAudit($linkB), 'box' => $boxId], 'map_link');
             $g->setSummary(($box['code'] ?? $box['name']) . ' em sangria: ' . ($code ?? '#' . $id) . ' virou ' . $codeA . ' e ' . $codeB);
             $g->commit();
             $pdo->commit();
+        } catch (\DomainException $e) {
+            $pdo->rollBack();
+
+            return $this->fail($e->getMessage() . ' Nada foi gravado.', 422);
         } catch (\Throwable $e) {
             $pdo->rollBack();
 

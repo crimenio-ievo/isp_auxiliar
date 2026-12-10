@@ -808,7 +808,8 @@
         + (f.bt === 'cto' ? F('capacity', 'Capacidade (portas de cliente)', '8', [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']]) : '')
         + F('splitter', 'Splitter inicial', f.bt === 'cto' ? '1x8' : '', [['', 'Nenhum']].concat(BAL_OPTS.map(r => [r, r + ' balanceado']), UNB_OPTS.map(r => [r, r + ' desbalanceado'])))
         + F('lifecycle', 'Situação', 'ativo', lifeOpts) + (f.parent ? '' : F('area_id', 'Área', '', areaOpts()))
-        + (f.near ? F('sang', 'Sangria no ' + f.near.code, f.sang, [['sim', 'Sim: dividir o cabo e ligar a caixa'], ['nao', 'Não: só posicionar a caixa']]) : ''); }
+        + (f.near ? F('sang', 'Sangria no ' + f.near.code, f.sang, [['sim', 'Sim: dividir o cabo e ligar a caixa'], ['nao', 'Não: só posicionar a caixa']])
+          + F('fspl', 'Fibra que vai para o splitter (opcional)', f.fspl || '', [['', 'Nenhuma: todas passam direto (passante)']].concat(fiberOpts(Lk(f.near.lid)))) + '<div class="sub" style="margin:-4px 0 8px">Na sangria, cada fibra do trecho A passa para a de mesmo número no trecho B (0 dB). A fibra escolhida é fundida na entrada do splitter e a mesma fibra do trecho B fica livre.</div>' : ''); }
     else if (f.kind === 'cable') { const isE = f.mode === 'ethernet'; title = isE ? 'NOVA LIGAÇÃO ETHERNET' : 'NOVO CABO DE FIBRA'; const ao = f.a != null ? endOpts(f.a, 'a', f.mode) : [], bo = f.b != null ? endOpts(f.b, 'b', f.mode) : [];
       const len = S.pw ? S.pw.polyLen([f.a != null ? xyOf(f.a) : f.fromXY].concat(f.pts, [f.b != null ? xyOf(f.b) : f.xy])) : 0;
       sub = (f.a != null ? code(N(f.a)) : 'ponta solta') + ' → ' + (f.b != null ? code(N(f.b)) : 'ponta solta (pendente)') + ' · traçado ' + km(len);
@@ -839,6 +840,9 @@
     else if (f.kind === 'route') { title = 'NOVA ROTA'; sub = 'Já atribuída ao ' + lcode(Lk(f.link)) + '.'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade / Russo' }) + F('color', 'Cor', PAL[S.ix.R.size % PAL.length][0], PAL.map(p => [p[0], p[1]])); }
     return `<div class="form" data-form="${f.kind}"><div class="ftitle">${esc(title)}</div><div class="fsub">${esc(sub)}</div>${body}<div class="acts"><button class="btn pri" data-act="form-save">Salvar</button><button class="btn" data-act="form-cancel">Cancelar</button>${del ? '<button class="btn dg" data-act="form-del">Remover</button>' : ''}</div></div>`;
   }
+  /** Opções de fibra de um cabo (número, cor ABNT e tubo). */
+  function fiberOpts(l) { const n = Math.max(1, Math.min(+((l || {}).fiber_count) || 1, 144)); const o = []; for (let i = 1; i <= n; i++) o.push([String(i), fiberName(l, i)]); return o; }
+  function fiberName(l, i) { return 'F' + i + ' ' + ABNT[(i - 1) % 12][0] + ((+((l || {}).fiber_count) || 0) > 12 ? ' (tubo ' + Math.ceil(i / 12) + ')' : ''); }
   const fv = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
   const numTxt = v => String(v || '').replace(',', '.').replace('−', '-');
   function saveForm() {
@@ -846,7 +850,7 @@
     if (f.kind === 'site') { const p = f.parent ? N(f.parent) : null; return post('/nos', { node_type: f.stype, name: fv('name') || (f.stype === 'tower' ? 'Torre' : 'POP'), code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), lat: (p ? +p.lat : f.ll[0]).toFixed(7), lng: (p ? +p.lng : f.ll[1]).toFixed(7), parent_node_id: f.parent || '' }, 'Site criado', r => { S.form = null; setFocus({ k: 'n', id: r.data.node.id }, true); }); }
     if (f.kind === 'box') {
       const bt = fv('bt') || f.bt; const spl = fv('splitter'); const name = fv('name') || bt.toUpperCase();
-      if (f.near && fv('sang') === 'sim') return post('/links/dividir', { id: f.near.lid, lat: f.ll[0].toFixed(7), lng: f.ll[1].toFixed(7), node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), capacity: fv('capacity'), splitter: spl, area_id: fv('area_id') }, null, r => { S.form = null; toast(code(r.data.box) + ' em sangria: ' + r.data.a.code + ' e ' + r.data.b.code, false, true); setFocus({ k: 'n', id: r.data.box.id }, true); });
+      if (f.near && fv('sang') === 'sim') return post('/links/dividir', { id: f.near.lid, lat: f.ll[0].toFixed(7), lng: f.ll[1].toFixed(7), node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), capacity: fv('capacity'), splitter: spl, area_id: fv('area_id'), fibra_splitter: fv('fspl') }, null, r => { S.form = null; toast(code(r.data.box) + ' em sangria: ' + r.data.a.code + ' e ' + r.data.b.code + (fv('fspl') ? '' : ' · fibras passantes'), false, true); setFocus({ k: 'n', id: r.data.box.id }, true); });
       const p = f.parent ? N(f.parent) : null;
       return post('/nos', { node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), parent_node_id: f.parent || '', lat: p ? '' : f.ll[0].toFixed(7), lng: p ? '' : f.ll[1].toFixed(7), attrs: bt === 'cto' && fv('capacity') ? JSON.stringify({ capacity: +fv('capacity') }) : '' }, null, r => {
         const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };

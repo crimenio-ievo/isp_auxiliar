@@ -166,7 +166,9 @@ try {
     $r = $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8611', 'lng' => '-42.805', 'node_type' => 'cto', 'name' => $C . 'sangria', 'splitter' => '1x8']);
     $ctrl->failSplitAt = null;
     chk('falha no meio da sangria: nada gravado (tudo-ou-nada)', $r[0] === 500 && $cnt('map_nodes') === $cntN && $cnt('map_links') === $cntL && $link($ls)['path_json'] === $before['path_json'], $msg($r));
-    $r = $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8611', 'lng' => '-42.805', 'node_type' => 'cto', 'name' => $C . 'sangria', 'splitter' => '1x8', 'revision' => (string) $before['revision']]);
+    chk('sangria com fibra do splitter fora do cabo 422', $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8611', 'lng' => '-42.805', 'node_type' => 'cto', 'name' => $C . 'sangria', 'splitter' => '1x8', 'fibra_splitter' => '13'])[0] === 422);
+    chk('sangria com fibra para o splitter numa caixa sem splitter 422 (nada gravado)', $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8611', 'lng' => '-42.805', 'node_type' => 'cto', 'name' => $C . 'sangria', 'splitter' => '', 'fibra_splitter' => '2'])[0] === 422 && $cnt('map_nodes') === $cntN);
+    $r = $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8611', 'lng' => '-42.805', 'node_type' => 'cto', 'name' => $C . 'sangria', 'splitter' => '1x8', 'fibra_splitter' => '2', 'revision' => (string) $before['revision']]);
     $A = $r[1]['data']['a'] ?? [];
     $B = $r[1]['data']['b'] ?? [];
     $box = $r[1]['data']['box']['id'] ?? 0;
@@ -174,6 +176,10 @@ try {
     chk('sangria cria a caixa e divide em -A/-B', $r[0] === 200 && $A['code'] === 'ZZT-1-A' && $B['code'] === 'ZZT-1-B' && $A['id'] === $ls, $msg($r));
     $spl = (int) $pdo->query("SELECT id FROM map_nodes WHERE parent_node_id=" . (int) $box . " AND node_type='splitter'")->fetchColumn();
     chk('A chega na entrada do splitter novo; B sai da caixa (passante)', $A['to_node_id'] === $spl && $A['to_port_id'] !== null && $B['from_node_id'] === $box && $B['from_port_id'] === null && $B['to_node_id'] === $nb);
+    $fcs = $pdo->query('SELECT a_link_id, a_fiber, a_port_id, b_link_id, b_fiber, b_port_id, splice FROM map_fiber_connections WHERE box_node_id=' . (int) $box . ' ORDER BY a_fiber')->fetchAll();
+    $pass = array_filter($fcs, static fn ($x) => $x['splice'] === 'passante' && (int) $x['a_link_id'] === $ls && (int) $x['b_link_id'] === (int) $B['id'] && $x['a_fiber'] === $x['b_fiber']);
+    $toSpl = array_values(array_filter($fcs, static fn ($x) => $x['splice'] === 'fusao' && (int) $x['a_link_id'] === $ls && (int) $x['a_fiber'] === 2 && (int) $x['b_port_id'] === (int) $A['to_port_id']));
+    chk('sangria: 11 fibras passantes número com número (F2 fora) e F2 de A fundida na entrada do splitter', count($fcs) === 12 && count($pass) === 11 && !array_filter($pass, static fn ($x) => (int) $x['a_fiber'] === 2) && count($toSpl) === 1, json_encode($fcs));
     chk('traçado repartido (1 ponto em cada)', count($A['path_json']['pontos']) === 1 && count($B['path_json']['pontos']) === 1 && ($A['path_json']['folga_pct'] ?? null) == 10);
     chk('comprimento manual rateado pela geometria (soma 1000)', abs($A['length_m'] + $B['length_m'] - 1000) < 0.02 && abs($A['length_m'] - 500) < 15, $A['length_m'] . ' + ' . $B['length_m']);
     $resA = $pdo->query('SELECT meters, t FROM map_link_reserves WHERE link_id=' . (int) $ls)->fetchAll();
@@ -184,6 +190,7 @@ try {
     $r = $undo();
     $after = $link($ls);
     chk('desfazer a sangria recompõe o cabo original', $r[0] === 200 && $after['code'] === 'ZZT-1' && (int) $after['to_node_id'] === $nb && $after['path_json'] === $before['path_json'] && (float) $after['length_m'] == 1000 && $link($B['id']) === false && $node($box) === false && $node($spl) === false, $msg($r));
+    chk('desfazer a sangria remove a fibra a fibra da caixa', (int) $pdo->query('SELECT COUNT(*) FROM map_fiber_connections WHERE box_node_id=' . (int) $box)->fetchColumn() === 0);
     $rs = $pdo->query('SELECT meters, t FROM map_link_reserves WHERE link_id=' . (int) $ls . ' ORDER BY t')->fetchAll();
     chk('reservas voltam ao cabo original com o t original', count($rs) === 2 && abs((float) $rs[0]['t'] - 0.2) < 1e-9 && abs((float) $rs[1]['t'] - 0.8) < 1e-9, json_encode($rs));
     // encaixar caixa existente (solta) no cabo
@@ -191,6 +198,8 @@ try {
     $r = $P('/links/dividir', ['id' => $ls, 'lat' => '-20.8612', 'lng' => '-42.8051', 'node_id' => (string) $solta]);
     $created[] = $r[1]['data']['b']['id'] ?? 0;
     chk('encaixar caixa solta no cabo (sangria com caixa existente) move a caixa para a linha', $r[0] === 200 && $r[1]['data']['a']['to_node_id'] === $solta && abs((float) $node($solta)['lat'] + 20.861) < 0.0001, $msg($r));
+    $np = (int) $pdo->query("SELECT COUNT(*) FROM map_fiber_connections WHERE box_node_id=" . (int) $solta . " AND splice='passante' AND a_fiber=b_fiber")->fetchColumn();
+    chk('encaixar sem fibra do splitter: as 12 fibras passam (passante) e A fica na caixa sem porta', $np === 12 && $r[1]['data']['a']['to_port_id'] === null, (string) $np);
 
     // ---------- DIO: cordão interno + cabo externo na mesma porta; cordão só dentro do site ----------
     $olt = $id($c(['node_type' => 'olt', 'name' => $C . 'OLT', 'parent_node_id' => (string) $pop, 'ports_pon' => '4']));

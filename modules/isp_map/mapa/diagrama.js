@@ -464,7 +464,9 @@
   }
   function drawMenu() {
     const m = D.menu;
-    if (m.blk) { const b = (D.B || []).find(x => x.key === m.blk); if (!b) return ''; return `<div class="menu" style="left:${m.x}px;top:${m.y}px"><h4>${esc(b.kind === 'cable' ? (b.l.code || 'CABO') : 'PORTAS DE ATENDIMENTO')}</h4><button data-dg="flip">Inverter lado (pinos à ${b.right ? 'direita' : 'esquerda'})</button></div>`; }
+    if (m.blk) { const b = (D.B || []).find(x => x.key === m.blk); if (!b) return '';
+      const pass = b.kind === 'cable' && !D.ro ? D.cables.filter(o => o.id !== b.l.id).map(o => { const n = passPairs(b.l, o).length; return `<button data-dg="pass-${o.id}"${n ? '' : ' disabled'} title="${n ? n + ' fibra(s) livres nos dois cabos, número com número' : 'Nenhuma fibra livre com o mesmo número nos dois cabos'}">Passar fibras livres para ${esc(o.code || 'cabo')} (passante)</button>`; }).join('') : '';
+      return `<div class="menu" style="left:${m.x}px;top:${m.y}px;width:auto;min-width:220px"><h4>${esc(b.kind === 'cable' ? (b.l.code || 'CABO') : 'PORTAS DE ATENDIMENTO')}</h4><button data-dg="flip">Inverter lado (pinos à ${b.right ? 'direita' : 'esquerda'})</button>${pass ? '<div style="height:1px;margin:6px 4px;background:#e2e5ea"></div>' + pass : ''}</div>`; }
     const c = D.conns[m.i]; if (!c) return '';
     return `<div class="menu" style="left:${m.x}px;top:${m.y}px"><h4>EMENDA — ${esc(c.splice === 'fusao' ? 'Fusão' : c.splice === 'conector' ? 'Conectorizado' : 'Passante')}</h4>${[['fusao', 'Fusão'], ['conector', 'Conectorizado'], ['passante', 'Passante']].map(x => `<button class="${c.splice === x[0] ? 'on' : ''}" data-dg="sp-${x[0]}">${x[1]} · ${spliceLoss(x[0]).toFixed(2).replace('.', ',')} dB</button>`).join('')}<div style="height:1px;margin:6px 4px;background:#e2e5ea"></div><button class="dg2" data-dg="del-conn">Excluir conexão</button></div>`;
   }
@@ -532,6 +534,14 @@
     // aviso (não bloqueio): duas fontes chegando no mesmo splitter/porta pelo sentido calculado
     D.conns.push({ a: a, b: b, splice: cord ? 'conector' : 'fusao', cord: cord }); D.sel = { k: 'c', i: D.conns.length - 1 }; change();
   }
+  /** Fibras com o mesmo número livres nos dois cabos (para "Passar fibras livres … (passante)"). */
+  function passPairs(a, b) { const n = Math.min(Math.max(1, a.fiber_count || 1), Math.max(1, b.fiber_count || 1)); const out = []; for (let f = 1; f <= n; f++) { const ea = { t: 'f', l: a.id, f: f }, eb = { t: 'f', l: b.id, f: f }; if (!connOf(ea) && !connOf(eb)) out.push(f); } return out; }
+  function passThrough(aId, bId) {
+    const a = D.cables.find(x => x.id === aId), b = D.cables.find(x => x.id === bId); if (!a || !b) return render();
+    const fs = passPairs(a, b); if (!fs.length) { D.o.toast('Nenhuma fibra livre com o mesmo número nos dois cabos.', true); return render(); }
+    fs.forEach(f => D.conns.push({ a: { t: 'f', l: a.id, f: f }, b: { t: 'f', l: b.id, f: f }, splice: 'passante', cord: false }));
+    D.o.toast(fs.length + ' fibra(s) de ' + (a.code || 'cabo') + ' passam para ' + (b.code || 'cabo') + ' (passante).', false); change();
+  }
   function removeSplitter(key) { D.splitters = D.splitters.filter(s => s.key !== key); D.conns = D.conns.filter(c => ![c.a, c.b].some(e => e.t === 'sp' && e.s === key)); D.cablePorts = D.cablePorts.filter(cp => !(cp.end.t === 'sp' && cp.end.s === key)); delete D.layout[key]; D.sel = null; change(); }
   function fitView() {
     const cv = document.querySelector('#dg-wrap .cv'); if (!cv || !D.B || !D.B.length) return; const r = cv.getBoundingClientRect();
@@ -549,6 +559,7 @@
     if (a === 'z+' || a === 'z-') { D.view.z = Math.max(0.25, Math.min(2.5, D.view.z * (a === 'z+' ? 1.2 : 1 / 1.2))); return render(); }
     if (a === 'fit') return fitView();
     if (a === 'flip') { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b) return render(); D.layout[b.key] = [b.x, b.y, b.right ? 'l' : 'r']; return change(); }
+    if (a.indexOf('pass-') === 0) { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b || b.kind !== 'cable') return render(); return passThrough(b.l.id, +a.slice(5)); }
     if (a.indexOf('sp-') === 0) { D.conns[D.menu.i].splice = a.slice(3); D.menu = null; return change(); }
     if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(); }
     if (a === 'del-spl') return removeSplitter(D.sel.key);

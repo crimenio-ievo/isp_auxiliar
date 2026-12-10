@@ -1,0 +1,147 @@
+// Rodada 3 do /mapa (cadastro da rede real + acabamento visual), como um usuário (Chromium headless), num banco
+// descartável (isp_auxiliar_mapa_sim, criado e removido aqui). Cada item da rodada tem a sua verificação; as capturas
+// dos itens visuais (14–17) e do diagrama ficam em CAPTURAS_DIR. Nada toca o banco do app.
+// Uso: PLAYWRIGHT_PATH=<.../node_modules/playwright> CAPTURAS_DIR=/tmp/capturas/x [TILES=0] [SO=1,2,...] node tests/browser/mapa_rodada3.js
+//  TILES=0 bloqueia os tiles de satélite (padrão: carrega, para as capturas sobre satélite).
+//  SO=lista restringe às seções (ex.: SO=cap,1,2). "cap" = capturas visuais.
+const { spawnSync, spawn } = require('child_process');
+const fs = require('fs'), path = require('path');
+const root = path.resolve(__dirname, '../..');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const SHOTS = process.env.CAPTURAS_DIR || fs.mkdtempSync('/tmp/mapa-rodada3-');
+fs.mkdirSync(SHOTS, { recursive: true });
+const PORT = 8097, BASE = 'http://127.0.0.1:' + PORT;
+const DBENV = { DB_HOST: 'localhost', DB_DATABASE: 'isp_auxiliar_mapa_sim', DB_USERNAME: 'root', DB_PASSWORD: '' };
+const ONLY = process.env.SO ? process.env.SO.split(',') : null; const want = k => !ONLY || ONLY.indexOf(String(k)) >= 0;
+let fail = 0; const ck = (l, c, x = '') => { if (!c) fail++; console.log(c ? '[OK]  ' : '[FALHA]', l, x === '' ? '' : '— ' + x); return c; };
+const run = (args, env) => { const r = spawnSync('php', args, { cwd: root, encoding: 'utf8', env: Object.assign({}, process.env, env || {}) }); if (r.status !== 0) { console.error(r.stdout, r.stderr); throw new Error('falhou: ' + args.join(' ')); } return r.stdout; };
+run(['tests/map/scratch_db.php', 'down']); run(['tests/map/scratch_db.php', 'up']);
+run(['scripts/seed_mapa_demo.php', '--apagar-mapa-atual'], DBENV);
+const ses = JSON.parse(run(['tests/browser/mapa_fase_a_sessions.php']).trim().split('\n').pop());
+const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.php'], { cwd: root, env: Object.assign({}, process.env, DBENV, { SESSION_PATH: ses.sessionDir, SESSION_COOKIE_NAME: 'isp_auxiliar_session', SESSION_COOKIE_SECURE: 'false' }), stdio: 'ignore' });
+const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
+
+(async () => {
+  let browser;
+  const step = async (name, fn) => { try { return await fn(); } catch (e) { fail++; if (global.__page) await global.__page.screenshot({ path: path.join(SHOTS, 'erro-' + name.replace(/\W+/g, '_') + '.png') }).catch(() => {}); console.log('[FALHA] passo "' + name + '" lançou: ' + e.message.split('\n').slice(0, 12).join(' / ')); return null; } };
+  try {
+    await new Promise(r => setTimeout(r, 1200));
+    browser = await chromium.launch({ headless: true });
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    await ctx.addCookies([{ name: 'isp_auxiliar_session', value: ses.gestor, url: BASE }]);
+    if (process.env.TILES === '0') await ctx.route(/arcgisonline|openstreetmap/, r => r.fulfill({ status: 204, body: '' }));
+    const page = await ctx.newPage(); const errors = []; global.__page = page;
+    page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
+    page.on('dialog', d => d.accept());
+    await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button, .mk [data-node]');
+    const shot = n => page.screenshot({ path: path.join(SHOTS, n + '.png') });
+    const api = () => page.evaluate(async () => (await (await fetch(window.ISP_MAP.api, { credentials: 'same-origin' })).json()).data);
+    const post = (p, b) => page.evaluate(async ([p, b]) => { const fd = new FormData(); Object.keys(b).forEach(k => fd.append(k, b[k])); const x = await fetch(window.ISP_MAP.api + p, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf, Accept: 'application/json' } }); return x.json(); }, [p, b]);
+    const reload = async () => { await page.evaluate(() => window.MapaApp.load(true)); await page.waitForTimeout(700); };
+    const st = () => page.evaluate(() => { const D = window.MapDiagram.state(); return D ? JSON.parse(JSON.stringify({ splitters: D.splitters, conns: D.conns, layout: D.layout, ro: D.ro, dirty: D.dirty, cablePorts: D.cablePorts })) : null; });
+    const fit = async () => { await page.click('#dg-wrap [data-dg="fit"]'); await page.waitForTimeout(150); };
+    const pinBox = ep => page.evaluate(k => { const key = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
+      const el = [...document.querySelectorAll('#dg-wrap .dgpin')].find(e => key(JSON.parse(e.dataset.pin)) === k); if (!el) return null; const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, epKey(ep));
+    const wire = async (a, b) => { const pa = await pinBox(a), pb = await pinBox(b); if (!pa || !pb) throw new Error('pino não encontrado ' + (pa ? epKey(b) : epKey(a)));
+      await page.mouse.move(pa[0], pa[1]); await page.mouse.down(); await page.mouse.move((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, { steps: 6 }); await page.mouse.move(pb[0], pb[1], { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(250); };
+    const hasConn = (s, a, b) => s.conns.some(c => (epKey(c.a) === epKey(a) && epKey(c.b) === epKey(b)) || (epKey(c.a) === epKey(b) && epKey(c.b) === epKey(a)));
+    const connOf = (s, a) => s.conns.find(c => epKey(c.a) === epKey(a) || epKey(c.b) === epKey(a)) || null;
+    const openDiagram = async id => { await page.evaluate(i => window.MapaApp.setFocus({ k: 'n', id: i }, true), id); await page.waitForTimeout(300); await page.click('#panel [data-act="diag"]'); await page.waitForSelector('#dg-wrap .blk'); await page.waitForTimeout(400); };
+    const closeDiagram = async (answer) => { await page.click('#dg-wrap [data-dg="close"]'); await page.waitForTimeout(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="' + answer + '"]'); await page.waitForTimeout(600); };
+    const saveDiagram = async () => { await page.click('#dg-wrap [data-dg="save"]'); await page.waitForTimeout(1800); };
+    const blocksPos = () => page.evaluate(() => window.MapDiagram.state().B.map(b => [b.key, b.x, b.y]));
+    const vp = await page.locator('#vp').boundingBox();
+    const toScr = ll => page.evaluate(p => window.MapaApp.scr(p), ll);
+    const centerOn = async (ll, z) => { await page.evaluate(([ll, z]) => { const S = window.MapaApp.state; const w = (lat, lng) => { const s = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; }; const q = w(ll[0], ll[1]); S.V.cx = q[0]; S.V.cy = q[1]; S.V.scale = 256 * Math.pow(2, z); window.MapaApp.setFocus(S.focus, true); }, [ll, z]); await page.waitForTimeout(900); };
+    const setBasemap = async bm => { await page.evaluate(b => { const S = window.MapaApp.state; S.basemap = b; window.MapaApp.setFocus(S.focus, true); }, bm); await page.waitForTimeout(1500); };
+    let d = await api();
+    const byCode = c => d.nodes.find(n => n.code === c); const linkByCode = c => d.links.find(l => l.code === c);
+    const ctrMid = l => { const S = d.nodes; const a = S.find(n => n.id === l.from_node_id), b = S.find(n => n.id === l.to_node_id); return [(+a.lat + +b.lat) / 2, (+a.lng + +b.lng) / 2]; };
+
+    /* ---------- capturas visuais (itens 14–17) e do diagrama ---------- */
+    if (want('cap')) await step('capturas', async () => {
+      const c1 = byCode('CTO-001');
+      await setBasemap('sat'); await page.evaluate(() => window.MapaApp.setFocus(null)); await centerOn([+c1.lat, +c1.lng], 16.5); await shot('v14-marcadores-satelite');
+      await centerOn([+c1.lat, +c1.lng], 17.6); await shot('v15-rotulos-cabo-satelite');
+      const cb = linkByCode('CB-002'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await centerOn(ctrMid(cb), 17.3); await shot('v16-foco-cabo-satelite');
+      await setBasemap('none'); await shot('v16-foco-cabo-sem-fundo'); await setBasemap('sat');
+      // área com polígono ao redor da CTO-001
+      const g = [[+c1.lat + 0.0025, +c1.lng - 0.003], [+c1.lat + 0.0025, +c1.lng + 0.003], [+c1.lat - 0.0025, +c1.lng + 0.003], [+c1.lat - 0.0025, +c1.lng - 0.003]];
+      let ar = (d.areas || []).find(a => a.name === 'Área da captura');
+      if (!ar) { const r = await post('/areas', { name: 'Área da captura', geometry: JSON.stringify(g) }); ar = r.data.area; await reload(); }
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'area', id: id }, true), ar.id); await centerOn([+c1.lat, +c1.lng], 16.3); await shot('v17-area-satelite');
+      await page.evaluate(() => window.MapaApp.setFocus(null)); await page.waitForTimeout(300);
+    });
+
+    /* ---------- seções dos itens: acrescentadas a cada item ---------- */
+    // ponto no meio do maior trecho de um cabo, em coordenadas de tela da página
+    const cableMid = lid => page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); let bi = 1, bl = -1; for (let i = 1; i < ln.length; i++) { const d = S.pw.haversine(ln[i - 1], ln[i]); if (d > bl) { bl = d; bi = i; } } return [(ln[bi - 1][0] + ln[bi][0]) / 2, (ln[bi - 1][1] + ln[bi][1]) / 2]; }, lid);
+    const clickLL = async (ll, opt) => { const p = await toScr(ll); await page.mouse.click(vp.x + p[0], vp.y + p[1], opt); };
+    const arriveAt = nid => page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.to_node_id === id && x.medium === 'fibra' && x.link_type !== 'cordao'); const lp = l && S.pw.linkPower(l.id); return lp && lp.arrive ? lp.arrive.p : null; }, nid);
+    const pw = (fn, arg) => page.evaluate(([fn, arg]) => { const P = window.MapaApp.state.pw; const r = P[fn](arg); return r && r.p !== undefined ? r.p : (r && r.arrive ? r.arrive.p : null); }, [fn, arg]);
+    const sangria = async (lid, name, fspl) => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); const mid = await cableMid(lid); await centerOn(mid, 17.5);
+      await page.keyboard.press('c'); await page.waitForTimeout(100); await clickLL(mid); await page.waitForSelector('[data-form="box"]');
+      await page.fill('#name', name); if (await page.locator('#fspl').count()) await page.selectOption('#fspl', fspl || ''); await page.click('[data-act="form-save"]'); await page.waitForTimeout(1500);
+      await page.keyboard.press('Escape'); d = await api(); return d.nodes.find(n => n.name === name);
+    };
+    if (want(1)) await step('item 1: sangria passante', async () => {
+      const cb = linkByCode('CB-002'); const nf = cb.fiber_count || 1; const far = cb.to_node_id; const farBefore = await arriveAt(far);
+      ck('item 1: antes, o sinal chega na caixa depois do CB-002', farBefore != null, String(farBefore));
+      const fieldOk = await (async () => { const mid = await cableMid(cb.id); await centerOn(mid, 17.5); await page.keyboard.press('c'); await page.waitForTimeout(100); await clickLL(mid); await page.waitForSelector('[data-form="box"]'); const n = await page.locator('#fspl option').count(); await page.click('[data-act="form-cancel"]'); await page.keyboard.press('Escape'); return n; })();
+      ck('item 1: formulário da sangria pergunta a fibra do splitter (nenhuma + uma opção por fibra)', fieldOk === nf + 1, fieldOk + ' opções, ' + nf + 'FO');
+      const X = await sangria(cb.id, 'R3 sangria F2', '2');
+      ck('item 1: sangria com fibra criou a caixa', !!X);
+      const A = d.links.find(l => l.id === cb.id), B = d.links.find(l => l.from_node_id === X.id && l.id !== cb.id);
+      const fcs = (d.fiber_connections || []).filter(fc => fc.box_node_id === X.id);
+      const pass = fcs.filter(fc => fc.splice === 'passante' && fc.a_fiber === fc.b_fiber);
+      const spl = d.nodes.find(n => n.parent_node_id === X.id && n.node_type === 'splitter'); const sin = d.ports.find(p => p.node_id === spl.id && p.port_role === 'spl_in');
+      ck('item 1: passantes número com número nas demais fibras e F2 fundida na entrada do splitter', pass.length === nf - 1 && fcs.some(fc => fc.splice === 'fusao' && fc.a_link_id === A.id && fc.a_fiber === 2 && fc.b_port_id === sin.id), fcs.length + ' ligações');
+      await reload();
+      const pB = await pw('linkPower', B.id), pX = await pw('nodePower', X.id), pFar = await arriveAt(far);
+      ck('item 1: a potência atravessa a caixa (trecho B, caixa nova e chegada na caixa seguinte)', pB != null && pFar != null && pX != null, [pB, pX, pFar].join(' / '));
+      await openDiagram(X.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      const row = await page.evaluate(code => { const el = [...document.querySelectorAll('#dg-wrap .blk')].find(b => b.querySelector('.bh b') && b.querySelector('.bh b').textContent === code); return el ? [...el.querySelectorAll('.rw')].map(r => r.innerText.replace(/\s+/g, ' ')) : []; }, B.code);
+      ck('item 1: no diagrama, a F1 do trecho B mostra dBm (vem da F1 de A, passante)', /[−+]\d+,\d/.test(row[0] || ''), row[0]);
+      const f2 = await page.evaluate(l => { const el = [...document.querySelectorAll('#dg-wrap .dgpin')].find(e => { const p = JSON.parse(e.dataset.pin); return p.t === 'f' && p.l === l && p.f === 2; }); return el ? el.className : null; }, B.id);
+      ck('item 1: F2 do trecho B livre', /free/.test(f2 || ''), String(f2));
+      await shot('d01-sangria-diagrama'); await closeDiagram('ask-drop');
+      // segunda sangria, no trecho B, sem fibra para o splitter: todas passam, a potência segue até a caixa seguinte
+      const Y = await sangria(B.id, 'R3 sangria sem fibra', '');
+      const fy = (d.fiber_connections || []).filter(fc => fc.box_node_id === Y.id);
+      ck('item 1: sangria sem fibra: todas as fibras passantes', fy.length === nf && fy.every(fc => fc.splice === 'passante' && fc.a_fiber === fc.b_fiber), String(fy.length));
+      await reload(); const pFar2 = await arriveAt(far);
+      ck('item 1: depois de duas sangrias, o sinal continua chegando na caixa seguinte', pFar2 != null && Math.abs(pFar2 - pFar) < 0.5, [pFar, pFar2].join(' → '));
+      // desfazer a última sangria remove a fibra a fibra dela
+      await page.evaluate(() => window.MapaApp.undo()); await page.waitForTimeout(1500); d = await api();
+      ck('item 1: desfazer a sangria remove a caixa e as passantes', !d.nodes.some(n => n.id === Y.id) && !(d.fiber_connections || []).some(fc => fc.box_node_id === Y.id));
+      // caixa existente: botão direito no cabo → "Passar fibras livres para … (passante)"
+      const c1 = byCode('CTO-001'); const mk = async (name, dl) => (await post('/nos', { node_type: 'cto', name: name, lat: String(+c1.lat - 0.004), lng: String(+c1.lng + dl) })).data.node;
+      const P1 = await mk('R3 P', 0), Q = await mk('R3 Q', 0.002), R = await mk('R3 R', 0.004);
+      const K1 = (await post('/links', { link_type: 'distribuicao', from_node_id: P1.id, to_node_id: Q.id, fiber_count: '12' })).data.link;
+      const K2 = (await post('/links', { link_type: 'distribuicao', from_node_id: Q.id, to_node_id: R.id, fiber_count: '12' })).data.link;
+      await reload(); await openDiagram(Q.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      await wire({ t: 'f', l: K1.id, f: 3 }, { t: 'f', l: K2.id, f: 5 }); await fit();
+      const hb = await page.evaluate(k => { const r = document.querySelector('#dg-wrap [data-blk="' + k + '"] .bh').getBoundingClientRect(); return [r.x + 40, r.y + 14]; }, 'c:' + K1.id);
+      await page.mouse.click(hb[0], hb[1], { button: 'right' }); await page.waitForSelector('#dg-wrap .menu [data-dg="pass-' + K2.id + '"]');
+      await page.click('#dg-wrap .menu [data-dg="pass-' + K2.id + '"]'); await page.waitForTimeout(250);
+      const s = await st(); const np = s.conns.filter(c => c.splice === 'passante').length;
+      ck('item 1: "Passar fibras livres" liga 10 pares número com número (F3 e F5 ocupadas ficam de fora)', np === 10 && hasConn(s, { t: 'f', l: K1.id, f: 1 }, { t: 'f', l: K2.id, f: 1 }) && !hasConn(s, { t: 'f', l: K1.id, f: 3 }, { t: 'f', l: K2.id, f: 3 }) && !hasConn(s, { t: 'f', l: K1.id, f: 5 }, { t: 'f', l: K2.id, f: 5 }), String(np));
+      await shot('d02-passar-fibras'); await saveDiagram(); await closeDiagram('ask-save'); d = await api();
+      ck('item 1: passantes salvas', (d.fiber_connections || []).filter(fc => fc.box_node_id === Q.id && fc.splice === 'passante').length === 10);
+    });
+
+    // ITENS
+
+    ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
+  } catch (e) { fail++; console.error('[FALHA] exceção', e.message); }
+  finally {
+    if (browser) await browser.close();
+    server.kill();
+    spawnSync('php', ['tests/map/scratch_db.php', 'down'], { cwd: root });
+    if (ses.sessionDir && /mapa_harness_/.test(ses.sessionDir)) fs.rmSync(ses.sessionDir, { recursive: true, force: true });
+    console.log('capturas: ' + SHOTS);
+    console.log(fail ? 'HOUVE FALHAS (' + fail + ')' : 'TUDO OK'); process.exit(fail ? 1 : 0);
+  }
+})();
