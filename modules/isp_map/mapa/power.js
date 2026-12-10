@@ -196,6 +196,24 @@
       return steps;
     }
 
+    /**
+     * Rodada 3, item 11: distância da PON até a ponta de ORIGEM do cabo `lid`, pelo mesmo caminho que deu o previsto
+     * (o da trilha). Soma traçado e comprimento de cabo (folga + reservas) dos cabos anteriores; cordões não contam.
+     * Devolve { trace, cable, pon: {node, port}, hops } ou null (sem sentido determinado / sem PON).
+     */
+    function upstream(lid) {
+      const lp = linkPower(lid); if (!lp || !lp.dir || lp.arrive.p == null) return null;
+      let x = lp.arrive.out, tr = 0, cb = 0, hops = 0, g = 0;
+      while (x && g++ < 80) {
+        if (x.kind === 'pon') return { trace: tr, cable: cb, pon: { node: x.node, port: x.port }, hops: hops };
+        if (x.kind !== 'dio' && x.kind !== 'spl' && x.kind !== 'pass') return null;
+        const a = x.input; if (!a || !a.link) return null;
+        if (a.link.link_type !== 'cordao') { const li = lengthInfo(a.link); tr += li.trace; cb += li.total; hops++; }
+        x = a.out;
+      }
+      return null;
+    }
+
     /** Cabo: sinal que chega em cada ponta (sentido = de onde vier o sinal). */
     function linkPower(lid) {
       const l = L.get(lid); if (!l) return null;
@@ -268,7 +286,7 @@
     function status(p) { if (p == null) return 'none'; const m = p - onuMin; return m >= 3 ? 'ok' : (m >= 0 ? 'baixa' : 'abaixo'); }
 
     return { nodePower: nodePower, boxIn: (b) => boxIn(b, null), splIn: (sid) => splIn(N.get(sid)), portPower: portPower, trail: trail, linkPower: linkPower, lengthInfo: lengthInfo, line: line, linkLoss: linkLoss,
-      sourceOf: sourceOf, observations: observations, litFibers: litFibers, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
+      sourceOf: sourceOf, observations: observations, litFibers: litFibers, upstream: upstream, status: status, onuMin: onuMin, obsThr: obsThr, splLoss: splLoss, coordOf: coordOf, endXY: endXY, polyLen: polyLen, haversine: haversine };
   }
 
   const api = { build: build, haversine: haversine, polyLen: polyLen };

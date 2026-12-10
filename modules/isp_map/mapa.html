@@ -31,19 +31,21 @@
         <div id="handles"></div>
       </div>
       <div id="band" hidden></div>
+      <div id="urbox" hidden><button id="fl-undo" aria-label="Desfazer" disabled>↶</button><button id="fl-redo" aria-label="Refazer" disabled>↷</button></div>
       <div id="chip" hidden></div>
       <div id="layers-wrap">
         <button id="btn-layers" class="fbtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Camadas</button>
         <div id="layers" hidden></div>
       </div>
       <div id="scale"><div id="scale-bar"></div><div id="scale-txt"></div></div>
-      <div id="urbox" hidden><button id="fl-undo" aria-label="Desfazer" disabled>↶</button><button id="fl-redo" aria-label="Refazer" disabled>↷</button></div>
       <div id="zoombox">
         <button data-zoom="-1" aria-label="Diminuir zoom">−</button><button data-zoom="1" aria-label="Aumentar zoom">+</button>
         <button data-zoom="fit">Enquadrar</button>
       </div>
       <div id="attrib"></div>
       <div id="menu" role="menu" hidden></div>
+      <div id="dtip" class="dtip" hidden></div>
+      <div id="dpin" class="dtip dfix" role="dialog" aria-label="Distâncias no ponto do cabo" hidden></div>
       <div id="toast" role="status" hidden></div>
     </main>
     <aside id="panel" aria-label="Painel"></aside>

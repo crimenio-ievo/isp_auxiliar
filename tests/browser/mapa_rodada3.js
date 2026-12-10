@@ -429,6 +429,52 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       b = await box(); ck('item 10: alteração nova limpa o Refazer', b.rd, b.rt);
       await shot('m10-desfazer-refazer');
     });
+    if (want(11)) await step('item 11: distância no cabo', async () => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); d = await api();
+      const cb = linkByCode('CB-001'); const num = t => { const m = /([\d.,]+) (km|m)\b/.exec(t); if (!m) return NaN; const v = +m[1].replace(',', '.'); return m[2] === 'km' ? v * 1000 : v; };
+      const grab = (txt, re) => { const ln = txt.split('\n').find(x => re.test(x)) || ''; const p = ln.split('·'); return { line: ln, tr: num(p.find(x => /traçado/.test(x)) || ''), cb: num(p.find(x => /cabo /.test(x)) || '') }; };
+      // reserva de 40 m a 20 % do traçado (a partir da ponta A)
+      await post('/reservas', { link_id: String(cb.id), meters: '40', t: '0.2', label: 'R3 dist' }); await reload();
+      const info = await page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const lp = S.pw.linkPower(id); const up = S.pw.upstream(id); return { li: S.pw.lengthInfo(l), dir: lp.dir, up: up ? { tr: up.trace, cb: up.cable, src: up.pon.node.code + ' ' + up.pon.port.label } : null, A: S.pw.line(l)[0], B: S.pw.line(l).slice(-1)[0] }; }, cb.id);
+      ck('item 11: CB-001 tem sentido e caminho até a PON', !!info.dir && !!info.up, JSON.stringify(info.up));
+      const at = f => [info.A[0] + (info.B[0] - info.A[0]) * f, info.A[1] + (info.B[1] - info.A[1]) * f];
+      await centerOn(at(0.5), 16.2); let p = await toScr(at(0.5));
+      await page.mouse.move(vp.x + p[0] - 3, vp.y + p[1] + 1); await page.mouse.move(vp.x + p[0], vp.y + p[1], { steps: 3 }); await page.waitForTimeout(150);
+      const tip = await page.locator('#dtip').isVisible() ? await page.locator('#dtip').innerText() : '';
+      ck('item 11: passar o mouse no cabo mostra as três distâncias e o aviso do OTDR', /Da .* até aqui/.test(tip) && /Daqui até/.test(tip) && /comparável ao OTDR/.test(tip), tip.replace(/\n/g, ' | '));
+      const olt = grab(tip, /^Da /), prev = grab(tip, /^De /), next = grab(tip, /^Daqui/);
+      const srcA = info.dir === 'to'; // sinal vai de A para B
+      const slack = 1 + info.li.slack / 100;
+      const tol = (x, y, t) => Math.abs(x - y) <= (t || 2);
+      ck('item 11: traçado antes + depois = traçado do cabo; cabo antes + depois = comprimento do cabo', tol(prev.tr + next.tr, info.li.trace, 2) && tol(prev.cb + next.cb, info.li.total, 3), [prev.tr, next.tr, info.li.trace, prev.cb, next.cb, info.li.total].map(Math.round).join(' '));
+      const rs = await page.evaluate(id => (window.MapaApp.state.ix.resOf.get(id) || []).map(r => [r.t == null ? null : +r.t, +r.meters]), cb.id);
+      const tp = srcA ? prev.tr / info.li.trace : 1 - prev.tr / info.li.trace; const resB = rs.reduce((a, r) => r[0] != null && (srcA ? r[0] <= tp : r[0] >= tp) ? a + r[1] : a, 0);
+      ck('item 11: comprimento de cabo antes do ponto = traçado × (1 + folga) + reservas antes do ponto', tol(prev.cb, prev.tr * slack + resB, 3) && resB >= 40, prev.line + ' · reservas antes ' + resB + ' m de ' + JSON.stringify(rs));
+      ck('item 11: da OLT/PON = caminho anterior + trecho até o ponto (traçado e cabo)', new RegExp(info.up.src).test(olt.line) && tol(olt.tr, info.up.tr + prev.tr, 3) && tol(olt.cb, info.up.cb + prev.cb, 4), olt.line + ' / up ' + Math.round(info.up.tr) + ' ' + Math.round(info.up.cb));
+      // clique fixa o ponto, com Copiar
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+      await page.mouse.click(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(400);
+      const pin = await page.locator('#dpin').isVisible(); const pinTxt = pin ? await page.locator('#dpin').innerText() : '';
+      ck('item 11: clique fixa o ponto com botão Copiar', pin && /Copiar/.test(pinTxt) && /Daqui até/.test(pinTxt));
+      await centerOn(at(0.45), 16.4); const pin2 = await page.locator('#dpin').boundingBox(); const pp = await toScr(await page.evaluate(() => window.MapaApp.state.dpin.ll));
+      ck('item 11: o ponto fixo acompanha o mapa', pin2 && Math.abs(pin2.x + pin2.width / 2 - (vp.x + pp[0])) < 4, JSON.stringify([pin2 && pin2.x + pin2.width / 2, vp.x + pp[0]]));
+      await page.click('#dpin [data-act="dist-copy"]'); await page.waitForTimeout(300);
+      const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(e => 'erro ' + e.message);
+      ck('item 11: Copiar põe as distâncias e o ponto na área de transferência', /Daqui até/.test(clip) && /Ponto: -?\d+\.\d{6}, -?\d+\.\d{6}/.test(clip), clip.split('\n').slice(-1)[0]);
+      await shot('m11-distancia-fixa');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+      ck('item 11: Esc solta o ponto fixo', !(await page.locator('#dpin').isVisible()));
+      // cabo sem sentido determinado: origem na ponta A, com aviso
+      const c1 = byCode('CTO-001'); const U1 = (await post('/nos', { node_type: 'ceo', name: 'R3 dist U1', lat: String(+c1.lat + 0.006), lng: String(+c1.lng - 0.002) })).data.node;
+      const U2 = (await post('/nos', { node_type: 'ceo', name: 'R3 dist U2', lat: String(+c1.lat + 0.006), lng: String(+c1.lng + 0.001) })).data.node;
+      const KU = (await post('/links', { link_type: 'distribuicao', from_node_id: U1.id, to_node_id: U2.id, fiber_count: '12' })).data.link; await reload();
+      const mu = [+U1.lat, (+U1.lng * 3 + +U2.lng) / 4]; await centerOn(mu, 16.5); p = await toScr(mu);
+      await page.mouse.move(vp.x + p[0] - 3, vp.y + p[1]); await page.mouse.move(vp.x + p[0], vp.y + p[1], { steps: 3 }); await page.waitForTimeout(150);
+      const tu = await page.locator('#dtip').innerText().catch(() => '');
+      const pu = grab(tu, /^De /);
+      ck('item 11: sem sentido: aviso e origem na ponta A (¼ do traçado)', /não determinado: medido a partir da ponta A \(CEO/.test(tu) && !/^Da /m.test(tu) && tol(pu.tr, (await page.evaluate(id => window.MapaApp.state.pw.lengthInfo(window.MapaApp.state.data.links.find(x => x.id === id)).trace, KU.id)) / 4, 3), tu.replace(/\n/g, ' | '));
+      await page.mouse.move(vp.x + 5, vp.y + 5);
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -248,7 +248,7 @@
     if (S.pin) { const q = scr(S.pin); marks.push(`<svg class="pin" style="left:${q[0]}px;top:${q[1]}px" viewBox="0 0 24 24"><path d="M12 22s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" fill="#b42318" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="11" r="2.5" fill="#fff"/></svg>`); }
     $('#lines').innerHTML = lines.join('') + hits.join('');
     $('#marks').innerHTML = marks.join('');
-    drawOverlay(); drawHandles(); drawBand(); drawChip(); drawScale();
+    drawOverlay(); drawHandles(); drawBand(); drawChip(); drawScale(); drawDistPin();
   }
   function num(v) { return String(Math.round(+v * 100) / 100).replace('.', ','); }
   function pointAt(ln, t) { const tot = S.pw.polyLen(ln); let d = Math.max(0, Math.min(1, t)) * tot; for (let i = 1; i < ln.length; i++) { const sl = S.pw.haversine(ln[i - 1], ln[i]); if (d <= sl || i === ln.length - 1) { const k = sl ? Math.min(1, d / sl) : 0; return [ln[i - 1][0] + (ln[i][0] - ln[i - 1][0]) * k, ln[i - 1][1] + (ln[i][1] - ln[i - 1][1]) * k]; } d -= sl; } return ln[0]; }
@@ -353,6 +353,7 @@
     if (ln) { e.preventDefault(); return lineDown(+ln.dataset.link, x, y); }
     S.drag = { kind: 'pan', sx: x, sy: y, cx: S.V.cx, cy: S.V.cy, moved: false };
   });
+  vp.addEventListener('mousemove', hoverDist); vp.addEventListener('mouseleave', () => { $('#dtip').hidden = true; });
   window.addEventListener('mousemove', e => {
     if (!S.data) return; const [x, y] = evXY(e); const d = S.drag;
     if (d && d.kind === 'pan') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 4) return; d.moved = true; vp.style.cursor = 'grabbing'; S.V.cx = d.cx - (x - d.sx) / S.V.scale; S.V.cy = d.cy - (y - d.sy) / S.V.scale; renderMap(); return; }
@@ -415,6 +416,7 @@
     if (tool === 'cto' || tool === 'ceo') { const lz = nearLoose(x, y, 18); if (lz) return openLooseBox(tool, lz); if (!fiberLink(l)) return toast('Sangria só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openBoxForm(tool, nl ? nl.pt : unscr(x, y), nl); }
     if (tool === 'pop' || tool === 'tower') return openForm({ kind: 'site', stype: tool, ll: unscr(x, y) });
     if (tool === 'area' || tool === 'radio') return;
+    if (fiberLink(l)) { const ln = lineOf(l); S.dpin = ln ? { lid: id, ll: projectOn(ln, unscr(x, y)).pt } : null; $('#dtip').hidden = true; }
     setFocus({ k: 'l', id: id }, true);
   }
   function mapClick(x, y) {
@@ -426,7 +428,8 @@
     if (tool === 'res') { const nl = nearLink(x, y, 14); if (nl) return openForm({ kind: 'res', lid: nl.l.id, t: nl.t, ll: nl.pt, m: '20', label: '' }); return toast('Clique sobre um cabo.'); }
     if (tool === 'area') { S.poly = (S.poly || []).concat([ll]); renderMap(); return; }
     if (S.edit || S.moveId) return;
-    if (S.focus && S.focus.k !== 'cons') { S.pin = null; setFocus(null); }
+    S.dpin = null;
+    if (S.focus && S.focus.k !== 'cons') { S.pin = null; setFocus(null); } else renderMap();
   }
   function drawNode(id) {
     const n = N(id), d = S.draw, mode = d ? d.mode : S.tool;
@@ -480,6 +483,47 @@
   }
   function saveMove(id, ll) { const n = N(id); S.moveId = null; post('/nos/editar', { id: id, lat: ll[0].toFixed(7), lng: ll[1].toFixed(7), revision: n.revision }, code(n) + ' movido'); }
 
+  /* --- rodada 3, item 11: distâncias no ponto do cabo sob o cursor (traçado e comprimento de cabo) --- */
+  const endName = (l, side) => { const nid = l[side + '_node_id']; return nid == null ? 'ponta solta' : code(endMarker(nid)); };
+  function distAt(l, ll) {
+    const ln = lineOf(l); if (!ln || !S.pw || !fiberLink(l)) return null; const p = projectOn(ln, ll); const li = lenInfo(l); const tp = p.t * li.trace;
+    const lp = S.pw.linkPower(l.id); const dir = lp && lp.dir ? lp.dir : null; const src = dir === 'from' ? 'to' : 'from'; const dst = src === 'from' ? 'to' : 'from';
+    const res = S.ix.resOf.get(l.id) || [];
+    // before = lado da origem do sinal (ou da ponta A, sem sentido). Reserva sem posição (cadastro antigo) fica no trecho até a próxima caixa.
+    const part = before => { const tr = (src === 'from') === before ? tp : li.trace - tp;
+      if (li.manual) return { tr: tr, cb: li.trace ? li.total * tr / li.trace : 0 };
+      const rs = res.reduce((a, r) => { const m = +r.meters || 0; if (r.t == null) return before ? a : a + m; const isB = src === 'from' ? +r.t <= p.t : +r.t >= p.t; return isB === before ? a + m : a; }, 0);
+      return { tr: tr, cb: tr * (1 + li.slack / 100) + rs }; };
+    const a = part(true), b = part(false); const up = dir ? S.pw.upstream(l.id) : null;
+    return { l: l, ll: p.pt, dir: dir, from: endName(l, src), to: endName(l, dst), a: a, b: b, up: up, olt: up ? { tr: up.trace + a.tr, cb: up.cable + a.cb, src: code(up.pon.node) + ' ' + up.pon.port.label } : null };
+  }
+  const mt = m => m >= 1000 ? (m / 1000).toFixed(3).replace('.', ',') + ' km' : Math.round(m) + ' m';
+  function distLines(r) {
+    const L = [lcode(r.l) + (r.dir ? ' · sinal ' + r.from + ' → ' + r.to : ' · sentido do sinal não determinado: medido a partir da ponta A (' + r.from + ')')];
+    if (r.olt) L.push('Da ' + r.olt.src + ' até aqui: traçado ' + mt(r.olt.tr) + ' · cabo ' + mt(r.olt.cb));
+    else if (r.dir) L.push('Da OLT/PON até aqui: caminho até a PON não determinado');
+    L.push('De ' + r.from + ' até aqui: traçado ' + mt(r.a.tr) + ' · cabo ' + mt(r.a.cb));
+    L.push('Daqui até ' + r.to + ': traçado ' + mt(r.b.tr) + ' · cabo ' + mt(r.b.cb));
+    L.push('“cabo” = traçado + folga + reservas antes do ponto: é a medida comparável ao OTDR.');
+    return L;
+  }
+  function distHtml(r, pinned) { const L = distLines(r); return `<b>${esc(L[0])}</b>` + L.slice(1, -1).map(x => `<div>${esc(x)}</div>`).join('') + `<small>${esc(L[L.length - 1])}</small>` + (pinned ? `<div class="dact"><button class="btn sm" data-act="dist-copy">Copiar</button><button class="btn sm" data-act="dist-close">Fechar</button></div>` : '<small>Clique para fixar o ponto.</small>'); }
+  function hoverDist(e) {
+    const tip = $('#dtip'); const h = e.target && e.target.closest ? e.target.closest('path.hit[data-link]') : null;
+    if (!h || S.drag || S.edit || S.draw || toolNow() !== 'sel' || !S.layers) { if (!tip.hidden) tip.hidden = true; return; }
+    const l = Lk(+h.dataset.link); const [x, y] = evXY(e); const r = l ? distAt(l, unscr(x, y)) : null; if (!r) { tip.hidden = true; return; }
+    tip.innerHTML = distHtml(r, false); tip.hidden = false; tip.style.left = Math.min(x + 16, vp.clientWidth - 330) + 'px'; tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + 'px';
+  }
+  function drawDistPin() {
+    if (S.edit || S.draw) S.dpin = null; // em edição de traçado/desenho o ponto fixo some (não cobre as alças)
+    const el = $('#dpin'); const d = S.dpin; const l = d ? Lk(d.lid) : null; const r = l ? distAt(l, d.ll) : null; if (!r) { el.hidden = true; return; }
+    const q = scr(r.ll); el.innerHTML = distHtml(r, true); el.hidden = false; el.style.left = q[0] + 'px'; el.style.top = q[1] + 'px';
+  }
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(() => toast('Distâncias copiadas.'), () => toast('Não foi possível copiar.', true));
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) { ok = false; } ta.remove(); toast(ok ? 'Distâncias copiadas.' : 'Não foi possível copiar.', !ok);
+  }
+
   /* --- menu de contexto --- */
   function showMenu(x, y, m) {
     const g = canEdit(), items = [];
@@ -515,7 +559,7 @@
   document.addEventListener('keydown', e => {
     const k = e.key || ''; const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '');
     if (!$('#dg-wrap').hidden || !$('#modal-wrap').hidden) return; // diagrama/modal tratam o próprio teclado
-    if (k === 'Escape') { if (inField) { e.target.blur(); return; } if (S.edit) { S.edit = null; load(true); } S.tool = 'sel'; S.draw = null; S.form = null; S.confirm = null; S.fly = null; S.moveId = null; S.poly = null; hideMenu(); closeSearch(); renderAll(); return; }
+    if (k === 'Escape') { if (inField) { e.target.blur(); return; } S.dpin = null; if (S.edit) { S.edit = null; load(true); } S.tool = 'sel'; S.draw = null; S.form = null; S.confirm = null; S.fly = null; S.moveId = null; S.poly = null; hideMenu(); closeSearch(); renderAll(); return; }
     if (inField) return;
     // rodada 3, item 10: Ctrl+Z desfaz; Ctrl+Y ou Ctrl+Shift+Z refaz
     if ((e.ctrlKey || e.metaKey) && ((k === 'y' || k === 'Y') || ((k === 'z' || k === 'Z') && e.shiftKey))) { e.preventDefault(); return redo(); }
@@ -1045,6 +1089,9 @@
   $('#btn-undo').addEventListener('click', undo);
   $('#fl-undo').addEventListener('click', undo); $('#fl-redo').addEventListener('click', redo);
   $('#urbox').addEventListener('mousedown', e => e.stopPropagation());
+  $('#dpin').addEventListener('mousedown', e => e.stopPropagation());
+  $('#dpin').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const d = S.dpin, l = d ? Lk(d.lid) : null; const r = l ? distAt(l, d.ll) : null;
+    if (b.dataset.act === 'dist-copy' && r) copyText(distLines(r).join('\n') + '\nPonto: ' + r.ll[0].toFixed(6) + ', ' + r.ll[1].toFixed(6)); if (b.dataset.act === 'dist-close') { S.dpin = null; renderMap(); } });
   $('#btn-cons').addEventListener('click', () => { if (S.cons) { S.cons = null; setFocus(null); } else { S.cons = {}; S.form = null; S.confirm = null; applyCons(); } });
   const busca = $('#busca');
   function parseCoord(q) {
