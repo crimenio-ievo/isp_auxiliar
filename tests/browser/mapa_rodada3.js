@@ -370,6 +370,41 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 8: Esc sai da edição sem gravar', !(await edit()) && ((d.links.find(l => l.id === K8.id).path_json || {}).pontos || []).length === 1);
       await shot('m08-tracado');
     });
+    if (want(9)) await step('item 9: ponta solta vira caixa', async () => {
+      d = await api(); const c1 = byCode('CTO-001'); const base = [+c1.lat + 0.004, +c1.lng - 0.004];
+      const P9 = (await post('/nos', { node_type: 'cto', name: 'R3 solta P', lat: String(base[0]), lng: String(base[1]) })).data.node;
+      const Q9 = (await post('/nos', { node_type: 'cto', name: 'R3 solta Q', lat: String(base[0] - 0.0012), lng: String(base[1] + 0.0016) })).data.node;
+      const La = (await post('/links', { link_type: 'distribuicao', from_node_id: P9.id, fiber_count: '12', to_lat: String(base[0] + 0.0010), to_lng: String(base[1] + 0.0018) })).data.link;
+      const Lb = (await post('/links', { link_type: 'distribuicao', from_node_id: P9.id, fiber_count: '12', to_lat: String(base[0] - 0.0004), to_lng: String(base[1] + 0.0022) })).data.link;
+      ck('item 9: cabos de teste com ponta B solta', !!La && !!Lb && La.to_node_id == null && Lb.to_node_id == null);
+      await reload(); await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); await centerOn([base[0] - 0.0001, base[1] + 0.0012], 17.6);
+      const cabos = x => x.links.filter(l => l.link_type !== 'cordao').length; const nLinks = cabos(await api());
+      // ferramenta CTO, clique a ~6 px da ponta solta
+      let q = await toScr([base[0] + 0.0010, base[1] + 0.0018]); await page.keyboard.press('c'); await page.waitForTimeout(100);
+      await page.mouse.click(vp.x + q[0] + 5, vp.y + q[1] + 3); await page.waitForSelector('[data-form="box"]');
+      const sub = await page.locator('[data-form="box"] .fsub').innerText();
+      ck('item 9: CTO perto da ponta solta abre o formulário da caixa na ponta (sem sangria)', /Na ponta solta do/.test(sub) && (await page.locator('#sang').count()) === 0, sub);
+      await page.fill('#name', 'R3 caixa na ponta'); await page.click('[data-act="form-save"]'); await page.waitForTimeout(2200); await page.keyboard.press('Escape');
+      d = await api(); const nb = d.nodes.find(n => n.name === 'R3 caixa na ponta'); const la = d.links.find(l => l.id === La.id);
+      ck('item 9: caixa criada no lugar da ponta e a ponta encaixada nela', !!nb && la.to_node_id === nb.id && Math.abs(+nb.lat - (base[0] + 0.0010)) < 1e-6 && Math.abs(+nb.lng - (base[1] + 0.0018)) < 1e-6, nb ? [nb.lat, nb.lng, la.to_node_id].join(' ') : 'sem caixa');
+      ck('item 9: não dividiu nenhum cabo (mesmo número de cabos, fora cordões)', cabos(d) === nLinks, nLinks + ' → ' + cabos(d));
+      // arrastar o "?" até uma caixa existente encaixa e pede a porta
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); await page.waitForTimeout(300);
+      q = await toScr([base[0] - 0.0004, base[1] + 0.0022]); const tq = await toScr([+Q9.lat, +Q9.lng]);
+      await page.mouse.move(vp.x + q[0], vp.y + q[1]); await page.mouse.down(); await page.mouse.move(vp.x + (q[0] + tq[0]) / 2, vp.y + (q[1] + tq[1]) / 2, { steps: 5 }); await page.mouse.move(vp.x + tq[0] + 2, vp.y + tq[1] + 2, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(1800);
+      d = await api(); const lb = d.links.find(l => l.id === Lb.id);
+      ck('item 9: arrastar o "?" até a caixa existente encaixa a ponta', lb.to_node_id === Q9.id, String(lb.to_node_id));
+      const fs = (await page.locator('[data-form="ports"]').count()) ? await page.locator('[data-form="ports"] .fsub').innerText() : '';
+      ck('item 9: depois de encaixar, o painel pede a porta', /Ponta B agora em/.test(fs), fs);
+      await page.click('[data-act="form-cancel"]').catch(() => {});
+      // um terceiro cabo solto: arrastar o "?" para o vazio só move a ponta
+      const Lc = (await post('/links', { link_type: 'distribuicao', from_node_id: P9.id, fiber_count: '12', to_lat: String(base[0] + 0.0004), to_lng: String(base[1] - 0.0016) })).data.link; await reload();
+      q = await toScr([base[0] + 0.0004, base[1] - 0.0016]);
+      await page.mouse.move(vp.x + q[0], vp.y + q[1]); await page.mouse.down(); await page.mouse.move(vp.x + q[0] - 20, vp.y + q[1] + 10, { steps: 4 }); await page.mouse.move(vp.x + q[0] - 40, vp.y + q[1] + 30, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(1500);
+      d = await api(); const lc = d.links.find(l => l.id === Lc.id);
+      ck('item 9: "?" solto no vazio continua solto, em outro lugar', lc.to_node_id == null && Math.abs(+lc.to_lat - (base[0] + 0.0004)) > 1e-5, [lc.to_lat, lc.to_lng].join(' '));
+      await shot('m09-ponta-solta');
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

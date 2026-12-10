@@ -212,6 +212,7 @@
       const on = inF('l', l.id); if (hide && !on) return;
       let ln = lineOf(l, trace && trace.id === l.id ? trace.pts : null);
       if (trace && trace.id === l.id && trace.ends) ln = [trace.ends.from || ln[0]].concat(ln.slice(1, -1), [trace.ends.to || ln[ln.length - 1]]);
+      const ld = S.drag && S.drag.kind === 'loose' && S.drag.moved && S.drag.l.id === l.id ? S.drag : null; if (ld && ln) ln = ld.side === 'from' ? [ld.ll].concat(ln.slice(1)) : ln.slice(0, -1).concat([ld.ll]);
       if (!ln) return; const P = ln.map(scr); const d = 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
       const R = routeOf(l); const col = wire ? '#6d28d9' : (l.link_type === 'ethernet' ? '#475569' : (R ? R.color : '#475569'));
       const w = wire ? 3 : ({ backbone: 5, distribuicao: 3.5, drop: 2.2, ethernet: 2.5 }[l.link_type] || 3);
@@ -220,7 +221,7 @@
       lines.push(`<path d="${d}" fill="none" stroke="${lit ? col : '#1c2430'}" stroke-width="${lit ? w + 10 : w + 2}" opacity="${lit ? 0.22 : (dim || wire ? 0 : 0.3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
       lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${lit ? w + 1.5 : w}" opacity="${dim ? 0.25 : 1}" stroke-dasharray="${wire ? '1 7' : (l.lifecycle === 'projeto' ? '10 7' : 'none')}" stroke-linejoin="round" stroke-linecap="${wire ? 'round' : 'butt'}"/>`);
       hits.push(`<path class="hit" data-link="${l.id}" d="${d}" fill="none" stroke="transparent" stroke-width="14"/>`);
-      if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" title="${esc(lcode(l))} · ponta solta (pendente)" style="left:${e[0] - 8}px;top:${e[1] - 8}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
+      if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" data-side="${s}" title="${esc(lcode(l))} · ponta solta (pendente)${canEdit() ? ' · arraste até uma caixa ou site para encaixar; com CTO/CEO, clique aqui para criar a caixa' : ''}" style="left:${e[0] - 8}px;top:${e[1] - 8}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
       if (wire) { const m = [(P[0][0] + P[P.length - 1][0]) / 2, (P[0][1] + P[P.length - 1][1]) / 2]; marks.push(`<span class="wl" style="left:${m[0]}px;top:${m[1]}px;opacity:${dim ? 0.3 : 1}">${esc(lcode(l))} · ${km(S.pw ? S.pw.polyLen(ln) : 0)}</span>`); }
       if (!wire && S.layers.res && S.pw) (S.ix.resOf.get(l.id) || []).forEach(r => { if (r.t == null) return; const q = scr(pointAt(ln, +r.t)); marks.push(`<button class="res" data-res="${r.id}" data-link="${l.id}" title="Reserva técnica · ${num(r.meters)} m · ${esc(lcode(l))}${r.label ? ' · ' + esc(r.label) : ''}" style="left:${q[0] - 10}px;top:${q[1] - 10}px;opacity:${dim ? 0.3 : 1};color:${col}">${SVGI('M2 12h3M19 12h3M5 12a7 5 0 1 0 14 0a7 5 0 1 0 -14 0M8.5 12a3.5 2.5 0 1 0 7 0a3.5 2.5 0 1 0 -7 0', 16, 2.4)}</button>`); });
       if (S.focus && S.focus.k === 'l' && S.focus.id === l.id && !wire) { let bi = 1, bl = -1; for (let i = 1; i < P.length; i++) { const sl = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (sl > bl) { bl = sl; bi = i; } } marks.push(`<span class="cl" style="left:${(P[bi][0] + P[bi - 1][0]) / 2}px;top:${(P[bi][1] + P[bi - 1][1]) / 2}px;${isObs ? 'background:#f59e0b;color:#1c2430' : ''}">${esc(lcode(l))} · ${isObs ? 'em observação' : km(lenInfo(l).total)}</span>`); }
@@ -346,6 +347,8 @@
     if (res) { e.preventDefault(); const l = Lk(res.dataset.link), r = (S.ix.resOf.get(l.id) || []).find(q => q.id === +res.dataset.res); S.drag = { kind: 'res', l: l, r: r, sx: x, sy: y, moved: false }; return; }
     const mk = e.target.closest('[data-node]');
     if (mk) { e.preventDefault(); return markerDown(+mk.dataset.node, x, y, e); }
+    const lo = e.target.closest('.loose');
+    if (lo && canEdit() && S.tool === 'sel' && !S.edit) { e.preventDefault(); S.drag = { kind: 'loose', l: Lk(+lo.dataset.link), side: lo.dataset.side, sx: x, sy: y, moved: false }; return; }
     const ln = e.target.closest('[data-link]');
     if (ln) { e.preventDefault(); return lineDown(+ln.dataset.link, x, y); }
     S.drag = { kind: 'pan', sx: x, sy: y, cx: S.V.cx, cy: S.V.cy, moved: false };
@@ -355,6 +358,7 @@
     if (d && d.kind === 'pan') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 4) return; d.moved = true; vp.style.cursor = 'grabbing'; S.V.cx = d.cx - (x - d.sx) / S.V.scale; S.V.cy = d.cy - (y - d.sy) / S.V.scale; renderMap(); return; }
     if (d && d.kind === 'node') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 3) return; d.moved = true; d.ll = unscr(x, y); const n = N(d.id); n.lat = d.ll[0]; n.lng = d.ll[1]; renderMap(); return; }
     if (d && d.kind === 'vtx') { S.edit.pts[d.i] = unscr(x, y); renderMap(); return; }
+    if (d && d.kind === 'loose') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 4) return; d.moved = true; d.ll = unscr(x, y); renderMap(); return; }
     if (d && d.kind === 'end') { S.edit.ends = S.edit.ends || {}; S.edit.ends[d.side] = unscr(x, y); renderMap(); return; }
     if (d && d.kind === 'res') { if (!d.moved && Math.hypot(x - d.sx, y - d.sy) < 4) return; d.moved = true; const ln = lineOf(d.l); const p = projectOn(ln, unscr(x, y)); d.r.t = p.t; renderMap(); return; }
     if (S.draw || S.tool === 'area') { const r = vp.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; const ll = unscr(x, y); if (S.draw) S.draw.cursor = ll; S.cursor = ll; renderMap(); }
@@ -365,6 +369,7 @@
     if (d.kind === 'node') { if (d.moved) saveMove(d.id, d.ll); else { const n = N(d.id); n.lat = d.ol[0]; n.lng = d.ol[1]; renderMap(); } return; }
     if (d.kind === 'vtx') { renderMap(); return; }
     if (d.kind === 'end') { endDrop(d.side, x, y, e.shiftKey); return; }
+    if (d.kind === 'loose') { if (d.moved) looseDrop(d.l, d.side, x, y); else setFocus({ k: 'l', id: d.l.id }, true); return; }
     if (d.kind === 'res') { if (d.moved) post('/reservas/editar', { id: d.r.id, t: d.r.t.toFixed(10), revision: d.r.revision }, 'Reserva movida'); else { setFocus({ k: 'l', id: d.l.id }, true); if (canEdit()) openForm({ kind: 'res', lid: d.l.id, rid: d.r.id, m: String(d.r.meters), label: d.r.label || '' }); } }
   });
   vp.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = evXY(e); setZoomAt(zoomLevel() + (e.deltaY < 0 ? 0.25 : -0.25), x, y); }, { passive: false });
@@ -407,7 +412,7 @@
     if (S.edit && S.edit.kind === 'trace') return;
     if (tool === 'fibra' || tool === 'ethernet') { if (S.draw) { S.draw.pts.push(unscr(x, y)); renderMap(); return; } return toast('Comece num site ou numa caixa.'); }
     if (tool === 'res') { if (!fiberLink(l)) return toast('Reserva só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openForm({ kind: 'res', lid: id, t: nl ? nl.t : 0.5, ll: nl ? nl.pt : unscr(x, y), m: '20', label: '' }); }
-    if (tool === 'cto' || tool === 'ceo') { if (!fiberLink(l)) return toast('Sangria só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openBoxForm(tool, nl ? nl.pt : unscr(x, y), nl); }
+    if (tool === 'cto' || tool === 'ceo') { const lz = nearLoose(x, y, 18); if (lz) return openLooseBox(tool, lz); if (!fiberLink(l)) return toast('Sangria só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openBoxForm(tool, nl ? nl.pt : unscr(x, y), nl); }
     if (tool === 'pop' || tool === 'tower') return openForm({ kind: 'site', stype: tool, ll: unscr(x, y) });
     if (tool === 'area' || tool === 'radio') return;
     setFocus({ k: 'l', id: id }, true);
@@ -415,7 +420,7 @@
   function mapClick(x, y) {
     const tool = toolNow(), ll = unscr(x, y);
     if (tool === 'pop' || tool === 'tower') { const p = nearNode(x, y, 20, n => n.node_type === 'pop'); return openForm(p && tool === 'tower' ? { kind: 'site', stype: 'tower', parent: p.id, ll: [+p.lat, +p.lng] } : { kind: 'site', stype: tool, ll: ll }); }
-    if (tool === 'cto' || tool === 'ceo') { const nl = nearLink(x, y, 20); return openBoxForm(tool, nl ? nl.pt : ll, nl); }
+    if (tool === 'cto' || tool === 'ceo') { const lz = nearLoose(x, y, 18); if (lz) return openLooseBox(tool, lz); const nl = nearLink(x, y, 20); return openBoxForm(tool, nl ? nl.pt : ll, nl); }
     if (tool === 'fibra' || tool === 'ethernet') { if (S.draw) { S.draw.pts.push(ll); renderMap(); return; } return toast('Comece clicando no site ou na caixa de origem.'); }
     if (tool === 'radio') return toast(S.draw ? 'Clique no site de destino.' : 'Clique no site do rádio A.');
     if (tool === 'res') { const nl = nearLink(x, y, 14); if (nl) return openForm({ kind: 'res', lid: nl.l.id, t: nl.t, ll: nl.pt, m: '20', label: '' }); return toast('Clique sobre um cabo.'); }
@@ -808,6 +813,16 @@
 
   /* ================= formulários ================= */
   function openForm(f) { S.form = f; S.confirm = null; S.menu = null; hideMenu(); if (f.ll) S.draw = null; renderAll(); }
+  /** Rodada 3, item 9: ponta solta "?" vira caixa (ferramenta CTO/CEO clicada perto dela) ou encaixa numa caixa/site existente (arrastando o "?"). */
+  function nearLoose(sx, sy, thr) { let best = null; S.data.links.forEach(l => { if (!fiberLink(l)) return; const ln = lineOf(l); if (!ln) return; ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] != null) return; const ll = i ? ln[ln.length - 1] : ln[0]; const q = scr(ll); const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < thr && (!best || d < best.d)) best = { l: l, side: s, ll: ll, d: d }; }); }); return best; }
+  function openLooseBox(bt, lz) { openForm({ kind: 'box', bt: bt, ll: lz.ll, loose: { lid: lz.l.id, side: lz.side, code: lcode(lz.l) } }); }
+  function attachEnd(l, side, nid, quiet) { return post('/links/editar', { id: l.id, revision: l.revision, [side + '_node_id']: nid, [side + '_port_id']: '' }, null, null, quiet); }
+  function looseDrop(l, side, x, y) {
+    const target = nearNode(x, y, 16, n => isSite(n) || isBox(n)); const other = endMarker(l[(side === 'from' ? 'to' : 'from') + '_node_id']); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
+    if (!target) { const ll = unscr(x, y); return post('/links/editar', { id: l.id, revision: l.revision, [side + '_node_id']: '', [side + '_port_id']: '', [side + '_lat']: ll[0].toFixed(7), [side + '_lng']: ll[1].toFixed(7) }, lcode(l) + ': ponta solta movida'); }
+    if (other && other.id === target.id) { renderMap(); return toast('As duas pontas não podem ficar no mesmo elemento.'); }
+    attachEnd(l, side, target.id).then(j => { if (!j) return; toast(lcode(l) + ': ' + tag + ' encaixada em ' + code(target), false, true); openForm({ kind: 'ports', link: l.id, ask: [side] }); });
+  }
   function openBoxForm(bt, ll, nl) { openForm({ kind: 'box', bt: bt, ll: ll, near: nl ? { lid: nl.l.id, code: lcode(nl.l) } : null, sang: nl ? 'sim' : 'nao' }); }
   function openCableForm(a, b, pts, xy, mode, fromXY) { S.draw = null; const an = a != null ? N(a) : null; const fl = an && isBox(an) && S.pw ? S.pw.trail(an.id).find(s => s.k === 'link') : null; openForm({ kind: 'cable', mode: mode, a: a, b: b, pts: pts, xy: xy, fromXY: fromXY, route: fl && fl.link.route_id != null ? String(fl.link.route_id) : '', lk: mode === 'ethernet' ? 'ethernet' : (an && isSite(an) ? 'backbone' : 'distribuicao') }); }
   /** Opções de ponta: valor "nodeId|portId" (porta vazia = no próprio site/caixa: passante ou a definir). */
@@ -828,7 +843,7 @@
     const F = (id, label, val, opts, ex) => fld(id, label, val, opts, Object.assign({ f: id }, ex || {}));
     let title = '', sub = '', body = '', del = false;
     if (f.kind === 'site') { title = f.stype === 'tower' ? 'NOVA TORRE' : 'NOVO POP'; sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + '.' : 'Equipamentos, DIO e CTOs do POP entram depois, pelo painel do site.'; body = F('name', 'Nome', f.name || '') + F('code', 'Código (vazio = automático)', '', null, { ph: f.stype === 'tower' ? 'TOR-nnn' : 'POP-nnn' }) + F('notes', 'Descrição', '', 'textarea') + F('lifecycle', 'Situação', 'ativo', lifeOpts) + (f.parent ? '' : F('area_id', 'Área', '', areaOpts())); }
-    else if (f.kind === 'box') { title = 'NOVA ' + f.bt.toUpperCase(); sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + ' (mesmo ponto, diagrama próprio).' : (f.near ? 'Perto do cabo ' + f.near.code + '.' : 'Clique no mapa definiu a posição.');
+    else if (f.kind === 'box') { title = 'NOVA ' + f.bt.toUpperCase(); sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + ' (mesmo ponto, diagrama próprio).' : f.loose ? 'Na ponta solta do ' + f.loose.code + ': a ponta encaixa na caixa nova.' : (f.near ? 'Perto do cabo ' + f.near.code + '.' : 'Clique no mapa definiu a posição.');
       body = F('bt', 'Tipo', f.bt, [['cto', 'CTO'], ['ceo', 'CEO']]) + F('name', 'Nome', f.name || '', null, { ph: 'ex.: Encruzilhada' }) + F('code', 'Código (vazio = automático)', '', null, { ph: f.bt.toUpperCase() + '-nnn' }) + F('notes', 'Descrição', '', 'textarea')
         + (f.bt === 'cto' ? F('capacity', 'Capacidade (portas de cliente)', '8', [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']]) : '')
         + F('splitter', 'Splitter inicial', f.bt === 'cto' ? '1x8' : '', [['', 'Nenhum']].concat(BAL_OPTS.map(r => [r, r + ' balanceado']), UNB_OPTS.map(r => [r, r + ' desbalanceado'])))
@@ -881,7 +896,9 @@
       if (f.near && fv('sang') === 'sim') return post('/links/dividir', { id: f.near.lid, lat: f.ll[0].toFixed(7), lng: f.ll[1].toFixed(7), node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), capacity: fv('capacity'), splitter: spl, area_id: fv('area_id'), fibra_splitter: fv('fspl') }, null, r => { S.form = null; toast(code(r.data.box) + ' em sangria: ' + r.data.a.code + ' e ' + r.data.b.code + (fv('fspl') ? '' : ' · fibras passantes'), false, true); setFocus({ k: 'n', id: r.data.box.id }, true); });
       const p = f.parent ? N(f.parent) : null;
       return post('/nos', { node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), parent_node_id: f.parent || '', lat: p ? '' : f.ll[0].toFixed(7), lng: p ? '' : f.ll[1].toFixed(7), attrs: bt === 'cto' && fv('capacity') ? JSON.stringify({ capacity: +fv('capacity') }) : '' }, null, r => {
-        const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };
+        const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada' + (f.loose ? ' na ponta do ' + f.loose.code : '') + ' · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };
+        const lz = f.loose ? Lk(f.loose.lid) : null;
+        if (lz && lz[f.loose.side + '_node_id'] == null) return attachEnd(lz, f.loose.side, id, true).then(() => { if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }), ligar_portas: '1' }, null, done, true); else done(); });
         if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }), ligar_portas: '1' }, null, done, true); else done();
       });
     }
