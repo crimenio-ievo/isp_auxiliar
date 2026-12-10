@@ -2771,6 +2771,27 @@ final class MapController
             return Response::redirect('/dashboard');
         }
 
+        // Rodada 4, item 8: /mapa abre dentro do layout do sistema (barra lateral + área de conteúdo); o mapa em si vem
+        // num iframe do mesmo domínio em /mapa?embed=1 (CSS e atalhos isolados). Os parâmetros de link profundo passam adiante.
+        if ($request->query('embed') !== '1') {
+            $q = ['embed' => '1'];
+            foreach (['no', 'lat', 'lng'] as $k) {
+                $v = $request->query($k);
+                if (is_string($v) && $v !== '' && strlen($v) < 32 && preg_match('/^-?[0-9.]+$/', $v) === 1) {
+                    $q[$k] = $v;
+                }
+            }
+            $user = is_array($_SESSION['user'] ?? null) ? $_SESSION['user'] : [];
+            $access = $this->localRepository->accessProfileForUser($user);
+            $user['access'] = $access;
+            $html = (new \App\Core\View(dirname(__DIR__) . '/Views'))->render('map/shell', [
+                'pageTitle' => 'Mapa', 'currentPath' => '/mapa', 'basePath' => $request->basePath(), 'appName' => 'ISP Auxiliar', 'user' => $user,
+                'frameSrc' => Url::to('/mapa') . '?' . http_build_query($q),
+            ]);
+
+            return Response::html($html, 200, ['Cache-Control' => 'private, no-store']);
+        }
+
         // Fase A: o /mapa é o front novo (decisão 1: mesma rota; o front antigo isp-network-map.html saiu, o git é o rollback).
         $file = dirname(__DIR__, 2) . '/modules/isp_map/mapa.html';
         $html = is_file($file) ? file_get_contents($file) : false;
@@ -2787,7 +2808,8 @@ final class MapController
             ['pin' => $pin, 'csrf' => Csrf::token('map'), 'api' => Url::to('/api/mapa'), 'home' => Url::to('/dashboard'), 'ctoFicha' => \App\Core\Features::enabled('net') ? Url::to('/rede-ctos/ficha') : null, 'focus' => is_string($focus) && ctype_digit($focus) && strlen($focus) < 16 ? (int) $focus : null],
             JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         );
-        $html = preg_replace('#</head>#i', '<script>window.ISP_MAP=' . $config . ';</script></head>', $html, 1) ?? $html;
+        // links de dentro do mapa (ficha da CTO, início) abrem na janela de cima, fora do iframe
+        $html = preg_replace('#</head>#i', '<base target="_top"><script>window.ISP_MAP=' . $config . ';</script></head>', $html, 1) ?? $html;
         $html = str_replace('"/mapa/js/', '"' . htmlspecialchars(Url::to('/mapa/js/'), ENT_QUOTES, 'UTF-8'), $html);
 
         return Response::html($html, 200, ['Cache-Control' => 'private, no-store']);

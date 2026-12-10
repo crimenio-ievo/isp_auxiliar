@@ -75,7 +75,7 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, '-t', 'public', 'tests/b
     ck('as 4 linhas foram para a CTO-T2 juntas', o1.cto.nome === 'CTO-T2' && o1.clientes.length === 4);
 
     // ---- /mapa?lat=&lng= ----
-    await page.goto(BASE + mapHref.replace(/^.*\/mapa/, '/mapa'), {waitUntil: 'networkidle'}); await page.waitForSelector('.mnode');
+    await page.goto(BASE + mapHref.replace(/^.*\/mapa\??/, '/mapa?embed=1&'), {waitUntil: 'networkidle'}); await page.waitForSelector('.mnode');
     ck('/mapa com lat/lng marca o ponto (mira) e abre sem erro', (await page.locator('.search-pin').count()) === 1);
     ck('sem erros de script no console', errors.length === 0, errors.join(' | '));
     await ctx.close();

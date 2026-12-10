@@ -39,7 +39,7 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
     page.on('dialog', d => d.accept());
-    await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button, .mk [data-node]');
+    await page.goto(BASE + '/mapa?embed=1', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button, .mk [data-node]');
     const shot = n => page.screenshot({ path: path.join(SHOTS, n + '.png') });
     const api = () => page.evaluate(async () => (await (await fetch(window.ISP_MAP.api, { credentials: 'same-origin' })).json()).data);
     const post = (p, b) => page.evaluate(async ([p, b]) => { const fd = new FormData(); Object.keys(b).forEach(k => fd.append(k, b[k])); const x = await fetch(window.ISP_MAP.api + p, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf, Accept: 'application/json' } }); return x.json(); }, [p, b]);

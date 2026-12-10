@@ -71,7 +71,7 @@ function analyse(g) {
     const page = await ctx.newPage(); const errors = []; global.__page = page;
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
-    await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button');
+    await page.goto(BASE + '/mapa?embed=1', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk button');
     const shot = n => page.screenshot({ path: path.join(SHOTS, n + '.png') });
     const api = () => page.evaluate(async () => (await (await fetch(window.ISP_MAP.api, { credentials: 'same-origin' })).json()).data);
     const st = () => page.evaluate(() => { const D = window.MapDiagram.state(); return D ? JSON.parse(JSON.stringify({ splitters: D.splitters, conns: D.conns, layout: D.layout, ro: D.ro, dirty: D.dirty })) : null; });

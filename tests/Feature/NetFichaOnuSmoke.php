@@ -180,7 +180,10 @@ try {
 
     // ---------- /mapa?lat=&lng= (link "ver no mapa") ----------
     $_SESSION['user'] = ['login' => 'zz_gestor', 'name' => 'ZZ', 'role' => 'manager', 'id' => 0];
-    $show = static fn (array $q) => $mapCtl->show(new Request('GET', '/mapa', '', $q));
+    $show = static fn (array $q) => $mapCtl->show(new Request('GET', '/mapa', '', $q + ['embed' => '1']));
+    // rodada 4, item 8: sem embed, /mapa é o layout do sistema com o iframe; o link profundo passa para o iframe
+    $shell = $mapCtl->show(new Request('GET', '/mapa', '', ['lat' => '-20.8005', 'lng' => '-42.8005']))->body();
+    $check(str_contains($shell, 'class="map-frame"') && str_contains($shell, 'embed=1&amp;lat=-20.8005&amp;lng=-42.8005') && str_contains($shell, 'app-nav') && !str_contains($shell, 'window.ISP_MAP'), '/mapa no layout: iframe com o link profundo e a barra do sistema');
     $h = $show(['lat' => '-20.8005', 'lng' => '-42.8005'])->body();
     $check(str_contains($h, '"pin":{"lat":-20.8005,"lng":-42.8005}'), '/mapa?lat=&lng= entrega o ponto ao mapa');
     $check(str_contains($show(['lat' => '95', 'lng' => '0'])->body(), '"pin":null') && str_contains($show(['lat' => 'x', 'lng' => '1'])->body(), '"pin":null') && str_contains($show([])->body(), '"pin":null'), 'coordenadas invalidas ou ausentes: sem ponto');

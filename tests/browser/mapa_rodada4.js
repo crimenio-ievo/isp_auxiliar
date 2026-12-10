@@ -38,7 +38,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
     page.on('dialog', d => d.accept());
-    await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk [data-node]');
+    await page.goto(BASE + '/mapa?embed=1', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk [data-node]');
     const shot = n => page.screenshot({ path: path.join(SHOTS, n + '.png') });
     const api = () => page.evaluate(async () => (await (await fetch(window.ISP_MAP.api, { credentials: 'same-origin' })).json()).data);
     const post = (p, b) => page.evaluate(async ([p, b]) => { const fd = new FormData(); Object.keys(b).forEach(k => fd.append(k, b[k])); const x = await fetch(window.ISP_MAP.api + p, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf, Accept: 'application/json' } }); return x.json(); }, [p, b]);
@@ -332,6 +332,52 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const wu = await page.locator('#dpin .dwarn').innerText().catch(() => ''); const nu = await page.evaluate(() => Array.from(document.querySelectorAll('#dpin svg .dnm')).map(e => e.textContent));
       ck('item 7: sem sentido: balão "de CEO (ponta A)", cartão com 2 caixas e aviso de uma linha', /\(ponta A\)$/.test(tu) && nu.length === 2 && /^Sentido do sinal não determinado: origem = ponta A/.test(wu), JSON.stringify([tu, nu, wu]));
       await shot('m07-depois'); await esc(); await resetView();
+    });
+    if (want(8)) await step('item 8: /mapa dentro do layout do ISP Auxiliar', async () => {
+      const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push('shell pageerror: ' + e.message));
+      await p2.goto(BASE + '/mapa?no=' + c1.id, { waitUntil: 'networkidle' });
+      const fr = () => p2.frames().find(f => /embed=1/.test(f.url()));
+      await p2.waitForFunction(() => { const f = document.querySelector('#map-frame'); return f && f.contentDocument && f.contentDocument.querySelector('.mk [data-node]'); }, null, { timeout: 20000 });
+      const F = fr(); const shot2 = n => p2.screenshot({ path: path.join(SHOTS, n + '.png') });
+      const lay = await p2.evaluate(() => { const a = document.querySelector('.app-nav__link.is-active'); const lb = a && a.querySelector('.app-nav__link-label'); const f = document.querySelector('#map-frame').getBoundingClientRect(); const nav = document.querySelector('.app-nav').getBoundingClientRect();
+        return { href: a ? a.getAttribute('href') : null, lab: lb ? getComputedStyle(lb).display : null, f: [f.x, f.y, f.width, f.height], nav: nav.width, vw: innerWidth, vh: innerHeight, sh: document.scrollingElement.scrollHeight, sw: document.scrollingElement.scrollWidth, src: document.querySelector('#map-frame').getAttribute('src') }; });
+      ck('item 8: barra do sistema com "Mapa" ativo, só ícones', /\/mapa$/.test(lay.href || '') && lay.lab === 'none' && lay.nav <= 80, JSON.stringify(lay));
+      ck('item 8: mapa ocupa a área de conteúdo inteira, sem rolagem da página', Math.abs(lay.f[0] - lay.nav) < 2 && Math.abs(lay.f[0] + lay.f[2] - lay.vw) < 2 && Math.abs(lay.f[1] + lay.f[3] - lay.vh) < 2 && lay.sh <= lay.vh && lay.sw <= lay.vw, JSON.stringify(lay));
+      const foc = await F.evaluate(() => JSON.stringify(window.MapaApp.state.focus));
+      ck('item 8: link profundo ?no= chega ao mapa (foco na CTO)', new RegExp('\\b' + c1.id + '\\b').test(foc) && /no=/.test(lay.src), foc + ' ' + lay.src);
+      await shot2('m08-shell');
+      // expandir/recolher pelo botão (mouse real)
+      const tb = await p2.locator('#map-nav-toggle').boundingBox(); await p2.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, { steps: 3 }); await p2.mouse.down(); await sleep(60); await p2.mouse.up(); await sleep(400);
+      const ex = await p2.evaluate(() => ({ lab: getComputedStyle(document.querySelector('.app-nav__link.is-active .app-nav__link-label')).display, fx: document.querySelector('#map-frame').getBoundingClientRect().x, mw: document.querySelector('#map-frame').contentWindow.MapaApp.state.W }));
+      ck('item 8: expandir mostra os nomes e o mapa se reajusta', ex.lab !== 'none' && ex.fx > 150 && ex.mw < lay.f[2] - 60, JSON.stringify(ex));
+      await shot2('m08-expandido');
+      const tb2 = await p2.locator('#map-nav-toggle').boundingBox(); await p2.mouse.move(tb2.x + tb2.width / 2, tb2.y + tb2.height / 2, { steps: 3 }); await p2.mouse.down(); await sleep(60); await p2.mouse.up(); await sleep(400);
+      ck('item 8: recolher volta só com ícones', await p2.evaluate(() => getComputedStyle(document.querySelector('.app-nav__link.is-active .app-nav__link-label')).display) === 'none');
+      // atalhos dentro do mapa: clica numa área vazia do mapa e usa C (CTO) e Esc
+      const fb = await p2.locator('#map-frame').boundingBox(); const vpb = await F.locator('#vp').boundingBox();
+      await p2.mouse.move(vpb.x + 40, vpb.y + vpb.height - 120, { steps: 3 }); await p2.mouse.down(); await sleep(60); await p2.mouse.up(); await sleep(300);
+      await p2.keyboard.press('c'); await sleep(250); const t1 = await F.evaluate(() => window.MapaApp.state.tool);
+      await p2.keyboard.press('Escape'); await sleep(250); const t2 = await F.evaluate(() => window.MapaApp.state.tool);
+      await p2.keyboard.press('Control+k'); await sleep(200); const sysSearch = await p2.evaluate(() => document.activeElement && document.activeElement.id === 'global-search-input');
+      ck('item 8: atalhos do mapa funcionam (C → CTO, Esc → selecionar) sem acionar o Ctrl+K do sistema', t1 === 'cto' && t2 === 'sel' && !sysSearch, [t1, t2, sysSearch].join(' '));
+      // diagrama em tela cheia por cima do mapa
+      await F.evaluate(() => window.MapaApp.setFocus(null)); await sleep(300);
+      const mb = await F.locator('.mk [data-node="' + c1.id + '"]').boundingBox(); const cx = mb.x + mb.width / 2, cy = mb.y + mb.height / 2; // boundingBox de dentro do iframe já vem em coordenadas da página
+      await p2.mouse.move(cx, cy, { steps: 3 }); await p2.mouse.down(); await sleep(70); await p2.mouse.up(); await sleep(150); await p2.mouse.down(); await sleep(60); await p2.mouse.up(); await sleep(900);
+      await F.waitForSelector('#dg-wrap .dgbox'); const fb2 = await F.locator('#dg-wrap [data-dg="full"]').boundingBox(); await p2.mouse.move(fb2.x + fb2.width / 2, fb2.y + fb2.height / 2, { steps: 3 }); await p2.mouse.down(); await sleep(60); await p2.mouse.up(); await sleep(400);
+      const dgb = await F.locator('#dg-wrap .dgbox.full').boundingBox();
+      ck('item 8: diagrama em tela cheia cobre a área do mapa', !!dgb && dgb.width >= vpb.width && dgb.height >= fb.height - 80, JSON.stringify([dgb, fb]));
+      await shot2('m08-diagrama'); await F.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await F.locator('#dg-wrap .ask').count()) await F.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(300);
+      // ?lat=&lng= e técnico (só leitura) no shell
+      await p2.goto(BASE + '/mapa?lat=' + c1.lat + '&lng=' + c1.lng, { waitUntil: 'networkidle' }); await p2.waitForFunction(() => { const f = document.querySelector('#map-frame'); return f && f.contentWindow && f.contentWindow.MapaApp && f.contentWindow.ISP_MAP; }, null, { timeout: 20000 });
+      const pin = await fr().evaluate(() => window.ISP_MAP.pin);
+      ck('item 8: ?lat=&lng= chega ao mapa', !!pin && Math.abs(pin.lat - +c1.lat) < 1e-6, JSON.stringify(pin));
+      await p2.close();
+      const ctxT = await browser.newContext({ viewport: { width: 1600, height: 1000 } }); await ctxT.addCookies([{ name: 'isp_auxiliar_session', value: ses.tecnico, url: BASE }]); if (process.env.TILES === '0') await ctxT.route(/arcgisonline|openstreetmap/, r => r.fulfill({ status: 204, body: '' }));
+      const p3 = await ctxT.newPage(); await p3.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await p3.waitForFunction(() => { const f = document.querySelector('#map-frame'); return f && f.contentDocument && f.contentDocument.querySelector('#tools .tool'); }, null, { timeout: 20000 });
+      const ft = p3.frames().find(f => /embed=1/.test(f.url()));
+      ck('item 8: técnico no shell: Mapa ativo e mapa só leitura (2 ferramentas, selo de técnico)', (await p3.locator('.app-nav__link.is-active[href$="/mapa"]').count()) === 1 && (await ft.locator('#tools .tool').count()) === 2 && await ft.locator('#role-badge').isVisible());
+      await p3.screenshot({ path: path.join(SHOTS, 'm08-tecnico.png') }); await ctxT.close();
     });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));

@@ -28,7 +28,7 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
       const page = await ctx.newPage(); const errors = [];
       page.on('pageerror', e => errors.push('pageerror: ' + e.message));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
-      await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' });
+      await page.goto(BASE + '/mapa?embed=1', { waitUntil: 'networkidle' });
       await page.waitForSelector('.mk button');
       return { page, errors };
     };
