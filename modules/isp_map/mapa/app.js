@@ -221,7 +221,7 @@
       lines.push(`<path d="${d}" fill="none" stroke="${lit ? col : '#1c2430'}" stroke-width="${lit ? w + 10 : w + 2}" opacity="${lit ? 0.22 : (dim || wire ? 0 : 0.3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
       lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${lit ? w + 1.5 : w}" opacity="${dim ? 0.25 : 1}" stroke-dasharray="${wire ? '1 7' : (l.lifecycle === 'projeto' ? '10 7' : 'none')}" stroke-linejoin="round" stroke-linecap="${wire ? 'round' : 'butt'}"/>`);
       hits.push(`<path class="hit" data-link="${l.id}" d="${d}" fill="none" stroke="transparent" stroke-width="14"/>`);
-      if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" data-side="${s}" title="${esc(lcode(l))} · ponta solta (pendente)${canEdit() ? ' · arraste até uma caixa ou site para encaixar; com CTO/CEO, clique aqui para criar a caixa' : ''}" style="left:${e[0] - 8}px;top:${e[1] - 8}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
+      if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" data-side="${s}" title="${esc(lcode(l))} · ponta solta (pendente)${canEdit() ? ' · arraste até uma caixa ou site para encaixar; com CTO/CEO, clique aqui para criar a caixa' : ''}" style="left:${e[0] - 9}px;top:${e[1] - 9}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
       if (wire) { const m = [(P[0][0] + P[P.length - 1][0]) / 2, (P[0][1] + P[P.length - 1][1]) / 2]; marks.push(`<span class="wl" style="left:${m[0]}px;top:${m[1]}px;opacity:${dim ? 0.3 : 1}">${esc(lcode(l))} · ${km(S.pw ? S.pw.polyLen(ln) : 0)}</span>`); }
       if (!wire && S.layers.res && S.pw) (S.ix.resOf.get(l.id) || []).forEach(r => { if (r.t == null) return; const q = scr(pointAt(ln, +r.t)); marks.push(`<button class="res" data-res="${r.id}" data-link="${l.id}" title="Reserva técnica · ${num(r.meters)} m · ${esc(lcode(l))}${r.label ? ' · ' + esc(r.label) : ''}" style="left:${q[0] - 10}px;top:${q[1] - 10}px;opacity:${dim ? 0.3 : 1};color:${col}">${SVGI('M2 12h3M19 12h3M5 12a7 5 0 1 0 14 0a7 5 0 1 0 -14 0M8.5 12a3.5 2.5 0 1 0 7 0a3.5 2.5 0 1 0 -7 0', 16, 2.4)}</button>`); });
       if (S.focus && S.focus.k === 'l' && S.focus.id === l.id && !wire) { let bi = 1, bl = -1; for (let i = 1; i < P.length; i++) { const sl = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (sl > bl) { bl = sl; bi = i; } } marks.push(`<span class="cl" style="left:${(P[bi][0] + P[bi - 1][0]) / 2}px;top:${(P[bi][1] + P[bi - 1][1]) / 2}px;${isObs ? 'background:#f59e0b;color:#1c2430' : ''}">${esc(lcode(l))} · ${isObs ? 'em observação' : km(lenInfo(l).total)}</span>`); }
@@ -233,13 +233,14 @@
       if (n.lat == null || n.lng == null || n.parent_node_id != null) return; if (isSite(n) && !S.layers.sites) return; if (isBox(n) && !S.layers.caixas) return; if (!isSite(n) && !isBox(n)) return;
       const on = inF('n', n.id) || fMark === n.id; if (hide && !on) return;
       const p = scr([+n.lat, +n.lng]); if (p[0] < -60 || p[1] < -60 || p[0] > S.W + 60 || p[1] > S.H + 60) return;
-      const t = n.node_type, s = { pop: 28, tower: 26, ceo: 20, cto: 26 }[t], mw = t === 'ceo' ? 36 : (t === 'cto' ? 22 : s);
+      // rodada 3, item 14: caixa = círculo claro com contorno escuro; site = quadrado arredondado; ícone geométrico (linguagem do mockup v1)
+      const t = n.node_type, s = isSite(n) ? 32 : 26, mw = s;
       const pv = isBox(n) && S.pw ? S.pw.nodePower(n.id).p : null; const st = S.pw ? S.pw.status(pv) : 'none'; const isObs = !!ob.boxes[n.id];
-      const sel = fMark === n.id || S.moveId === n.id; const rad = t === 'tower' || t === 'ceo' ? '999px' : (t === 'cto' ? '4px' : '6px');
-      const icon = t === 'pop' ? SVGI(IC.pop, 16, 2.2) : t === 'tower' ? SVGI(IC.radio, 15, 2.2) : t === 'cto' ? SVGI('M5 8h14M7.5 13v4M10.5 13v4M13.5 13v4M16.5 13v4', 15, 2.4) : `<svg width="24" height="14" viewBox="0 0 32 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M23 2.5a3.5 6.5 0 0 1 0 13M23 2.5a3.5 6.5 0 0 0 0 13M9 9h10"/></svg>`;
+      const sel = fMark === n.id || S.moveId === n.id; const rad = isSite(n) ? '9px' : '999px';
+      const icon = MKI(t, isSite(n) ? 20 : 16);
       const inner = kids(n.id).filter(k => isBox(k)).length; const hasTower = t === 'pop' && kids(n.id).some(k => k.node_type === 'tower');
       const potBg = { ok: '#e2f3e8', baixa: '#fff4cc', abaixo: '#fbe4e2', none: '#f6f3ee' }[st], potFg = { ok: '#1f6b3a', baixa: '#5f4300', abaixo: '#7a221d', none: '#5f6672' }[st];
-      marks.push(`<div class="mk ${n.lifecycle === 'projeto' ? 'proj' : ''} ${sel ? 'sel' : ''}" style="left:${p[0]}px;top:${p[1]}px;opacity:${fs && !on ? 0.4 : 1}">
+      marks.push(`<div class="mk ${isSite(n) ? 'site' : 'box'} ${n.lifecycle === 'projeto' ? 'proj' : ''} ${sel ? 'sel' : ''}" style="left:${p[0]}px;top:${p[1]}px;opacity:${fs && !on ? 0.4 : 1}">
         <button data-node="${n.id}" title="${esc(TAG[t] + ' ' + code(n) + (n.name && n.name !== n.code ? ' · ' + n.name : '') + (pv != null ? ' · previsto ' + fmt(pv) + ' dBm' : '') + (isObs ? ' · em observação' : ''))}" style="left:${-mw / 2}px;top:${-s / 2}px;width:${mw}px;height:${s}px;border-radius:${rad};cursor:${S.tool === 'sel' ? 'pointer' : 'crosshair'}">${icon}</button>
         ${hasTower ? `<span class="badge twr" title="Torre dentro do POP">${SVGI(IC.radio, 10, 2.6)}</span>` : ''}${inner ? `<span class="badge kids" title="${inner} caixa(s) dentro do POP">${inner}</span>` : ''}
         ${isObs ? '<span class="badge obs" title="Em observação: medido abaixo do previsto">!</span>' : ''}
@@ -250,6 +251,14 @@
     $('#marks').innerHTML = marks.join('');
     drawOverlay(); drawHandles(); drawBand(); drawChip(); drawScale(); drawDistPin();
   }
+  /** Ícones dos marcadores (formas simples, traço uniforme). */
+  const MKD = {
+    cto: '<rect x="4" y="6.5" width="16" height="12" rx="2"/><path d="M4 11h16M8.5 11v7.5M12 11v7.5M15.5 11v7.5"/>',
+    ceo: '<rect x="3" y="8.5" width="18" height="7" rx="3.5"/><circle cx="7.5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="16.5" cy="12" r="1" fill="currentColor"/>',
+    pop: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="7.5" y="7.5" width="3.5" height="3.5"/><rect x="13" y="7.5" width="3.5" height="3.5"/><rect x="7.5" y="13" width="3.5" height="3.5"/><rect x="13" y="13" width="3.5" height="3.5"/>',
+    tower: '<path d="M12 3v18M7 21l5-16 5 16M8.6 15.5h6.8"/><path d="M8.5 6.5a5 5 0 0 1 7 0" opacity=".9"/>'
+  };
+  const MKI = (t, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MKD[t] || MKD.cto}</svg>`;
   function num(v) { return String(Math.round(+v * 100) / 100).replace('.', ','); }
   function pointAt(ln, t) { const tot = S.pw.polyLen(ln); let d = Math.max(0, Math.min(1, t)) * tot; for (let i = 1; i < ln.length; i++) { const sl = S.pw.haversine(ln[i - 1], ln[i]); if (d <= sl || i === ln.length - 1) { const k = sl ? Math.min(1, d / sl) : 0; return [ln[i - 1][0] + (ln[i][0] - ln[i - 1][0]) * k, ln[i - 1][1] + (ln[i][1] - ln[i - 1][1]) * k]; } d -= sl; } return ln[0]; }
   /** Projeção de um ponto (lat,lng) na polilinha: t (fração geodésica), distância em px na tela, segmento e ponto. */

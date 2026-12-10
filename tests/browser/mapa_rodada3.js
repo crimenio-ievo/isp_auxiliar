@@ -517,6 +517,26 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await page.selectOption('#e-ar', '__new'); await page.waitForSelector('[data-form="newarea"]'); await page.click('[data-act="form-cancel"]'); await page.waitForTimeout(800); d = await api();
       ck('item 13: cancelar não cria nem troca a área', d.nodes.find(x => x.id === n.id).area_id === ar.id && (d.areas || []).filter(a => a.name === 'R3 Área do painel').length === 1);
     });
+    if (want(14)) await step('item 14: marcadores', async () => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null)); d = await api();
+      const c1 = byCode('CTO-001'), pop = byCode('POP-001');
+      const look = id => page.evaluate(id => { const b = document.querySelector('.mk [data-node="' + id + '"]'); if (!b) return null; const cs = getComputedStyle(b); const lb = b.parentElement.querySelector('.code'); const lc = lb ? getComputedStyle(lb) : null;
+        return { w: b.offsetWidth, h: b.offsetHeight, rad: cs.borderTopLeftRadius, bc: cs.borderTopColor, bg: cs.backgroundColor, bw: parseFloat(cs.borderTopWidth), svg: !!b.querySelector('svg'), pill: lc ? lc.backgroundColor + ' ' + lc.borderRadius : null }; }, id);
+      await centerOn([+c1.lat, +c1.lng], 15); const a15 = await look(c1.id); await centerOn([+c1.lat, +c1.lng], 18.5); const a18 = await look(c1.id);
+      ck('item 14: CTO = círculo claro com contorno escuro e ícone', a18 && a18.rad === '999px' && a18.bg === 'rgb(255, 255, 255)' && /rgb\(23, 50, 77\)/.test(a18.bc) && a18.bw >= 2 && a18.svg, JSON.stringify(a18));
+      ck('item 14: tamanho estável no zoom (15 → 18,5)', a15 && a18 && a15.w === a18.w && a15.h === a18.h, JSON.stringify([a15 && a15.w, a18 && a18.w]));
+      ck('item 14: rótulo do código em pílula clara', a18 && /rgba?\(255, 255, 255/.test(a18.pill) && /px/.test(a18.pill), a18 && a18.pill);
+      await centerOn([+pop.lat, +pop.lng], 17); const sp = await look(pop.id);
+      ck('item 14: site (POP) com forma própria (quadrado arredondado, maior) e ícone', sp && sp.rad === '9px' && sp.w > a18.w && sp.svg, JSON.stringify(sp));
+      const ceo = d.nodes.find(n => n.node_type === 'ceo' && n.parent_node_id == null && n.lat != null);
+      if (ceo) { await centerOn([+ceo.lat, +ceo.lng], 17); const ce = await look(ceo.id); ck('item 14: CEO no mesmo estilo (círculo) com ícone próprio', ce && ce.rad === '999px' && ce.svg && (await page.evaluate(id => document.querySelector('.mk [data-node="' + id + '"] svg').innerHTML, ceo.id)) !== (await page.evaluate(id => document.querySelector('.mk [data-node="' + id + '"] svg') ? document.querySelector('.mk [data-node="' + id + '"] svg').innerHTML : '', c1.id)), JSON.stringify(ce)); }
+      const lz = d.links.find(l => l.medium === 'fibra' && (l.from_node_id == null || l.to_node_id == null));
+      if (lz) { const ll = lz.to_node_id == null ? [+lz.to_lat, +lz.to_lng] : [+lz.from_lat, +lz.from_lng]; await centerOn(ll, 17); const lo = await page.evaluate(() => { const b = document.querySelector('.loose'); if (!b) return null; const cs = getComputedStyle(b); return { rad: cs.borderTopLeftRadius, bg: cs.backgroundColor, st: cs.borderTopStyle, t: b.textContent }; });
+        ck('item 14: ponta solta = círculo claro tracejado com "?"', lo && lo.bg === 'rgb(255, 255, 255)' && lo.st === 'dashed' && lo.t === '?', JSON.stringify(lo)); }
+      const rs = await page.evaluate(() => { const S = window.MapaApp.state; const r = (S.data.reserves || []).find(x => x.t != null); return r ? r.link_id : null; });
+      if (rs) { await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), rs); await page.waitForTimeout(500); const rv = await page.evaluate(() => { const b = document.querySelector('.res'); if (!b) return null; const cs = getComputedStyle(b); return { rad: cs.borderTopLeftRadius, bg: cs.backgroundColor }; });
+        ck('item 14: reserva = círculo âmbar com contorno escuro', rv && rv.rad === '999px' && rv.bg === 'rgb(245, 185, 66)', JSON.stringify(rv)); await page.evaluate(() => window.MapaApp.setFocus(null)); }
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
