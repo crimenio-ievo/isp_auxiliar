@@ -167,6 +167,57 @@ final class MapHistory
         if ($groupId !== null && $groupId !== '' && $groupId !== $target) {
             return ['ok' => false, 'message' => 'Só é possível desfazer a sua alteração mais recente primeiro.'];
         }
+
+        return $this->reverse($providerId, $actorKey, $actorLabel, $target, false);
+    }
+
+    /**
+     * Desfazer que o ator ainda pode refazer: o desfazer (action 'undo') mais recente dele, não refeito, e só se
+     * ele não fez nenhuma alteração nova depois (alteração nova descarta o "refazer", como em qualquer editor).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function redoableGroup(int $providerId, string $actorKey): ?array
+    {
+        $st = $this->pdo()->prepare("SELECT group_id, MIN(summary) summary, MAX(id) last_id FROM map_history
+            WHERE provider_id = ? AND actor_key = ? AND action = 'undo' AND undone_by IS NULL AND created_at >= NOW() - INTERVAL 30 DAY
+            GROUP BY group_id ORDER BY last_id DESC LIMIT 1");
+        $st->execute([$providerId, $actorKey]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        $marks = implode(',', array_fill(0, count(self::NOT_UNDOABLE) + 1, '?'));
+        $fresh = $this->pdo()->prepare("SELECT MAX(id) FROM map_history WHERE provider_id = ? AND actor_key = ? AND action NOT IN ({$marks})");
+        $fresh->execute(array_merge([$providerId, $actorKey], self::NOT_UNDOABLE, ['redo']));
+        $last = $fresh->fetchColumn();
+
+        return $last !== null && $last !== false && (int) $last > (int) $row['last_id'] ? null : $row;
+    }
+
+    /**
+     * Refazer = desfazer o desfazer mais recente do ator, com as mesmas checagens de conflito. O grupo novo ('redo')
+     * entra na pilha de desfazer normal; o desfazer refeito fica marcado (undone_by) e não é refeito de novo.
+     *
+     * @return array{ok: bool, message: string, group?: string, undo_group?: string, entities?: list<array{type: string, id: int}>}
+     */
+    public function redo(int $providerId, string $actorKey, ?string $actorLabel, ?string $groupId = null): array
+    {
+        $g = $this->redoableGroup($providerId, $actorKey);
+        if ($g === null) {
+            return ['ok' => false, 'message' => 'Nada para refazer.'];
+        }
+        $target = (string) $g['group_id'];
+        if ($groupId !== null && $groupId !== '' && $groupId !== $target) {
+            return ['ok' => false, 'message' => 'Só é possível refazer o seu desfazer mais recente primeiro.'];
+        }
+
+        return $this->reverse($providerId, $actorKey, $actorLabel, $target, true);
+    }
+
+    /** Aplica o "antes" de cada linha do grupo $target (pré-checando conflitos) e grava o grupo inverso. */
+    private function reverse(int $providerId, string $actorKey, ?string $actorLabel, string $target, bool $redo): array
+    {
         $st = $this->pdo()->prepare('SELECT * FROM map_history WHERE group_id = ? AND provider_id = ? ORDER BY seq');
         $st->execute([$target, $providerId]);
         $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
@@ -189,8 +240,10 @@ final class MapHistory
             if ($after !== null && $this->content($now) !== $this->content($after)) {
                 return ['ok' => false, 'message' => "Não dá para desfazer: {$label} foi alterado depois."];
             }
-            $later = $this->pdo()->prepare('SELECT COUNT(*) FROM map_history WHERE provider_id = ? AND entity_type = ? AND entity_id = ? AND id > ? AND undone_by IS NULL AND undo_of IS NULL');
-            $later->execute([$providerId, $type, $id, $maxId]);
+            // No refazer, os refazeres anteriores do próprio ator fazem parte da mesma cadeia (não são "alteração posterior").
+            $later = $this->pdo()->prepare('SELECT COUNT(*) FROM map_history WHERE provider_id = ? AND entity_type = ? AND entity_id = ? AND id > ? AND undone_by IS NULL AND undo_of IS NULL'
+                . ($redo ? " AND NOT (actor_key = ? AND action = 'redo')" : ''));
+            $later->execute($redo ? [$providerId, $type, $id, $maxId, $actorKey] : [$providerId, $type, $id, $maxId]);
             if ((int) $later->fetchColumn() > 0) {
                 return ['ok' => false, 'message' => "Não dá para desfazer: há alteração posterior em {$label}."];
             }
@@ -240,8 +293,10 @@ final class MapHistory
             throw new \DomainException('Não dá para desfazer: outro item do mapa depende desta alteração.', 0, $e);
         }
 
-        $summary = 'desfeito: ' . (string) ($rows[0]['summary'] ?: $rows[0]['action']);
-        $this->write($providerId, $undoGroup, $actorKey, $actorLabel, 'undo', $summary, $log, $target);
+        $base = (string) ($rows[0]['summary'] ?: $rows[0]['action']);
+        $base = (string) preg_replace('/^(desfeito|refeito): /u', '', $base);
+        $summary = ($redo ? 'refeito: ' : 'desfeito: ') . $base;
+        $this->write($providerId, $undoGroup, $actorKey, $actorLabel, $redo ? 'redo' : 'undo', $summary, $log, $redo ? null : $target);
         $this->pdo()->prepare('UPDATE map_history SET undone_by = ? WHERE group_id = ?')->execute([$undoGroup, $target]);
 
         return ['ok' => true, 'message' => ucfirst($summary) . '.', 'group' => $target, 'undo_group' => $undoGroup,

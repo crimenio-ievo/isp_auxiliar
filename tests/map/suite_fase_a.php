@@ -121,6 +121,32 @@ try {
     chk('desfazer de novo remove a CTO criada', $r[0] === 200 && $node($x) === false, $msg($r));
     $kept = (int) $pdo->query("SELECT COUNT(*) FROM map_history WHERE actor_key='zz_teste_manager'")->fetchColumn();
     chk('histórico nunca é apagado (2 originais + 2 desfazer)', $kept === 4, (string) $kept);
+    // ---------- refazer (rodada 3, item 10): desfazer o desfazer mais recente, mesmas regras de conflito ----------
+    $redo = fn () => $P('/refazer', []);
+    $who = function () use ($app, $g) { [, $d] = call($app, 'GET', '/api/mapa', [], null, $g); return $d['data']['user'] ?? []; };
+    $u = $who();
+    chk('dados do mapa trazem o rótulo do refazer', ($u['redo_label'] ?? '') !== '' && str_contains((string) $u['redo_label'], 'criado'), json_encode([$u['undo_label'] ?? null, $u['redo_label'] ?? null]));
+    $r = $redo();
+    chk('refazer recria a CTO desfeita', $r[0] === 200 && $node($x) !== false && $node($x)['name'] === $C . 'undo' && str_starts_with((string) ($r[1]['data']['message'] ?? ''), 'Refeito: '), $msg($r));
+    $r = $redo();
+    chk('refazer de novo volta o nome "abc"', $r[0] === 200 && $node($x)['name'] === $C . 'undo abc', $msg($r));
+    $r = $redo();
+    chk('sem mais nada para refazer: 409', $r[0] === 409 && str_contains($msg($r), 'Nada para refazer'), $msg($r));
+    $u = $who();
+    chk('rótulo do desfazer aponta o refazer mais recente', str_starts_with((string) ($u['undo_label'] ?? ''), 'refeito: ') && ($u['redo_label'] ?? null) === null, json_encode([$u['undo_label'] ?? null, $u['redo_label'] ?? null]));
+    $r = $undo();
+    chk('desfazer depois de refazer volta o nome original', $r[0] === 200 && $node($x)['name'] === $C . 'undo', $msg($r));
+    $r = $redo();
+    chk('e o refazer volta "abc" de novo', $r[0] === 200 && $node($x)['name'] === $C . 'undo abc', $msg($r));
+    $undo();
+    $e(['id' => $x, 'notes' => 'alteração nova']);
+    $r = $redo();
+    chk('alteração nova descarta o refazer (409)', $r[0] === 409, $msg($r));
+    $undo();
+    $P2('/nos/editar', ['id' => $x, 'notes' => 'outro gestor mexeu']);
+    $r = $redo();
+    chk('não refaz se outro alterou depois (409, mesma regra do desfazer)', $r[0] === 409 && str_contains($msg($r), 'depois'), $msg($r));
+    $pdo->exec("UPDATE map_history SET undone_by='x' WHERE actor_key='zz_teste_manager' AND undone_by IS NULL");
     // conflito: outro gestor mexe depois → não desfaz
     $e(['id' => $cto2, 'notes' => 'nota do gestor 1']);
     $P2('/nos/editar', ['id' => $cto2, 'notes' => 'nota do gestor 2']);

@@ -88,6 +88,13 @@ final class MapController
             [$actorKey, $actorLabel] = self::actor();
             $data['user'] = ['login' => $actorKey, 'name' => $actorLabel, 'role' => $canEdit ? 'gestor' : 'tecnico', 'can_edit' => $canEdit,
                 'undo' => $canEdit ? count($this->history->undoableGroups($providerId, $actorKey)) : 0];
+            if ($canEdit) {
+                // rodada 3, item 10: rótulos dos botões flutuantes ("Desfazer: CTO-020: …" / "Refazer: …")
+                $u = $this->history->undoableGroups($providerId, $actorKey, 1);
+                $r = $this->history->redoableGroup($providerId, $actorKey);
+                $data['user']['undo_label'] = $u === [] ? null : (string) $u[0]['summary'];
+                $data['user']['redo_label'] = $r === null ? null : (string) preg_replace('/^desfeito: /u', '', (string) $r['summary']);
+            }
         } catch (\Throwable) {
             return Response::json(['ok' => false, 'message' => 'Não foi possível ler o mapa.'], 500, ['Cache-Control' => 'private, no-store']);
         }

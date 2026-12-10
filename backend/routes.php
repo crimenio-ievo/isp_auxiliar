@@ -125,6 +125,7 @@ return static function (Router $router): void {
     $router->post('/api/mapa/reservas/excluir', [MapOpsController::class, 'deleteReserve'], 'api.map.reserves.delete');
     $router->get('/api/mapa/historico', [MapOpsController::class, 'history'], 'api.map.history');
     $router->post('/api/mapa/desfazer', [MapOpsController::class, 'undo'], 'api.map.undo');
+    $router->post('/api/mapa/refazer', [MapOpsController::class, 'redo'], 'api.map.redo');
     $router->post('/api/mapa/medicoes', [MapOpsController::class, 'createMeasurement'], 'api.map.measurements.create');
     $router->post('/api/mapa/pendencias', [MapOpsController::class, 'createIssue'], 'api.map.issues.create');
     $router->post('/api/mapa/pendencias/resolver', [MapOpsController::class, 'resolveIssue'], 'api.map.issues.resolve');

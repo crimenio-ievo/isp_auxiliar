@@ -456,6 +456,39 @@ final class MapOpsController
         return $this->ok($r + ['undo' => ['count' => count($this->history->undoableGroups($providerId, $actorKey))]]);
     }
 
+    /** Rodada 3, item 10: refazer = desfazer o desfazer mais recente do próprio usuário (mesmas regras de conflito). */
+    public function redo(Request $request): Response
+    {
+        $g = $this->guard($request, true);
+        if ($g instanceof Response) {
+            return $g;
+        }
+        [$providerId] = $g;
+        [$actorKey, $actorLabel] = MapController::actor();
+        $pdo = $this->pdo();
+        $pdo->beginTransaction();
+        try {
+            $r = $this->history->redo($providerId, $actorKey, $actorLabel, (string) $request->input('group', ''));
+            if (!$r['ok']) {
+                $pdo->rollBack();
+
+                return $this->fail(str_replace('Não dá para desfazer', 'Não dá para refazer', $r['message']), 409);
+            }
+            $this->localRepository->log(null, $actorKey, 'map.redo', 'map_history', null, ['group' => $r['group'], 'redo_group' => $r['undo_group']]);
+            $pdo->commit();
+        } catch (\DomainException $e) {
+            $pdo->rollBack();
+
+            return $this->fail(str_replace('Não dá para desfazer', 'Não dá para refazer', $e->getMessage()), 409);
+        } catch (\Throwable) {
+            $pdo->rollBack();
+
+            return $this->fail('Não foi possível refazer.', 500);
+        }
+
+        return $this->ok($r + ['undo' => ['count' => count($this->history->undoableGroups($providerId, $actorKey))]]);
+    }
+
     /* ---------------- campo: medição e pendência (gestor e técnico) ---------------- */
 
     public function createMeasurement(Request $request): Response

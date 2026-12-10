@@ -517,6 +517,8 @@
     if (!$('#dg-wrap').hidden || !$('#modal-wrap').hidden) return; // diagrama/modal tratam o próprio teclado
     if (k === 'Escape') { if (inField) { e.target.blur(); return; } if (S.edit) { S.edit = null; load(true); } S.tool = 'sel'; S.draw = null; S.form = null; S.confirm = null; S.fly = null; S.moveId = null; S.poly = null; hideMenu(); closeSearch(); renderAll(); return; }
     if (inField) return;
+    // rodada 3, item 10: Ctrl+Z desfaz; Ctrl+Y ou Ctrl+Shift+Z refaz
+    if ((e.ctrlKey || e.metaKey) && ((k === 'y' || k === 'Y') || ((k === 'z' || k === 'Z') && e.shiftKey))) { e.preventDefault(); return redo(); }
     if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); return undo(); }
     if (k === 'Enter' && S.edit) return saveTrace();
     if (k === 'Backspace' && (S.draw || (S.tool === 'area' && S.poly))) { e.preventDefault(); if (S.draw) { if (S.draw.pts.length) S.draw.pts.pop(); else S.draw = null; } else S.poly.pop(); renderAll(); return; }
@@ -944,7 +946,11 @@
       .catch(e => { S.busy = false; toast('Falha de rede: nada foi salvo. ' + (e.message || ''), true); return null; });
   }
   function undo() {
-    if (!canEdit()) return; post('/desfazer', {}, null, j => toast(j.message || 'Desfeito.'));
+    if (!canEdit()) return; post('/desfazer', {}, null, j => toast(j.data && j.data.message || 'Desfeito.'));
+  }
+  /** Refazer = desfazer o desfazer mais recente do próprio usuário (servidor confere conflito como no desfazer). */
+  function redo() {
+    if (!canEdit()) return; post('/refazer', {}, null, j => toast(j.data && j.data.message || 'Refeito.'));
   }
   function askRemove(k, id) { if (!canEdit()) return; S.confirm = { k: k, id: id }; S.form = null; renderPanel(); }
   function doRemove() {
@@ -1021,11 +1027,24 @@
   panel.addEventListener('click', e => { const b = e.target.closest('[data-act="attach"]'); if (!b) return; e.stopImmediatePropagation(); const n = N(b.dataset.id); const nc = nearestCable(n); if (!nc) return toast('Nenhum cabo a menos de 150 m.', true); post('/links/dividir', { id: nc.l.id, revision: nc.l.revision, lat: nc.pt[0].toFixed(7), lng: nc.pt[1].toFixed(7), node_id: n.id }, null, r => toast(code(n) + ' encaixada no ' + lcode(nc.l) + ': virou ' + r.data.a.code + ' e ' + r.data.b.code, false, true)); }, true);
 
   /* ================= topo: desfazer, consulta, busca ================= */
+  /** Resumo do histórico em forma de ação ("CTO-020: posição alterado" → "mover CTO-020"); o resto vai como veio. */
+  function actTxt(sm) {
+    let t = String(sm || 'última alteração').replace(/^refeito: /, ''); let m;
+    if ((m = /^(.+?): posição alterad[oa]$/.exec(t))) return 'mover ' + m[1];
+    if ((m = /^(.+?) criad[oa]( · .*)?$/.exec(t))) return 'criar ' + m[1];
+    if ((m = /^(.+?) removid[oa]\b/.exec(t))) return 'remover ' + m[1];
+    return t;
+  }
   function renderTop() {
     const u = $('#btn-undo'); u.hidden = !canEdit(); u.disabled = !S.user.undo; $('#undo-n').textContent = S.user.undo ? '(' + S.user.undo + ')' : '';
+    const ut = S.user.undo ? 'Desfazer: ' + actTxt(S.user.undo_label) + ' (Ctrl+Z)' : 'Nada para desfazer'; u.title = ut;
+    $('#urbox').hidden = !canEdit(); const fu = $('#fl-undo'), fr = $('#fl-redo'); fu.disabled = !S.user.undo; fu.title = ut;
+    fr.disabled = !S.user.redo_label; fr.title = S.user.redo_label ? 'Refazer: ' + actTxt(S.user.redo_label) + ' (Ctrl+Y)' : 'Nada para refazer';
     $('#role-badge').hidden = canEdit(); $('#btn-cons').classList.toggle('on', !!S.cons);
   }
   $('#btn-undo').addEventListener('click', undo);
+  $('#fl-undo').addEventListener('click', undo); $('#fl-redo').addEventListener('click', redo);
+  $('#urbox').addEventListener('mousedown', e => e.stopPropagation());
   $('#btn-cons').addEventListener('click', () => { if (S.cons) { S.cons = null; setFocus(null); } else { S.cons = {}; S.form = null; S.confirm = null; applyCons(); } });
   const busca = $('#busca');
   function parseCoord(q) {
@@ -1114,5 +1133,5 @@
     else if (S.pin) { const w = W(S.pin[0], S.pin[1]); S.V.cx = w[0]; S.V.cy = w[1]; S.V.scale = 256 * Math.pow(2, 17); renderMap(); }
   });
   // API mínima para testes de navegador e para o diagrama
-  window.MapaApp = { state: S, load: load, setFocus: setFocus, focusSet: focusSet, post: post, undo: undo, scr: scr, unscr: unscr };
+  window.MapaApp = { state: S, load: load, setFocus: setFocus, focusSet: focusSet, post: post, undo: undo, redo: redo, scr: scr, unscr: unscr };
 })();

@@ -405,6 +405,30 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       ck('item 9: "?" solto no vazio continua solto, em outro lugar', lc.to_node_id == null && Math.abs(+lc.to_lat - (base[0] + 0.0004)) > 1e-5, [lc.to_lat, lc.to_lng].join(' '));
       await shot('m09-ponta-solta');
     });
+    if (want(10)) await step('item 10: desfazer e refazer no mapa', async () => {
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null));
+      const c1 = byCode('CTO-001'); const o = [+c1.lat + 0.0035, +c1.lng + 0.0035];
+      const X = (await post('/nos', { node_type: 'cto', name: 'R3 desfazer', lat: String(o[0]), lng: String(o[1]) })).data.node;
+      await post('/nos/editar', { id: X.id, revision: X.revision, lat: String(o[0] + 0.0005), lng: String(o[1]) }); await reload();
+      const lat = async () => +(await api()).nodes.find(n => n.id === X.id).lat;
+      const box = () => page.evaluate(() => { const u = document.getElementById('fl-undo'), r = document.getElementById('fl-redo'), b = document.getElementById('urbox'); return { vis: !b.hidden, ud: u.disabled, ut: u.title, rd: r.disabled, rt: r.title }; });
+      let b = await box();
+      ck('item 10: botões flutuantes no mapa, Desfazer com o que será desfeito', b.vis && !b.ud && b.ut === 'Desfazer: mover ' + X.code + ' (Ctrl+Z)' && b.rd, JSON.stringify(b));
+      const bb = await page.locator('#urbox').boundingBox();
+      ck('item 10: canto inferior esquerdo do mapa', bb && bb.x - vp.x < 40 && vp.y + vp.height - (bb.y + bb.height) < 80, JSON.stringify(bb));
+      await page.focus('#vp'); await page.keyboard.press('Control+z'); await page.waitForTimeout(1500);
+      ck('item 10: Ctrl+Z desfaz a mudança de posição', Math.abs(await lat() - o[0]) < 1e-6);
+      b = await box(); ck('item 10: Refazer habilitado com o rótulo do que volta', !b.rd && b.rt === 'Refazer: mover ' + X.code + ' (Ctrl+Y)', b.rt);
+      await page.click('#fl-redo'); await page.waitForTimeout(1500);
+      ck('item 10: botão Refazer reaplica', Math.abs(await lat() - (o[0] + 0.0005)) < 1e-6);
+      await page.focus('#vp'); await page.keyboard.press('Control+Shift+Z'); await page.waitForTimeout(1200);
+      ck('item 10: Ctrl+Shift+Z sem nada para refazer avisa e não muda nada', /Nada para refazer/.test(await page.locator('#toast').innerText()) && Math.abs(await lat() - (o[0] + 0.0005)) < 1e-6, await page.locator('#toast').innerText());
+      await page.keyboard.press('Control+z'); await page.waitForTimeout(1500); await page.keyboard.press('Control+y'); await page.waitForTimeout(1500);
+      ck('item 10: Ctrl+Z e depois Ctrl+Y voltam ao estado refeito', Math.abs(await lat() - (o[0] + 0.0005)) < 1e-6);
+      await page.click('#fl-undo'); await page.waitForTimeout(1500); await post('/nos/editar', { id: X.id, revision: (await api()).nodes.find(n => n.id === X.id).revision, name: 'R3 desfazer novo' }); await reload();
+      b = await box(); ck('item 10: alteração nova limpa o Refazer', b.rd, b.rt);
+      await shot('m10-desfazer-refazer');
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
