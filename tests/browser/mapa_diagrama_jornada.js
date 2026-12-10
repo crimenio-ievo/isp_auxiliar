@@ -133,7 +133,8 @@ function analyse(g) {
     await step('CTO-001 sem porta no POP', async () => {
       const cb = d.links.find(l => l.code === 'CB-001'); const pop = d.nodes.find(n => n.code === 'POP-001');
       const r = await page.evaluate(async b => { const fd = new FormData(); Object.keys(b).forEach(k => fd.append(k, b[k])); const x = await fetch(window.ISP_MAP.api + '/links/editar', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf, Accept: 'application/json' } }); return x.status; }, { id: cb.id, revision: cb.revision, from_node_id: pop.id, from_port_id: '' });
-      ck('CB-001 com a ponta A no POP-001 sem porta (como no .89)', r === 200, String(r));
+      const cbx = (await api()).links.find(l => l.id === cb.id);
+      ck('CB-001 com a ponta A no POP-001 sem porta (como no .89)', r === 200 && cbx.from_node_id === pop.id && cbx.from_port_id == null, r + ' ' + JSON.stringify([cbx.from_node_id, cbx.from_port_id]));
       await page.evaluate(() => window.MapaApp.load(true)); await page.waitForTimeout(800);
       await openDiagram(c1.id);
       const head = await page.evaluate(() => { const el = [...document.querySelectorAll('#dg-wrap .blk')].find(b => b.querySelector('.bh b') && b.querySelector('.bh b').textContent === 'CB-001'); return el ? el.querySelector('.bh span').textContent.trim() : null; });
@@ -203,6 +204,12 @@ function analyse(g) {
       ck('cabo A-B movido para o outro lado', nowLeft !== wasLeft, (wasLeft ? 'esquerda' : 'direita') + ' → ' + (nowLeft ? 'esquerda' : 'direita'));
       report('B depois de mover o cabo', g1); await shot('08-b-movido');
       moved = { key: 'c:' + AB.id, left: nowLeft, x: b1.x, y: b1.y };
+      // botão direito no bloco: "Inverter lado" (e volta)
+      const pinX = async () => (await geom()).pins.find(p => p.ep.t === 'f' && p.ep.l === BC.id && p.ep.f === 2).x;
+      const flip = async () => { const hc = await page.evaluate(k => { const r = document.querySelector('#dg-wrap [data-blk="' + k + '"] .bh').getBoundingClientRect(); return [r.x + 40, r.y + 14]; }, 'c:' + BC.id);
+        await page.mouse.click(hc[0], hc[1], { button: 'right' }); await page.waitForSelector('#dg-wrap .menu [data-dg="flip"]'); await page.click('#dg-wrap .menu [data-dg="flip"]'); await page.waitForTimeout(200); };
+      const px0 = await pinX(); await flip(); const px1 = await pinX(); await flip(); const px2 = await pinX();
+      ck('botão direito no cabo: "Inverter lado" troca a borda dos pinos (e volta)', px0 !== px1 && px2 === px0, [px0, px1, px2].join(' → '));
       s = await st(); connsBefore = s.conns.length;
       await page.click('#dg-wrap [data-dg="save"]'); await page.waitForTimeout(1800);
       ck('salvar publica', !(await st()).dirty);

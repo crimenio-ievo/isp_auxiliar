@@ -34,7 +34,7 @@
   .dgbox .blk.sel{border-color:#127a5b;box-shadow:0 0 0 3px rgba(18,122,91,.2)}
   .dgbox .blk .bh{height:${HEAD}px;padding:8px 12px 0;border-bottom:1px solid #e2e5ea;box-sizing:border-box}
   .dgbox .blk .bh span{font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:999px;background:#f6f3ee;color:#5f6672}
-  .dgbox .blk .bh b{font-size:14px;margin-left:4px}.dgbox .blk .bh div{font-size:11px;margin-top:3px;color:#5f6672;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dgbox .blk .bh span.und{background:#fff4cc;color:#5f4300}.dgbox .blk .bh b{font-size:14px;margin-left:4px}.dgbox .blk .bh div{font-size:11px;margin-top:3px;color:#5f6672;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dgbox .blk .rw{height:${ROW}px;display:flex;align-items:center;gap:6px;padding:0 18px 0 12px;font-size:11.5px;box-sizing:border-box}
   .dgbox .blk.right .rw{flex-direction:row-reverse;padding:0 12px 0 18px}
   .dgbox .blk .rw .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dgbox .blk.right .rw .nm{text-align:right}
@@ -312,7 +312,7 @@
     }
     const l = b.l; const R = (D.data.routes || []).find(r => r.id === l.route_id); const far = farName(l);
     let rows = ''; for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const col = ABNT[(f - 1) % 12]; const p = pinPower(ep); rows += `<div class="rw" style="${f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">F${f} ${col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db">${c || p != null ? fmt(p) : ''}</span></div>`; }
-    return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px;border-color:${sel ? '#127a5b' : (R ? R.color : '#c9ced6')}"><div class="bh"><span>${b.right ? 'SAI' : 'CHEGA'}</span><b>${esc(l.code || 'cabo')}</b><div>${esc((l.fiber_count || 1) + 'FO · ' + (b.right ? 'para ' : 'de ') + far)}</div></div>${rows}</div>`;
+    return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px;border-color:${sel ? '#127a5b' : (R ? R.color : '#c9ced6')}"><div class="bh">${b.dir === 'in' ? '<span title="Sinal calculado chega por este cabo">CHEGA</span>' : (b.dir === 'out' ? '<span title="Sinal calculado sai por este cabo">SAI</span>' : '<span class="und" title="Sentido do sinal não determinado (sem caminho até uma PON com Tx)">?</span>')}<b>${esc(l.code || 'cabo')}</b><div>${esc((l.fiber_count || 1) + 'FO · ' + (b.dir === 'in' ? 'de ' : (b.dir === 'out' ? 'para ' : '↔ ')) + far)}</div></div>${rows}</div>`;
   }
   function farName(l) { const boxSet = [D.box.id].concat(splKids().map(s => s.id)); const side = boxSet.indexOf(l.from_node_id) >= 0 ? 'to' : 'from'; const nid = l[side + '_node_id']; if (nid == null) return 'ponta solta'; let n = N(nid), g = 0; while (n && n.node_type === 'splitter' && n.parent_node_id != null && g++ < 3) n = N(n.parent_node_id); return n ? (n.code || n.name) : '?'; }
   function drawPins(B) {
@@ -355,7 +355,9 @@
       <div class="lg"><span style="width:14px;border-top:2px dashed #475569"></span>cordão (cascata)</div><div class="mut" style="font-size:11.5px;margin-top:6px">dBm estimado pelos parâmetros do provedor; não é leitura da ONU. A fusão de cada ponta do cabo já está na perda do cabo (${(+pw.fusions_per_cable || 2)} × ${(+pw.fusion_db || 0.1).toFixed(2).replace('.', ',')} dB): no diagrama só entra o que passar disso.</div></div></aside>`;
   }
   function drawMenu() {
-    const m = D.menu, c = D.conns[m.i]; if (!c) return '';
+    const m = D.menu;
+    if (m.blk) { const b = (D.B || []).find(x => x.key === m.blk); if (!b) return ''; return `<div class="menu" style="left:${m.x}px;top:${m.y}px"><h4>${esc(b.kind === 'cable' ? (b.l.code || 'CABO') : 'PORTAS DE ATENDIMENTO')}</h4><button data-dg="flip">Inverter lado (pinos à ${b.right ? 'direita' : 'esquerda'})</button></div>`; }
+    const c = D.conns[m.i]; if (!c) return '';
     return `<div class="menu" style="left:${m.x}px;top:${m.y}px"><h4>EMENDA — ${esc(c.splice === 'fusao' ? 'Fusão' : c.splice === 'conector' ? 'Conectorizado' : 'Passante')}</h4>${[['fusao', 'Fusão'], ['conector', 'Conectorizado'], ['passante', 'Passante']].map(x => `<button class="${c.splice === x[0] ? 'on' : ''}" data-dg="sp-${x[0]}">${x[1]} · ${spliceLoss(x[0]).toFixed(2).replace('.', ',')} dB</button>`).join('')}<div style="height:1px;margin:6px 4px;background:#e2e5ea"></div><button class="dg2" data-dg="del-conn">Excluir conexão</button></div>`;
   }
   function planHtml() {
@@ -405,7 +407,9 @@
       if (d.kind === 'blk' && d.moved) { settle(d.key); return change(); }
       if (d.kind === 'wire') { const t = document.elementFromPoint(e.clientX, e.clientY); const pin = t && t.closest ? t.closest('[data-pin]') : null; if (pin) connect(d.ep, JSON.parse(pin.dataset.pin)); else render(); }
     };
-    cv.oncontextmenu = e => { e.preventDefault(); const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]'); if (!mk || D.ro) return; const r = cv.getBoundingClientRect(); const i = +(mk.dataset.mk || mk.dataset.ln); if (D.conns[i].cord) return; D.sel = { k: 'c', i: i }; D.menu = { i: i, x: e.clientX - r.left + 8, y: e.clientY - r.top }; render(); };
+    cv.oncontextmenu = e => { e.preventDefault(); const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]');
+      const bk = !mk && e.target.closest('[data-blk]'); if (bk && !D.ro && !bk.dataset.blk.startsWith('s:')) { const r = cv.getBoundingClientRect(); D.sel = { k: 'b', key: bk.dataset.blk }; D.menu = { blk: bk.dataset.blk, x: e.clientX - r.left + 8, y: e.clientY - r.top }; return render(); }
+      if (!mk || D.ro) return; const r = cv.getBoundingClientRect(); const i = +(mk.dataset.mk || mk.dataset.ln); if (D.conns[i].cord) return; D.sel = { k: 'c', i: i }; D.menu = { i: i, x: e.clientX - r.left + 8, y: e.clientY - r.top }; render(); };
     cv.onwheel = e => { e.preventDefault(); const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top; const z = Math.max(0.25, Math.min(2.5, D.view.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); D.view.x = mx - (mx - D.view.x) * z / D.view.z; D.view.y = my - (my - D.view.y) * z / D.view.z; D.view.z = z; render(); };
   }
   function toWorld(e, cv) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left - D.view.x) / D.view.z, (e.clientY - r.top - D.view.y) / D.view.z]; }
@@ -436,6 +440,7 @@
     if (a === 'reorg') { D.layout = {}; change(); return setTimeout(fitView, 30); }
     if (a === 'z+' || a === 'z-') { D.view.z = Math.max(0.25, Math.min(2.5, D.view.z * (a === 'z+' ? 1.2 : 1 / 1.2))); return render(); }
     if (a === 'fit') return fitView();
+    if (a === 'flip') { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b) return render(); D.layout[b.key] = [b.x, b.y, b.right ? 'l' : 'r']; return change(); }
     if (a.indexOf('sp-') === 0) { D.conns[D.menu.i].splice = a.slice(3); D.menu = null; return change(); }
     if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(); }
     if (a === 'del-spl') return removeSplitter(D.sel.key);
