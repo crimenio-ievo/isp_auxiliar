@@ -698,6 +698,7 @@
       h += `<div class="grid2" data-edit="link" data-id="${l.id}" data-rev="${l.revision}">${fld('e-cd', 'Código', l.code, null, { f: 'code' })}${l.link_type !== 'ethernet' ? fld('e-tp', 'Tipo', l.link_type, [['backbone', 'Backbone'], ['distribuicao', 'Distribuição'], ['drop', 'Drop']], { f: 'link_type' }) : ''}${fld('e-ds', 'Descrição', l.description || '', 'textarea', { f: 'description', full: true })}`;
       if (l.link_type !== 'ethernet') {
         h += fld('e-fo', 'Fibras', l.fiber_count == null ? '' : l.fiber_count, [['', '—']].concat(['1', '2', '4', '6', '8', '12', '24', '36', '48', '72', '96', '144'].map(v => [v, v + 'FO'])), { f: 'fiber_count' });
+        if ((+l.fiber_count || 0) > 12) h += fld('e-tb', 'Fibras por tubo', String(tubeSize(l)), [['12', '12 por tubo (padrão)'], ['6', '6 por tubo']], { f: 'tubo_fibras' });
         h += fld('e-rt', 'Rota', l.route_id == null ? '' : l.route_id, [['', 'Sem rota']].concat(Array.from(S.ix.R.values()).map(r => [r.id, r.code + ' ' + r.name]), [['__new', '+ Nova rota']]), { f: 'route_id' });
         if (R) { h += `<div class="fld" data-edit-route="${R.id}" data-rev="${R.revision}"><label for="e-rc">Cor da rota</label><select id="e-rc" data-rf="color">${PAL.concat(PAL.some(p => p[0] === R.color) ? [] : [[R.color, R.color]]).map(p => `<option value="${p[0]}"${p[0] === R.color ? ' selected' : ''}>${p[1]}</option>`).join('')}</select></div><div class="fld" data-edit-route="${R.id}" data-rev="${R.revision}"><label for="e-rn">Nome da rota</label><input id="e-rn" data-rf="name" value="${esc(R.name)}"></div>`; }
         h += fld('e-fg', 'Folga %', (l.path_json || {}).folga_pct != null ? String(l.path_json.folga_pct).replace('.', ',') : '', null, { f: 'folga', ph: String(S.data.power ? S.data.power.slack_pct : 0) });
@@ -720,8 +721,9 @@
     const fo = Math.min(l.fiber_count, 144); const used = S.ix.fcOf.get(l.id) || []; const pw = lp ? lp.arrive.p : null;
     const lit = pw != null && S.pw && S.pw.litFibers ? S.pw.litFibers(l.id) : null;
     const act = lit ? lit.set : new Set(); let h = `<div class="h">FIBRAS DO CABO · acesa = leva sinal da OLT</div><div class="fibs">`;
-    for (let i = 1; i <= fo; i++) { if (i > 1 && (i - 1) % 12 === 0) h += `<div class="tube">tubo ${Math.ceil(i / 12)}</div>`; const c = ABNT[(i - 1) % 12]; const on = act.has(i); const inUse = used.some(u => u.fiber === i);
-      h += `<button class="fib" title="F${i} ${c[0]}${fo > 12 ? ' (tubo ' + Math.ceil(i / 12) + ')' : ''}${on ? ' · ativa · chega com ' + fmt(pw) + ' dBm (previsto)' : (inUse ? ' · emendada, sem sinal determinado' : ' · livre')}" style="background:${c[1]};color:${['amarelo', 'branco', 'aqua'].indexOf(c[0]) >= 0 ? '#1c2430' : '#fff'};opacity:${on ? 1 : (inUse ? 0.7 : 0.32)};box-shadow:${on ? '0 0 0 2px #fff,0 0 0 4px #127a5b' : 'none'}">${i}</button>`; }
+    const ts = tubeSize(l);
+    for (let i = 1; i <= fo; i++) { const g = fiberTag(l, i); if (ts && g.k === 1) h += `<div class="tube"><i style="background:${g.tcol[1]};color:${['amarelo', 'branco', 'aqua'].indexOf(g.tcol[0]) >= 0 ? '#1c2430' : '#fff'}">T${g.t}</i> ${esc(g.tcol[0])} · F${i}–F${Math.min(i + ts - 1, fo)}</div>`; const c = g.col; const on = act.has(i); const inUse = used.some(u => u.fiber === i);
+      h += `<button class="fib" title="${esc(fiberName(l, i))}${on ? ' · ativa · chega com ' + fmt(pw) + ' dBm (previsto)' : (inUse ? ' · emendada, sem sinal determinado' : ' · livre')}" style="background:${c[1]};color:${['amarelo', 'branco', 'aqua'].indexOf(c[0]) >= 0 ? '#1c2430' : '#fff'};opacity:${on ? 1 : (inUse ? 0.7 : 0.32)};box-shadow:${on ? '0 0 0 2px #fff,0 0 0 4px #127a5b' : 'none'}">${g.k}</button>`; }
     h += '</div>';
     const far = lp && lp.dir ? l[lp.dir + '_node_id'] : null;
     const how = lit ? { escolhida: 'fibra escolhida neste cabo', dio: 'pela fibra a fibra do site', padrao: 'padrão: porta n do DIO = fibra n', emenda: 'pelas emendas da caixa de origem', suposto: 'suposto: saída de splitter sem fibra definida = F1', passante: 'passante: mesmas fibras do cabo que chega' }[lit.how] : '';
@@ -849,7 +851,10 @@
   }
   /** Opções de fibra de um cabo (número, cor ABNT e tubo). */
   function fiberOpts(l) { const n = Math.max(1, Math.min(+((l || {}).fiber_count) || 1, 144)); const o = []; for (let i = 1; i <= n; i++) o.push([String(i), fiberName(l, i)]); return o; }
-  function fiberName(l, i) { return 'F' + i + ' ' + ABNT[(i - 1) % 12][0] + ((+((l || {}).fiber_count) || 0) > 12 ? ' (tubo ' + Math.ceil(i / 12) + ')' : ''); }
+  function fiberName(l, i) { const g = fiberTag(l, i); return g.txt + ' ' + g.col[0] + (g.t ? ' (F' + i + ')' : ''); }
+  /** Rodada 3, item 6: cabo acima de 12FO por tubo de 6 ou 12 fibras (attrs_json.tubo_fibras; padrão 12). Numeração do modelo segue F1..Fn. */
+  function tubeSize(l) { if (!l || (+l.fiber_count || 0) <= 12) return 0; return +((l.attrs_json || {}).tubo_fibras) === 6 ? 6 : 12; }
+  function fiberTag(l, f) { const ts = tubeSize(l); if (!ts) return { t: 0, k: f, txt: 'F' + f, col: ABNT[(f - 1) % 12] }; const t = Math.ceil(f / ts), k = f - (t - 1) * ts; return { t: t, k: k, txt: 'T' + t + '·F' + k, col: ABNT[(k - 1) % 12], tcol: ABNT[(t - 1) % 12] }; }
   const fv = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
   const numTxt = v => String(v || '').replace(',', '.').replace('−', '-');
   function saveForm() {
@@ -932,7 +937,8 @@
     if (kind === 'link') {
       const l = Lk(id); const body = { id: id, revision: rev };
       if (f === 'route_id' && val === '__new') { done(); return openForm({ kind: 'route', link: id }); }
-      if (f === 'fibra_a' || f === 'fibra_b') { const a = Object.assign({}, l.attrs_json || {}); if (val === '') delete a[f]; else a[f] = +val; body.attrs = JSON.stringify(a); }
+      if (f === 'tubo_fibras') { const a = Object.assign({}, l.attrs_json || {}); if (val === '12') delete a[f]; else a[f] = +val; body.attrs = JSON.stringify(a); }
+      else if (f === 'fibra_a' || f === 'fibra_b') { const a = Object.assign({}, l.attrs_json || {}); if (val === '') delete a[f]; else a[f] = +val; body.attrs = JSON.stringify(a); }
       else if (f === 'folga') { const pj = l.path_json || {}; body.path = JSON.stringify({ pontos: pj.pontos || [], reservas: [], folga_pct: val === '' ? '' : +numTxt(val) }); }
       else if (f === 'length_m') body.length_m = numTxt(val);
       else body[f] = val;

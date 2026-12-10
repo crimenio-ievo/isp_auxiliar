@@ -267,6 +267,58 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await closeDiagram('ask-drop');
     });
 
+    if (want(6)) await step('item 6: tubos', async () => {
+      const c1 = byCode('CTO-001'); const mk = async (name, dl) => (await post('/nos', { node_type: 'ceo', name: name, lat: String(+c1.lat - 0.006), lng: String(+c1.lng + dl) })).data.node;
+      const A6 = await mk('R3 T A', 0), Q6 = await mk('R3 T Q', 0.002), R6 = await mk('R3 T R', 0.004);
+      const KA = (await post('/links', { link_type: 'backbone', from_node_id: A6.id, to_node_id: Q6.id, fiber_count: '48' })).data.link;
+      const KB = (await post('/links', { link_type: 'backbone', from_node_id: Q6.id, to_node_id: R6.id, fiber_count: '24', attrs: JSON.stringify({ tubo_fibras: 6 }) })).data.link;
+      ck('item 6: tamanho do tubo gravado em attrs_json na criação (24FO, 6 por tubo)', ((await api()).links.find(l => l.id === KB.id).attrs_json || {}).tubo_fibras === 6);
+      await reload(); await openDiagram(Q6.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit();
+      const heads = k => page.evaluate(k => [...document.querySelectorAll('#dg-wrap [data-blk="' + k + '"] .th')].map(h => { const i = h.querySelector('i'); return { t: i.textContent, bg: i.style.background, click: h.hasAttribute('data-tube') }; }), k);
+      const pinsOf = l => page.evaluate(l => [...document.querySelectorAll('#dg-wrap .dgpin')].map(e => JSON.parse(e.dataset.pin)).filter(p => p.t === 'f' && p.l === l).map(p => p.f), l);
+      let hA = await heads('c:' + KA.id), hB = await heads('c:' + KB.id);
+      ck('item 6: 48FO em 4 tubos (T1..T4) e 24FO/6 em 4 tubos', hA.map(h => h.t).join() === 'T1,T2,T3,T4' && hB.length === 4, hA.map(h => h.t).join() + ' / ' + hB.map(h => h.t).join());
+      ck('item 6: cabeçalho na cor ABNT do tubo (T1 verde, T2 amarelo)', /22, 163, 74|#16a34a/.test(hA[0].bg) && /250, 204, 21|#facc15/.test(hA[1].bg), hA[0].bg + ' / ' + hA[1].bg);
+      ck('item 6: tubos sem ligação começam recolhidos (nenhum pino de fibra)', (await pinsOf(KA.id)).length === 0 && (await pinsOf(KB.id)).length === 0);
+      const hBefore = await page.evaluate(k => window.MapDiagram.state().B.find(b => b.key === k).h, 'c:' + KA.id);
+      await page.click('#dg-wrap [data-tube="' + KA.id + ':2"]'); await page.waitForTimeout(200);
+      await page.click('#dg-wrap [data-tube="' + KB.id + ':2"]'); await page.waitForTimeout(200);
+      const pA = await pinsOf(KA.id), pB = await pinsOf(KB.id);
+      ck('item 6: clique no cabeçalho abre o tubo (T2 do 48FO = F13..F24; T2 do 24FO/6 = F7..F12)', pA.join() === '13,14,15,16,17,18,19,20,21,22,23,24' && pB.join() === '7,8,9,10,11,12', pA.join() + ' / ' + pB.join());
+      ck('item 6: abrir não marca o diagrama como alterado', !(await st()).dirty);
+      const rowsA = await page.evaluate(k => [...document.querySelectorAll('#dg-wrap [data-blk="' + k + '"] .rw .nm b')].map(b => b.textContent), 'c:' + KA.id);
+      ck('item 6: fibras rotuladas "T2·F3" com a cor da fibra dentro do tubo', rowsA[0] === 'T2·F1 verde' && rowsA[2] === 'T2·F3 branco', rowsA.slice(0, 3).join(' | '));
+      await wire({ t: 'f', l: KA.id, f: 15 }, { t: 'f', l: KB.id, f: 9 }); await fit();
+      const s6 = await st();
+      ck('item 6: numeração interna sequencial (ligação gravada F15 ↔ F9)', hasConn(s6, { t: 'f', l: KA.id, f: 15 }, { t: 'f', l: KB.id, f: 9 }));
+      const tipA = await page.evaluate(l => { const e = [...document.querySelectorAll('#dg-wrap .dgpin')].find(e => { const p = JSON.parse(e.dataset.pin); return p.t === 'f' && p.l === l && p.f === 15; }); return e ? e.title + ' | ' + e.textContent : ''; }, KA.id);
+      ck('item 6: tooltip do pino usa a notação do tubo', /T2·F3 branco \(F15\).*ligado em .*T2·F3 branco \(F9\)/.test(tipA) && /\| 3$/.test(tipA), tipA);
+      hA = await heads('c:' + KA.id);
+      ck('item 6: tubo com ligação fica aberto e não recolhe no clique', !hA[1].click && hA[0].click);
+      await page.click('#dg-wrap [data-tube="' + KA.id + ':2"]').catch(() => {}); await page.click('#dg-wrap [data-tube="' + KA.id + ':1"]'); await page.waitForTimeout(150);
+      const pA2 = await pinsOf(KA.id); ck('item 6: abrir T1 mostra F1..F12 e T2 continua aberto', pA2.length === 24, String(pA2.length));
+      await page.click('#dg-wrap [data-tube="' + KA.id + ':1"]'); await page.waitForTimeout(150);
+      const hAfter = await page.evaluate(k => window.MapDiagram.state().B.find(b => b.key === k).h, 'c:' + KA.id);
+      ck('item 6: recolher T1 de novo devolve a altura (só T2 aberto)', hAfter === hBefore + 12 * 28, hBefore + ' → ' + hAfter);
+      await shot('d06-tubos');
+      await page.click('#dg-wrap [data-dg="tab-plan"]'); await page.waitForTimeout(200);
+      const plan = await page.locator('#dg-wrap .plan').innerText();
+      ck('item 6: planilha de fusão usa a mesma notação', /T2·F3 branco \(F15\)/.test(plan) && /T2·F3 branco \(F9\)/.test(plan), plan.split('\n').filter(x => /T2/.test(x)).join(' / '));
+      await page.click('#dg-wrap [data-dg="tab-editor"]'); await page.waitForTimeout(150);
+      await saveDiagram(); await closeDiagram('ask-drop');
+      // painel do cabo: campo "Fibras por tubo" e grade de fibras por tubo
+      await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), KA.id); await page.waitForTimeout(400);
+      ck('item 6: painel do 48FO tem "Fibras por tubo" = 12 (padrão)', await page.inputValue('#e-tb') === '12');
+      const tubesPanel = await page.locator('#panel .tube i').allInnerTexts();
+      ck('item 6: painel mostra os 4 tubos', tubesPanel.join() === 'T1,T2,T3,T4', tubesPanel.join());
+      await page.selectOption('#e-tb', '6'); await page.waitForTimeout(1500); d = await api();
+      ck('item 6: trocar para 6 grava tubo_fibras=6 no attrs_json', (d.links.find(l => l.id === KA.id).attrs_json || {}).tubo_fibras === 6);
+      ck('item 6: o painel passa a ter 8 tubos', (await page.locator('#panel .tube i').count()) === 8);
+      await page.selectOption('#e-tb', '12'); await page.waitForTimeout(1500); d = await api();
+      ck('item 6: voltar para 12 remove a chave (padrão)', (d.links.find(l => l.id === KA.id).attrs_json || {}).tubo_fibras === undefined);
+      const c12 = linkByCode('CB-001'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), c12.id); await page.waitForTimeout(400);
+      ck('item 6: cabo de 12FO sem campo "Fibras por tubo"', (await page.locator('#e-tb').count()) === 0);
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));

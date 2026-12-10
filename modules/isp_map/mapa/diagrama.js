@@ -14,7 +14,7 @@
   const ABNT = [['verde', '#16a34a'], ['amarelo', '#facc15'], ['branco', '#ffffff'], ['azul', '#2563eb'], ['vermelho', '#dc2626'], ['violeta', '#7c3aed'], ['marrom', '#8b5a2b'], ['rosa', '#ec4899'], ['preto', '#111111'], ['cinza', '#9ca3af'], ['laranja', '#f97316'], ['aqua', '#22d3ee']];
   const LIGHT = ['amarelo', 'branco', 'aqua'];
   const BAL = ['1x2', '1x4', '1x8', '1x16', '1x32', '1x64'], UNB = ['1/99', '2/98', '5/95', '10/90', '15/85', '20/80', '25/75', '30/70', '35/65', '40/60', '45/55', '50/50'];
-  const BW = 230, HEAD = 52, ROW = 28, SW = 110, SPL_L = 60, SPL_R = 118;
+  const BW = 230, HEAD = 52, ROW = 28, TH = 22, SW = 110, SPL_L = 60, SPL_R = 118;
   let D = null;
 
   const css = `
@@ -38,6 +38,7 @@
   .dgbox .blk .rw{height:${ROW}px;display:flex;align-items:center;gap:6px;padding:0 18px 0 12px;font-size:11.5px;box-sizing:border-box}
   .dgbox .blk.right .rw{flex-direction:row-reverse;padding:0 12px 0 18px}
   .dgbox .blk .rw .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dgbox .blk.right .rw .nm{text-align:right}
+  .dgbox .blk .th{height:${TH}px;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:11px;color:#5f6672;background:#f6f3ee;border-top:1px solid #e2e5ea;box-sizing:border-box}.dgbox .blk .th i{font-style:normal;font-weight:800;font-size:10.5px;padding:1px 6px;border-radius:4px;border:1px solid rgba(28,36,48,.35)}.dgbox .blk .th span{flex:1}.dgbox .blk .th.tg{cursor:pointer}.dgbox .blk .th.tg:hover{background:#e9f4ef}
   .dgbox .blk .rw .cli{font-weight:700;color:#127a5b}.dgbox .blk .rw .db{width:42px;flex-shrink:0;font-variant-numeric:tabular-nums;font-weight:600;color:#0e7490}
   .dgbox .spl{position:absolute;width:${SW}px;cursor:move}.dgbox .spl svg{position:absolute;left:0;top:0;overflow:visible}
   .dgbox .spl .lb{position:absolute;left:0;top:-22px;white-space:nowrap;font-size:11px;font-weight:700}
@@ -179,7 +180,7 @@
   }
   function blocks() {
     const lay = D.layout; const ids = boxSetIds(); const byCode = (a, b) => (a.code || '').localeCompare(b.code || '', 'pt', { numeric: true });
-    const cables = D.cables.slice().sort(byCode).map(l => { const fo = Math.max(1, Math.min(l.fiber_count || 1, 144)); return { key: 'c:' + l.id, kind: 'cable', l: l, w: BW, h: HEAD + fo * ROW + 8, rows: fo, dir: cableDir(l) }; });
+    const cables = D.cables.slice().sort(byCode).map(l => { const fo = Math.max(1, Math.min(l.fiber_count || 1, 144)); const g = tubeGeom(l, fo); return { key: 'c:' + l.id, kind: 'cable', l: l, w: BW, h: HEAD + g.h + 8, rows: fo, dir: cableDir(l), tubes: g.tubes, fy: g.fy }; });
     const fo = portsOf(D.box.id).filter(p => p.port_role === 'fo');
     const ports = fo.length ? { key: 'p:box', kind: 'ports', w: BW, h: HEAD + fo.length * ROW + 8, rows: fo.length, ports: fo } : null;
     const spls = D.splitters.map(s => { const nOut = outsOf(s.razao); return { key: s.key, kind: 'spl', s: s, w: SW, h: 48 + (nOut - 1) * splGap(s.razao), nOut: nOut }; });
@@ -217,8 +218,22 @@
     const B = blocks(); B.forEach(b => { if (D.layout[b.key]) return; D.layout[b.key] = b.kind === 'spl' ? [b.x, b.y] : [b.x, b.y, b.right ? 'r' : 'l']; });
   }
   /** Distância vertical do topo do bloco até o pino. */
+  /** Rodada 3, item 6: cabo acima de 12FO aparece por tubo (6 ou 12 fibras, attrs_json.tubo_fibras; padrão 12).
+   *  A fibra continua numerada em sequência (F1..F48) no modelo; "T2·F3" é só o rótulo. */
+  function tubeSize(l) { if (!l || (+l.fiber_count || 0) <= 12) return 0; return +((l.attrs_json || {}).tubo_fibras) === 6 ? 6 : 12; }
+  function fiberTag(l, f) { const ts = tubeSize(l); if (!ts) return { t: 0, k: f, txt: 'F' + f, col: ABNT[(f - 1) % 12] }; const t = Math.ceil(f / ts), k = f - (t - 1) * ts; return { t: t, k: k, txt: 'T' + t + '·F' + k, col: ABNT[(k - 1) % 12], tcol: ABNT[(t - 1) % 12] }; }
+  /** Tubo com alguma ligação fica sempre aberto; tubo vazio começa recolhido e abre/fecha no clique do cabeçalho. */
+  function tubeUsed(l, t, ts) { for (let f = (t - 1) * ts + 1; f <= Math.min(t * ts, l.fiber_count); f++) if (connOf({ t: 'f', l: l.id, f: f })) return true; return false; }
+  function tubeGeom(l, fo) {
+    const ts = tubeSize(l); if (!ts) { const fy = {}; for (let f = 1; f <= fo; f++) fy[f] = (f - 1) * ROW; return { h: fo * ROW, tubes: null, fy: fy }; }
+    const tubes = [], fy = {}; let y = 0; D.tubeOpen = D.tubeOpen || {};
+    for (let t = 1; (t - 1) * ts < fo; t++) { const used = tubeUsed(l, t, ts); if (used) D.tubeOpen[l.id + ':' + t] = true; const open = !!D.tubeOpen[l.id + ':' + t]; const a = (t - 1) * ts + 1, z = Math.min(t * ts, fo);
+      tubes.push({ t: t, a: a, z: z, y: y, open: open, used: used }); y += TH;
+      for (let f = a; f <= z; f++) { fy[f] = open ? y : null; if (open) y += ROW; } }
+    return { h: y, tubes: tubes, fy: fy };
+  }
   function pinOff(b, ep) {
-    if (ep.t === 'f') return HEAD + (ep.f - 1) * ROW + ROW / 2;
+    if (ep.t === 'f') { const y = b.fy ? b.fy[ep.f] : null; if (y != null) return HEAD + y + ROW / 2; const t = (b.tubes || []).find(x => ep.f >= x.a && ep.f <= x.z); return HEAD + (t ? t.y + TH / 2 : (ep.f - 1) * ROW + ROW / 2); }
     if (ep.t === 'sp') return ep.r === 'in' ? b.h / 2 : 24 + (ep.n - 1) * splGap(b.s.razao);
     const i = b.ports.findIndex(p => p.id === ep.p); return HEAD + Math.max(0, i) * ROW + ROW / 2;
   }
@@ -347,14 +362,14 @@
   const connOf = ep => { const k = epKey(ep); return D.conns.find(c => epKey(c.a) === k || epKey(c.b) === k) || null; };
   const otherEnd = (c, ep) => epKey(c.a) === epKey(ep) ? c.b : c.a;
   function epLabel(ep) {
-    if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); const c = ABNT[(ep.f - 1) % 12]; return (l ? l.code : 'cabo') + ' · F' + ep.f + ' ' + c[0] + ((l && l.fiber_count > 12) ? ' (tubo ' + Math.ceil(ep.f / 12) + ')' : ''); }
+    if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); const g = fiberTag(l, ep.f); return (l ? l.code : 'cabo') + ' · ' + g.txt + ' ' + g.col[0] + (g.t ? ' (F' + ep.f + ')' : ''); }
     if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); const r = s ? s.razao : ''; const pc = outPct(r, ep.n); return (s ? s.code : 'SP') + ' · ' + (ep.r === 'in' ? 'entrada' : 'saída ' + ep.n + (pc == null ? '' : ' · ' + pc + ' % (' + pctRole(pc) + ')')); }
     const p = P(ep.p); return D.box.code + ' · ' + (p ? p.label : 'porta');
   }
 
   /** Rótulo curto do outro lado de uma ligação (ao lado da saída do splitter), com a cor da fibra quando houver. */
   function shortLabel(ep) {
-    if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); return [(l ? l.code : 'cabo') + ' F' + ep.f, ABNT[(ep.f - 1) % 12][1]]; }
+    if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); const g = fiberTag(l, ep.f); return [(l ? l.code : 'cabo') + ' ' + g.txt, g.col[1]]; }
     if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); return [(s ? s.code : 'SP') + (ep.r === 'in' ? ' E' : ' S' + ep.n), null]; }
     const p = P(ep.p); return [(D.box.code || '') + ' P' + (p ? p.port_num : '?'), null];
   }
@@ -413,7 +428,7 @@
     w.innerHTML = html; renderHead(); bind();
   }
   /** Linha que toca fibra = cor da fibra; cordão entre portas (cascata) = cinza ardósia, contínuo e mais fino. */
-  function lineColor(c) { const f = c.a.t === 'f' ? c.a : (c.b.t === 'f' ? c.b : null); return f ? ABNT[(f.f - 1) % 12] : ['cordão', '#64748b']; }
+  function lineColor(c) { const f = c.a.t === 'f' ? c.a : (c.b.t === 'f' ? c.b : null); return f ? fiberTag(D.cables.find(x => x.id === f.l), f.f).col : ['cordão', '#64748b']; }
   function drawLines(B) {
     let s = '<svg class="ln" width="4000" height="4000">';
     const sel = D.sel && D.sel.k === 'c' ? D.sel.i : -1;
@@ -426,7 +441,7 @@
       const c = D.conns[i]; let P = paths['c' + i]; if (!P) { const a = pinXY(c.a, B), b = pinXY(c.b, B); if (!a || !b) return; P = simple(a, b); }
       const d = pathD(P); const col = lineColor(c); const w = c.cord ? 1.6 : (c.splice === 'passante' ? 1.6 : 2.8);
       // fibra ↔ fibra: do pino A até o meio na cor da fibra A, do meio até B na cor da fibra B (item 3 da rodada 3)
-      const halves = c.a.t === 'f' && c.b.t === 'f' ? splitAtHalf(P).map((h, k) => [h, ABNT[((k ? c.b : c.a).f - 1) % 12], k ? 'b' : 'a']) : [[P, col, '']];
+      const halves = c.a.t === 'f' && c.b.t === 'f' ? splitAtHalf(P).map((h, k) => { const e = k ? c.b : c.a; return [h, fiberTag(D.cables.find(x => x.id === e.l), e.f).col, k ? 'b' : 'a']; }) : [[P, col, '']];
       halves.forEach(([H, cc]) => { const light = LIGHT.indexOf(cc[0]) >= 0; s += `<path d="${pathD(H)}" fill="none" stroke="${i === sel ? '#1c2430' : (light ? '#5f6672' : '#fff')}" stroke-width="${i === sel ? 7 : 5}" stroke-linejoin="round"${quick ? ' opacity=".35"' : ''}/>`; });
       halves.forEach(([H, cc, k]) => { s += `<path d="${pathD(H)}"${k ? ` data-half="${k}" data-hl="${i}"` : ''} fill="none" stroke="${cc[1]}" stroke-width="${w}" stroke-linejoin="round"${quick ? ' opacity=".5"' : ''}/>`; });
       s += `<path class="hit" data-ln="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="12"/>`;
@@ -464,7 +479,11 @@
           return `<div class="rw" title="${esc(p.label + (who ? ' · cliente: ' + who : (bound ? ' · cliente vinculado' : ' · sem cliente')) + (c ? ' · ligada em ' + epLabel(otherEnd(c, ep)) : ''))}"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> ${cl.length ? `<span class="cli">${esc(cl[0].login)}${cl.length > 1 ? ' +' + (cl.length - 1) : ''}</span> ` : ''}<span style="color:#5f6672">${c ? '← ' + esc(shortLabel(otherEnd(c, ep))[0]) : (bound ? (cl.length ? '' : 'cliente vinculado') : 'livre')}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`; }).join('') + '</div>';
     }
     const l = b.l; const R = (D.data.routes || []).find(r => r.id === l.route_id); const far = farName(l);
-    let rows = ''; for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const col = ABNT[(f - 1) % 12]; const p = pinPower(ep); rows += `<div class="rw" style="${f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">F${f} ${col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db"${p == null ? ' style="color:#9aa1ab;font-weight:400"' : ''}>${fmt(p)}</span></div>`; }
+    const row = f => { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const g = fiberTag(l, f); const p = pinPower(ep); return `<div class="rw" style="${!b.tubes && f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">${g.txt} ${g.col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db"${p == null ? ' style="color:#9aa1ab;font-weight:400"' : ''}>${fmt(p)}</span></div>`; };
+    let rows = ''; if (!b.tubes) for (let f = 1; f <= b.rows; f++) rows += row(f);
+    else b.tubes.forEach(t => { const tc = ABNT[(t.t - 1) % 12]; const light = LIGHT.indexOf(tc[0]) >= 0; const n = t.z - t.a + 1;
+      rows += `<div class="th${t.used ? '' : ' tg'}"${t.used ? '' : ` data-tube="${l.id}:${t.t}"`} title="${esc('Tubo ' + t.t + ' (' + tc[0] + ') · F' + t.a + '–F' + t.z + (t.used ? ' · com ligação' : (t.open ? ' · clique para recolher' : ' · sem ligação · clique para abrir')))}"><i style="background:${tc[1]};color:${light ? '#1c2430' : '#fff'}">T${t.t}</i><span>${esc(tc[0])} · ${n} fibras${t.used ? '' : ' · livre'}</span><b>${t.used ? '' : (t.open ? '▾' : '▸')}</b></div>`;
+      if (t.open) for (let f = t.a; f <= t.z; f++) rows += row(f); });
     return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px;border-color:${sel ? '#127a5b' : (R ? R.color : '#c9ced6')}"><div class="bh">${b.dir === 'in' ? '<span title="Sinal calculado chega por este cabo">CHEGA</span>' : (b.dir === 'out' ? '<span title="Sinal calculado sai por este cabo">SAI</span>' : '<span class="und" title="Sentido do sinal não determinado (sem caminho até uma PON com Tx)">?</span>')}<b>${esc(l.code || 'cabo')}</b><div>${esc((l.fiber_count || 1) + 'FO · ' + (b.dir === 'in' ? 'de ' : (b.dir === 'out' ? 'para ' : '↔ ')) + far)}</div></div>${rows}</div>`;
   }
   function blkName(key) { if (key.startsWith('c:')) { const l = D.cables.find(x => 'c:' + x.id === key); return l ? l.code || 'cabo' : 'cabo'; } if (key.startsWith('s:')) { const sp = D.splitters.find(x => x.key === key); return sp ? sp.code : 'splitter'; } return 'portas'; }
@@ -474,7 +493,7 @@
     let s = '';
     const pin = (ep, xy, txt, col) => { const c = connOf(ep); const light = col && LIGHT.indexOf(col[0]) >= 0; s += `<button class="dgpin${c || D.cablePorts.some(cp => epKey(cp.end) === epKey(ep)) ? '' : ' free'}" data-pin='${esc(JSON.stringify(ep))}' title="${esc(epLabel(ep) + (c ? ' · ligado em ' + epLabel(otherEnd(c, ep)) : ' · livre'))}" style="left:${xy[0]}px;top:${xy[1]}px;background:${col ? col[1] : '#fff'};color:${col && !light ? '#fff' : '#1c2430'}">${txt}</button>`; };
     B.forEach(b => {
-      if (b.kind === 'cable') for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: b.l.id, f: f }; pin(ep, pinXY(ep, B), f, ABNT[(f - 1) % 12]); }
+      if (b.kind === 'cable') for (let f = 1; f <= b.rows; f++) { if (b.fy && b.fy[f] == null) continue; const ep = { t: 'f', l: b.l.id, f: f }; const g = fiberTag(b.l, f); pin(ep, pinXY(ep, B), g.k, g.col); }
       else if (b.kind === 'spl') { pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), 'E', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
       else b.ports.forEach(p => { const ep = { t: 'p', p: p.id }; pin(ep, pinXY(ep, B), p.port_num, null); });
     });
@@ -520,7 +539,7 @@
   }
   function planHtml() {
     const groups = {}; D.conns.forEach(c => { const ka = c.a.t === 'f' ? 'c' + c.a.l : (c.a.t === 'sp' ? c.a.s : 'p'); const kb = c.b.t === 'f' ? 'c' + c.b.l : (c.b.t === 'sp' ? c.b.s : 'p'); const k = [ka, kb].sort().join('|'); (groups[k] = groups[k] || []).push(c); });
-    const dot = ep => ep.t === 'f' ? `<span class="dot" style="background:${ABNT[(ep.f - 1) % 12][1]}"></span>` : '';
+    const dot = ep => ep.t === 'f' ? `<span class="dot" style="background:${fiberTag(D.cables.find(x => x.id === ep.l), ep.f).col[1]}"></span>` : '';
     let h = `<div class="plan"><div style="display:flex;align-items:baseline;gap:12px"><h2 style="margin:0;font-size:18px">Planilha de fusão — ${esc(D.box.code)} ${esc(D.box.name || '')}</h2><span class="mut">${D.conns.length} ligação(ões)</span><span style="flex:1"></span><button class="btn" data-dg="print">Imprimir</button></div>`;
     if (!D.conns.length) h += '<p class="mut">Nenhuma ligação nesta caixa ainda.</p>';
     Object.keys(groups).sort().forEach(k => { const cs = groups[k]; const ttl = epLabel(cs[0].a).split(' · ')[0] + ' ↔ ' + epLabel(cs[0].b).split(' · ')[0];
@@ -549,6 +568,7 @@
       if (pin && !D.ro) { e.preventDefault(); const ep = JSON.parse(pin.dataset.pin); D.drag = { kind: 'wire', ep: ep, from: pinXY(ep, D.B), to: null }; return; }
       const mk = e.target.closest('[data-mk]'); if (mk) { const i = +mk.dataset.mk; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change('excluir ligação'); } D.sel = { k: 'c', i: i }; return render(); }
       const ln = e.target.closest('[data-ln]'); if (ln) { const i = +ln.dataset.ln; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change('excluir ligação'); } D.sel = { k: 'c', i: i }; return render(); }
+      const tb = e.target.closest('[data-tube]'); if (tb) { D.tubeOpen = D.tubeOpen || {}; D.tubeOpen[tb.dataset.tube] = !D.tubeOpen[tb.dataset.tube]; return render(); }
       const bl = e.target.closest('[data-blk]');
       if (bl) { const key = bl.dataset.blk; if (D.tool === 'rm' && !D.ro && key.startsWith('s:')) return removeSplitter(key); D.sel = { k: 'b', key: key }; const b = D.B.find(x => x.key === key); D.drag = { kind: 'blk', key: key, sx: p[0], sy: p[1], ox: b.x, oy: b.y, right: b.right, moved: false }; return render(); }
       if (D.tool === 'spl' && !D.ro) { const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: D.newRazao, code: 'SP novo' }); D.layout[key] = [Math.round(p[0]), Math.round(p[1])]; settle(key); D.sel = { k: 'b', key: key }; D.tool = 'sel'; return change('inserir splitter ' + D.newRazao); }
