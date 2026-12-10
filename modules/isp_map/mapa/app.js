@@ -252,7 +252,7 @@
         <button data-node="${n.id}" title="${esc(TAG[t] + ' ' + code(n) + (n.name && n.name !== n.code ? ' · ' + n.name : '') + (pv != null ? ' · previsto ' + fmt(pv) + ' dBm' : '') + (isObs ? ' · em observação' : ''))}" style="left:${-mw / 2}px;top:${-s / 2}px;width:${mw}px;height:${s}px;border-radius:${rad};cursor:${S.tool === 'sel' ? 'pointer' : 'crosshair'}">${icon}</button>
         ${hasTower ? `<span class="badge twr" title="Torre dentro do POP">${SVGI(IC.radio, 10, 2.6)}</span>` : ''}${inner ? `<span class="badge kids" title="${inner} caixa(s) dentro do POP">${inner}</span>` : ''}
         ${isObs ? '<span class="badge obs" title="Em observação: medido abaixo do previsto">!</span>' : ''}
-        <div class="lbl" style="top:${s / 2 + 3}px"><span class="code">${esc(code(n))}</span>${S.layers.pot && isBox(n) && pv != null ? `<span class="pot" style="background:${potBg};color:${potFg}">${fmt(pv)}</span>` : ''}</div></div>`);
+        <div class="lbl" style="top:${s / 2 + 3}px"><span class="code" data-nl="${n.id}">${esc(code(n))}</span>${S.layers.pot && isBox(n) && pv != null ? `<span class="pot" style="background:${potBg};color:${potFg}">${fmt(pv)}</span>` : ''}</div></div>`);
     });
     // pílulas dos cabos: prioridade ao cabo em edição/foco, depois os mais longos; some se sobrepõe a outra pílula ou a um marcador
     cabLbl.sort((a, b) => b.pri - a.pri || b.len - a.len).forEach(c => { const w = c.t.length * 6.1 + 16, r = [c.x - w / 2, c.y - 9, c.x + w / 2, c.y + 9];
@@ -281,6 +281,14 @@
     return best;
   }
   function nearLink(sx, sy, thr, onlyId) { const ll = unscr(sx, sy); let best = null; S.data.links.forEach(l => { if (!fiberLink(l) || (onlyId && l.id !== onlyId)) return; const ln = lineOf(l); if (!ln) return; const p = projectOn(ln, ll); if (p.d < thr && (!best || p.d < best.d)) best = Object.assign({ l: l }, p); }); return best; }
+  /** Rodada 4, item 1: alvo de marcador com folga ("ímã"): círculo + 9 px ou o rótulo do código. Vale nos modos de desenho e ao
+   *  soltar uma ponta; em zoom afastado o círculo de 26 px é pequeno demais para acertar. */
+  function nodeHit(sx, sy, flt) {
+    let best = null; S.data.nodes.forEach(n => { if (n.lat == null || n.parent_node_id != null || !(isBox(n) || isSite(n)) || (flt && !flt(n))) return; if (isSite(n) && !S.layers.sites) return; if (isBox(n) && !S.layers.caixas) return;
+      const p = scr([+n.lat, +n.lng]); const r = (isSite(n) ? 32 : 26) / 2, cw = String(code(n)).length * 7 + 14; const dx = sx - p[0], dy = sy - p[1]; const d = Math.hypot(dx, dy);
+      const hit = d <= r + 9 || (Math.abs(dx) <= cw / 2 && dy >= r && dy <= r + 22); if (hit && (!best || d < best.d)) best = { n: n, d: d }; });
+    return best ? best.n : null;
+  }
   function nearNode(sx, sy, thr, flt) { let best = null; S.data.nodes.forEach(n => { if (n.lat == null || n.parent_node_id != null || (flt && !flt(n))) return; const p = scr([+n.lat, +n.lng]); const d = Math.hypot(p[0] - sx, p[1] - sy); if (d < thr && (!best || d < best.d)) best = { n: n, d: d }; }); return best ? best.n : null; }
 
   /** Rodada 3, item 17: área = halo claro + contorno forte na cor da área + preenchimento translúcido. */
@@ -371,10 +379,11 @@
     const [x, y] = evXY(e); vp.focus({ preventScroll: true });
     const hd = e.target.closest('.hd');
     if (hd) { e.preventDefault(); return handleDown(hd, x, y); }
+    { const tl = toolNow(); if (tl === 'fibra' || tl === 'ethernet' || tl === 'radio') { const h = e.target.closest('[data-node],[data-nl]') || null; const hn = h ? N(+(h.dataset.node || h.dataset.nl)) : nodeHit(x, y); if (hn) { e.preventDefault(); return markerDown(hn.id, x, y, e); } } }
     const res = e.target.closest('[data-res]');
     if (res) { e.preventDefault(); const l = Lk(res.dataset.link), r = (S.ix.resOf.get(l.id) || []).find(q => q.id === +res.dataset.res); S.drag = { kind: 'res', l: l, r: r, sx: x, sy: y, moved: false }; return; }
-    const mk = e.target.closest('[data-node]');
-    if (mk) { e.preventDefault(); return markerDown(+mk.dataset.node, x, y, e); }
+    const mk = e.target.closest('[data-node],[data-nl]');
+    if (mk) { e.preventDefault(); return markerDown(+(mk.dataset.node || mk.dataset.nl), x, y, e); }
     const lo = e.target.closest('.loose');
     if (lo && canEdit() && S.tool === 'sel' && !S.edit) { e.preventDefault(); S.drag = { kind: 'loose', l: Lk(+lo.dataset.link), side: lo.dataset.side, sx: x, sy: y, moved: false }; return; }
     const ln = e.target.closest('[data-link]');
@@ -406,11 +415,12 @@
     const [x, y] = evXY(e);
     // rodada 3, item 8: em edição, duplo clique na linha do cabo cria um ponto (já arrastável); fora dela, duplo clique no cabo entra em edição
     if (S.edit && S.edit.kind === 'trace') { const le = e.target.closest('[data-link]'); if (le && +le.dataset.link === S.edit.id && !e.target.closest('.hd')) addVertex(x, y); return; }
-    if (e.target.closest('[data-node]')) { const n = N(e.target.closest('[data-node]').dataset.node); if (isBox(n) && S.tool === 'sel') openDiagram(n.id); return; }
+    { const mk = e.target.closest('[data-node],[data-nl]'); if (mk) { const n = N(mk.dataset.node || mk.dataset.nl); if (isBox(n) && S.tool === 'sel') openDiagram(n.id); return; } }
     { const le = e.target.closest('[data-link]'); if (le && !e.target.closest('[data-res]') && S.tool === 'sel' && canEdit()) { const l = Lk(+le.dataset.link); if (l && l.link_type !== 'wireless') { hideMenu(); startTrace(l.id); } return; } }
     if (S.tool === 'area' && S.poly) { const P = S.poly.slice(); while (P.length > 1 && dist(scr(P[P.length - 1]), scr(P[P.length - 2])) < 8) P.pop(); if (P.length < 3) return toast('Marque pelo menos 3 pontos.'); S.poly = null; S.tool = 'sel'; setFocus({ k: 'poly', pts: P }, true); return; }
     if (S.tool === 'fibra' && canEdit()) {
       const ll = unscr(x, y);
+      if (S.form && S.form.kind === 'cable') return; // o 1º clique já ligou num marcador (ímã): o 2º clique não começa outro cabo
       if (!S.draw) { S.draw = { mode: 'fibra', from: null, fromXY: ll, pts: [], cursor: ll }; renderMap(); return; }
       const pts = S.draw.pts.slice(); while (pts.length && dist(scr(pts[pts.length - 1]), [x, y]) < 10) pts.pop();
       openCableForm(S.draw.from, null, pts, ll, 'fibra', S.draw.fromXY);
@@ -419,7 +429,7 @@
   vp.addEventListener('contextmenu', e => {
     e.preventDefault(); const [x, y] = evXY(e);
     const hd = e.target.closest('.hd'); if (hd && hd.dataset.h === 'vtx') { S.edit.pts.splice(+hd.dataset.i, 1); renderMap(); return; }
-    const mk = e.target.closest('[data-node]'); if (mk) { const id = +mk.dataset.node; setFocus({ k: 'n', id: id }, true); showMenu(x, y, { k: 'n', id: id }); return; }
+    const mk = e.target.closest('[data-node],[data-nl]'); if (mk) { const id = +(mk.dataset.node || mk.dataset.nl); setFocus({ k: 'n', id: id }, true); showMenu(x, y, { k: 'n', id: id }); return; }
     const ln = e.target.closest('[data-link]'); if (ln) { const id = +ln.dataset.link; setFocus({ k: 'l', id: id }, true); showMenu(x, y, { k: 'l', id: id, ll: unscr(x, y), sx: x, sy: y }); return; }
     hideMenu();
   });
@@ -441,7 +451,7 @@
     if (S.edit && S.edit.kind === 'trace') return;
     if (tool === 'fibra' || tool === 'ethernet') { if (S.draw) { S.draw.pts.push(unscr(x, y)); renderMap(); return; } return toast('Comece num site ou numa caixa.'); }
     if (tool === 'res') { if (!fiberLink(l)) return toast('Reserva só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openForm({ kind: 'res', lid: id, t: nl ? nl.t : 0.5, ll: nl ? nl.pt : unscr(x, y), m: '20', label: '' }); }
-    if (tool === 'cto' || tool === 'ceo') { const lz = nearLoose(x, y, 18); if (lz) return openLooseBox(tool, lz); if (!fiberLink(l)) return toast('Sangria só em cabo de fibra.'); const nl = nearLink(x, y, 40, id); return openBoxForm(tool, nl ? nl.pt : unscr(x, y), nl); }
+    if (tool === 'cto' || tool === 'ceo') { if (!fiberLink(l) && !nearLoose(x, y, looseThr() * 2)) return toast('Sangria só em cabo de fibra.'); return boxAt(tool, x, y, fiberLink(l) ? nearLink(x, y, 40, id) : null); }
     if (tool === 'pop' || tool === 'tower') return openForm({ kind: 'site', stype: tool, ll: unscr(x, y) });
     if (tool === 'area' || tool === 'radio') return;
     if (fiberLink(l)) { const ln = lineOf(l); S.dpin = ln ? { lid: id, ll: projectOn(ln, unscr(x, y)).pt } : null; $('#dtip').hidden = true; }
@@ -450,7 +460,7 @@
   function mapClick(x, y) {
     const tool = toolNow(), ll = unscr(x, y);
     if (tool === 'pop' || tool === 'tower') { const p = nearNode(x, y, 20, n => n.node_type === 'pop'); return openForm(p && tool === 'tower' ? { kind: 'site', stype: 'tower', parent: p.id, ll: [+p.lat, +p.lng] } : { kind: 'site', stype: tool, ll: ll }); }
-    if (tool === 'cto' || tool === 'ceo') { const lz = nearLoose(x, y, 18); if (lz) return openLooseBox(tool, lz); const nl = nearLink(x, y, 20); return openBoxForm(tool, nl ? nl.pt : ll, nl); }
+    if (tool === 'cto' || tool === 'ceo') return boxAt(tool, x, y, nearLink(x, y, 20));
     if (tool === 'fibra' || tool === 'ethernet') { if (S.draw) { S.draw.pts.push(ll); renderMap(); return; } return toast('Comece clicando no site ou na caixa de origem.'); }
     if (tool === 'radio') return toast(S.draw ? 'Clique no site de destino.' : 'Clique no site do rádio A.');
     if (tool === 'res') { const nl = nearLink(x, y, 14); if (nl) return openForm({ kind: 'res', lid: nl.l.id, t: nl.t, ll: nl.pt, m: '20', label: '' }); return toast('Clique sobre um cabo.'); }
@@ -485,7 +495,7 @@
    *  marcador diferente = troca e, ao concluir, pede a porta; no vazio volta ao lugar (Shift ao soltar deixa a ponta solta). */
   const endMarker = nid => { if (nid == null) return null; const b = boxOf(nid); return b && isBox(b) ? b : markerOf(nid); };
   function endDrop(side, x, y, shift) {
-    const e = S.edit; const target = nearNode(x, y, 16, n => isSite(n) || isBox(n)); const l = Lk(e.id); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
+    const e = S.edit; const target = nodeHit(x, y); const l = Lk(e.id); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
     const other = side === 'from' ? 'to' : 'from'; const om = endMarker(l[other + '_node_id']); const cur = endMarker(l[side + '_node_id']);
     e.endTarget = e.endTarget || {}; e.ends = e.ends || {};
     const back = msg => { delete e.endTarget[side]; e.ends[side] = null; toast(msg); };
@@ -507,7 +517,7 @@
     const body = { id: l.id, revision: l.revision, path: JSON.stringify({ pontos: e.pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), reservas: [], folga_pct: pj.folga_pct != null ? pj.folga_pct : '' }) };
     Object.keys(e.endTarget || {}).forEach(side => { const t = e.endTarget[side]; if (t.node) { body[side + '_node_id'] = t.node; body[side + '_port_id'] = ''; } else { body[side + '_node_id'] = ''; body[side + '_port_id'] = ''; body[side + '_lat'] = t.loose[0].toFixed(7); body[side + '_lng'] = t.loose[1].toFixed(7); } });
     const ask = Object.keys(e.endTarget || {}).filter(s => e.endTarget[s].node);
-    S.edit = null; post('/links/editar', body, lcode(l) + ': traçado gravado').then(j => { if (j && ask.length && Lk(l.id)) openForm({ kind: 'ports', link: l.id, ask: ask }); });
+    S.edit = null; post('/links/editar', body, lcode(l) + ': traçado gravado').then(j => { const a2 = j && Lk(l.id) ? ask.filter(sd => portChoice(l.id, sd)) : []; if (a2.length) openForm({ kind: 'ports', link: l.id, ask: a2 }); });
   }
   function saveMove(id, ll) { const n = N(id); S.moveId = null; post('/nos/editar', { id: id, lat: ll[0].toFixed(7), lng: ll[1].toFixed(7), revision: n.revision }, code(n) + ' movido'); }
 
@@ -570,7 +580,8 @@
       return openMenu(x, y, TAG[n.node_type] + ' — ' + code(n), items);
     }
     const l = Lk(m.id); if (!l) return;
-    if (g && fiberLink(l)) { const nl = nearLink(m.sx, m.sy, 40, l.id); const pt = nl ? nl.pt : m.ll; it('+ Reserva aqui', () => openForm({ kind: 'res', lid: l.id, t: nl ? nl.t : 0.5, ll: pt, m: '20', label: '' })); it('Sangria: inserir CTO aqui', () => openBoxForm('cto', pt, nl)); it('Sangria: inserir CEO aqui', () => openBoxForm('ceo', pt, nl)); }
+    if (g && fiberLink(l)) { const nl = nearLink(m.sx, m.sy, 40, l.id); const pt = nl ? nl.pt : m.ll; it('+ Reserva aqui', () => openForm({ kind: 'res', lid: l.id, t: nl ? nl.t : 0.5, ll: pt, m: '20', label: '' })); const lz = nearLoose(m.sx, m.sy, looseThr());
+      if (lz) { it('CTO na ponta solta', () => boxAt('cto', m.sx, m.sy, nl)); it('CEO na ponta solta', () => boxAt('ceo', m.sx, m.sy, nl)); } else { it('Sangria: inserir CTO aqui', () => openBoxForm('cto', pt, nl)); it('Sangria: inserir CEO aqui', () => openBoxForm('ceo', pt, nl)); } }
     if (g && l.link_type !== 'wireless') { it('Editar traçado', () => startTrace(l.id)); it('Inverter sentido', () => invert(l.id)); }
     it('Registrar pendência aqui', () => openForm({ kind: 'pend', link: l.id }));
     if (g) it('Remover', () => askRemove('l', l.id), true);
@@ -909,13 +920,26 @@
   function openForm(f) { S.form = f; S.confirm = null; S.menu = null; hideMenu(); if (f.ll) S.draw = null; renderAll(); }
   /** Rodada 3, item 9: ponta solta "?" vira caixa (ferramenta CTO/CEO clicada perto dela) ou encaixa numa caixa/site existente (arrastando o "?"). */
   function nearLoose(sx, sy, thr) { let best = null; S.data.links.forEach(l => { if (!fiberLink(l)) return; const ln = lineOf(l); if (!ln) return; ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] != null) return; const ll = i ? ln[ln.length - 1] : ln[0]; const q = scr(ll); const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < thr && (!best || d < best.d)) best = { l: l, side: s, ll: ll, d: d }; }); }); return best; }
-  function openLooseBox(bt, lz) { openForm({ kind: 'box', bt: bt, ll: lz.ll, loose: { lid: lz.l.id, side: lz.side, code: lcode(lz.l) } }); }
+  function openLooseBox(bt, lz) { openForm({ kind: 'box', bt: bt, ll: lz.ll, modo: 'ponta', loose: { lid: lz.l.id, side: lz.side, code: lcode(lz.l), ll: lz.ll } }); }
+  /** Rodada 4, item 1c: perto de uma PONTA SOLTA (até ~30 px de tela ou ~20 m) o clique de CTO/CEO é ponta, nunca sangria.
+   *  Entre esse raio e o dobro, perto de um cabo: sangria, mas o formulário oferece "Encaixar como ponta". Se houver dúvida
+   *  (ponta a mais de 12 px ou outro cabo perto), o formulário mostra a escolha. */
+  const looseThr = () => Math.max(30, Math.min(60, 20 / metersPerPx()));
+  function boxAt(bt, x, y, nl) {
+    const thr = looseThr(), lz = nearLoose(x, y, thr * 2), ll = unscr(x, y);
+    if (!lz) return openBoxForm(bt, nl ? nl.pt : ll, nl);
+    const near = nl ? { lid: nl.l.id, code: lcode(nl.l), pt: nl.pt } : null; const loose = { lid: lz.l.id, side: lz.side, code: lcode(lz.l), ll: lz.ll };
+    const modo = lz.d <= thr ? 'ponta' : (near ? 'sangria' : 'livre');
+    openForm({ kind: 'box', bt: bt, ll: modo === 'ponta' ? lz.ll : (modo === 'sangria' ? near.pt : ll), click: ll, loose: loose, near: near, modo: modo, amb: lz.d > 12 || !!(near && near.lid !== loose.lid) || modo !== 'ponta', sang: 'sim' });
+  }
+  /** Há porta a escolher na ponta (mais de uma opção)? Sem escolha, não pergunta. */
+  function portChoice(lid, side) { const l = Lk(lid); if (!l) return false; const nid = l[side + '_node_id']; if (nid == null) return false; const b = boxOf(nid) || N(nid); return endOpts(isBox(b) || isSite(b) ? b.id : nid, side === 'from' ? 'a' : 'b', l.link_type === 'ethernet' ? 'ethernet' : 'fibra').length > 1; }
   function attachEnd(l, side, nid, quiet) { return post('/links/editar', { id: l.id, revision: l.revision, [side + '_node_id']: nid, [side + '_port_id']: '' }, null, null, quiet); }
   function looseDrop(l, side, x, y) {
-    const target = nearNode(x, y, 16, n => isSite(n) || isBox(n)); const other = endMarker(l[(side === 'from' ? 'to' : 'from') + '_node_id']); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
+    const target = nodeHit(x, y); const other = endMarker(l[(side === 'from' ? 'to' : 'from') + '_node_id']); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
     if (!target) { const ll = unscr(x, y); return post('/links/editar', { id: l.id, revision: l.revision, [side + '_node_id']: '', [side + '_port_id']: '', [side + '_lat']: ll[0].toFixed(7), [side + '_lng']: ll[1].toFixed(7) }, lcode(l) + ': ponta solta movida'); }
     if (other && other.id === target.id) { renderMap(); return toast('As duas pontas não podem ficar no mesmo elemento.'); }
-    attachEnd(l, side, target.id).then(j => { if (!j) return; toast(lcode(l) + ': ' + tag + ' encaixada em ' + code(target), false, true); openForm({ kind: 'ports', link: l.id, ask: [side] }); });
+    attachEnd(l, side, target.id).then(j => { if (!j) return; const ch = portChoice(l.id, side); toast(lcode(l) + ': ' + tag + ' encaixada em ' + code(target) + (ch ? '' : ' (sem porta a escolher)'), false, true); if (ch) openForm({ kind: 'ports', link: l.id, ask: [side] }); });
   }
   function openBoxForm(bt, ll, nl) { openForm({ kind: 'box', bt: bt, ll: ll, near: nl ? { lid: nl.l.id, code: lcode(nl.l) } : null, sang: nl ? 'sim' : 'nao' }); }
   function openCableForm(a, b, pts, xy, mode, fromXY) { S.draw = null; const an = a != null ? N(a) : null; const fl = an && isBox(an) && S.pw ? S.pw.trail(an.id).find(s => s.k === 'link') : null; openForm({ kind: 'cable', mode: mode, a: a, b: b, pts: pts, xy: xy, fromXY: fromXY, route: fl && fl.link.route_id != null ? String(fl.link.route_id) : '', lk: mode === 'ethernet' ? 'ethernet' : (an && isSite(an) ? 'backbone' : 'distribuicao') }); }
@@ -937,12 +961,13 @@
     const F = (id, label, val, opts, ex) => fld(id, label, val, opts, Object.assign({ f: id }, ex || {}));
     let title = '', sub = '', body = '', del = false;
     if (f.kind === 'site') { title = f.stype === 'tower' ? 'NOVA TORRE' : 'NOVO POP'; sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + '.' : 'Equipamentos, DIO e CTOs do POP entram depois, pelo painel do site.'; body = F('name', 'Nome', f.name || '') + F('code', 'Código (vazio = automático)', '', null, { ph: f.stype === 'tower' ? 'TOR-nnn' : 'POP-nnn' }) + F('notes', 'Descrição', '', 'textarea') + F('lifecycle', 'Situação', 'ativo', lifeOpts) + (f.parent ? '' : F('area_id', 'Área', '', areaOpts())); }
-    else if (f.kind === 'box') { title = 'NOVA ' + f.bt.toUpperCase(); sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + ' (mesmo ponto, diagrama próprio).' : f.loose ? 'Na ponta solta do ' + f.loose.code + ': a ponta encaixa na caixa nova.' : (f.near ? 'Perto do cabo ' + f.near.code + '.' : 'Clique no mapa definiu a posição.');
-      body = F('bt', 'Tipo', f.bt, [['cto', 'CTO'], ['ceo', 'CEO']]) + F('name', 'Nome', f.name || '', null, { ph: 'ex.: Encruzilhada' }) + F('code', 'Código (vazio = automático)', '', null, { ph: f.bt.toUpperCase() + '-nnn' }) + F('notes', 'Descrição', '', 'textarea')
+    else if (f.kind === 'box') { title = 'NOVA ' + f.bt.toUpperCase(); const modo = f.loose ? (f.modo || 'ponta') : null; const sangOn = f.near && (!f.loose || modo === 'sangria');
+      sub = f.parent ? 'Dentro de ' + code(N(f.parent)) + ' (mesmo ponto, diagrama próprio).' : modo === 'ponta' ? 'Na ponta solta do ' + f.loose.code + ': a ponta encaixa na caixa nova.' : (modo === 'sangria' ? 'Sangria no cabo ' + f.near.code + ' (há uma ponta solta perto).' : (modo === 'livre' ? 'Caixa solta, perto da ponta solta do ' + f.loose.code + '.' : (f.near ? 'Perto do cabo ' + f.near.code + '.' : 'Clique no mapa definiu a posição.')));
+      body = (f.loose && f.amb ? F('modo', 'Onde fica a caixa', modo, [['ponta', 'Encaixar como ponta do ' + f.loose.code]].concat(f.near ? [['sangria', 'Sangria no ' + f.near.code]] : [], [['livre', 'Só posicionar a caixa']]), { full: true }) : '') + F('bt', 'Tipo', f.bt, [['cto', 'CTO'], ['ceo', 'CEO']]) + F('name', 'Nome', f.name || '', null, { ph: 'ex.: Encruzilhada' }) + F('code', 'Código (vazio = automático)', '', null, { ph: f.bt.toUpperCase() + '-nnn' }) + F('notes', 'Descrição', '', 'textarea')
         + (f.bt === 'cto' ? F('capacity', 'Capacidade (portas de cliente)', '8', [['', '—'], ['4', '4'], ['8', '8'], ['12', '12'], ['16', '16'], ['24', '24']]) : '')
         + F('splitter', 'Splitter inicial', f.bt === 'cto' ? '1x8' : '', [['', 'Nenhum']].concat(BAL_OPTS.map(r => [r, r + ' balanceado']), UNB_OPTS.map(r => [r, r + ' desbalanceado'])))
         + F('lifecycle', 'Situação', 'ativo', lifeOpts) + (f.parent ? '' : F('area_id', 'Área', '', areaOpts()))
-        + (f.near ? F('sang', 'Sangria no ' + f.near.code, f.sang, [['sim', 'Sim: dividir o cabo e ligar a caixa'], ['nao', 'Não: só posicionar a caixa']])
+        + (sangOn ? (f.loose ? '' : F('sang', 'Sangria no ' + f.near.code, f.sang, [['sim', 'Sim: dividir o cabo e ligar a caixa'], ['nao', 'Não: só posicionar a caixa']]))
           + F('fspl', 'Fibra que vai para o splitter (opcional)', f.fspl || '', [['', 'Nenhuma: todas passam direto (passante)']].concat(fiberOpts(Lk(f.near.lid)))) + '<div class="sub" style="margin:-4px 0 8px">Na sangria, cada fibra do trecho A passa para a de mesmo número no trecho B (0 dB). A fibra escolhida é fundida na entrada do splitter e a mesma fibra do trecho B fica livre.</div>' : ''); }
     else if (f.kind === 'cable') { const isE = f.mode === 'ethernet'; title = isE ? 'NOVA LIGAÇÃO ETHERNET' : 'NOVO CABO DE FIBRA'; const ao = f.a != null ? endOpts(f.a, 'a', f.mode) : [], bo = f.b != null ? endOpts(f.b, 'b', f.mode) : [];
       const len = S.pw ? S.pw.polyLen([f.a != null ? xyOf(f.a) : f.fromXY].concat(f.pts, [f.b != null ? xyOf(f.b) : f.xy])) : 0;
@@ -988,11 +1013,12 @@
     if (f.kind === 'site') { const p = f.parent ? N(f.parent) : null; return post('/nos', { node_type: f.stype, name: fv('name') || (f.stype === 'tower' ? 'Torre' : 'POP'), code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), lat: (p ? +p.lat : f.ll[0]).toFixed(7), lng: (p ? +p.lng : f.ll[1]).toFixed(7), parent_node_id: f.parent || '' }, 'Site criado', r => { S.form = null; setFocus({ k: 'n', id: r.data.node.id }, true); }); }
     if (f.kind === 'box') {
       const bt = fv('bt') || f.bt; const spl = fv('splitter'); const name = fv('name') || bt.toUpperCase();
-      if (f.near && fv('sang') === 'sim') return post('/links/dividir', { id: f.near.lid, lat: f.ll[0].toFixed(7), lng: f.ll[1].toFixed(7), node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), capacity: fv('capacity'), splitter: spl, area_id: fv('area_id'), fibra_splitter: fv('fspl') }, null, r => { S.form = null; toast(code(r.data.box) + ' em sangria: ' + r.data.a.code + ' e ' + r.data.b.code + (fv('fspl') ? '' : ' · fibras passantes'), false, true); setFocus({ k: 'n', id: r.data.box.id }, true); });
+      const modo = f.loose ? (fv('modo') || f.modo || 'ponta') : null; const at = f.loose ? (modo === 'ponta' ? (f.loose.ll || f.ll) : (modo === 'sangria' ? f.near.pt : (f.click || f.ll))) : f.ll;
+      if (f.near && (f.loose ? modo === 'sangria' : fv('sang') === 'sim')) return post('/links/dividir', { id: f.near.lid, lat: at[0].toFixed(7), lng: at[1].toFixed(7), node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), capacity: fv('capacity'), splitter: spl, area_id: fv('area_id'), fibra_splitter: fv('fspl') }, null, r => { S.form = null; toast(code(r.data.box) + ' em sangria: ' + r.data.a.code + ' e ' + r.data.b.code + (fv('fspl') ? '' : ' · fibras passantes'), false, true); setFocus({ k: 'n', id: r.data.box.id }, true); });
       const p = f.parent ? N(f.parent) : null;
-      return post('/nos', { node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), parent_node_id: f.parent || '', lat: p ? '' : f.ll[0].toFixed(7), lng: p ? '' : f.ll[1].toFixed(7), attrs: bt === 'cto' && fv('capacity') ? JSON.stringify({ capacity: +fv('capacity') }) : '' }, null, r => {
-        const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada' + (f.loose ? ' na ponta do ' + f.loose.code : '') + ' · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };
-        const lz = f.loose ? Lk(f.loose.lid) : null;
+      return post('/nos', { node_type: bt, name: name, code: fv('code'), notes: fv('notes'), lifecycle: fv('lifecycle'), area_id: fv('area_id'), parent_node_id: f.parent || '', lat: p ? '' : at[0].toFixed(7), lng: p ? '' : at[1].toFixed(7), attrs: bt === 'cto' && fv('capacity') ? JSON.stringify({ capacity: +fv('capacity') }) : '' }, null, r => {
+        const id = r.data.node.id; const done = () => { S.form = null; toast(code(r.data.node) + ' criada' + (modo === 'ponta' ? ' na ponta do ' + f.loose.code : '') + ' · a ferramenta continua ativa (Esc volta)', false, true); setFocus({ k: 'n', id: id }, true); };
+        const lz = modo === 'ponta' ? Lk(f.loose.lid) : null;
         if (lz && lz[f.loose.side + '_node_id'] == null) return attachEnd(lz, f.loose.side, id, true).then(() => { if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }), ligar_portas: '1' }, null, done, true); else done(); });
         if (spl) post('/nos', { node_type: 'splitter', name: 'Splitter ' + spl, parent_node_id: id, attrs: JSON.stringify({ razao: spl }), ligar_portas: '1' }, null, done, true); else done();
       });
@@ -1088,6 +1114,7 @@
     if (el.dataset.af) { const w = el.closest('[data-edit-area]'); return post('/areas/editar', { id: w.dataset.editArea, revision: w.dataset.rev, [el.dataset.af]: el.value.trim() }, 'Área alterada'); }
     if (S.form && el.id === 'et') { S.form.et = el.value; return renderPanel(); }
     if (S.form && el.id === 'bt') { S.form.bt = el.value; return renderPanel(); }
+    if (S.form && el.id === 'modo') { const f = S.form; f.modo = el.value; f.ll = el.value === 'ponta' ? f.loose.ll : (el.value === 'sangria' && f.near ? f.near.pt : f.click || f.ll); renderPanel(); return renderMap(); }
     if (el.closest('[data-edit]')) inlineSave(el);
   });
   panel.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { if (S.form) { e.preventDefault(); saveForm(); } else e.target.blur(); } });

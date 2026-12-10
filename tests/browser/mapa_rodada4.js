@@ -1,0 +1,169 @@
+// Rodada 4 do /mapa (ajustes do teste manual), como um usuário real (Chromium headless), num banco descartável
+// (isp_auxiliar_mapa_sim, criado e removido aqui). REGRA DESTA RODADA: toda AÇÃO testada usa o mouse/teclado real
+// (page.mouse.move/down/up com passos, cliques separados por intervalo real, coordenadas tiradas da tela, ferramentas
+// escolhidas pela barra). page.evaluate só confere o resultado ou prepara dados (via API, como faria outro usuário).
+// Uso: PLAYWRIGHT_PATH=<.../node_modules/playwright> CAPTURAS_DIR=/tmp/capturas/x [TILES=0] [SO=1,2,...] node tests/browser/mapa_rodada4.js
+//  ANTES_REF=<commit> serve app.js/app.css/power.js/diagrama.js daquele commit (capturas "antes").
+const { spawnSync, spawn } = require('child_process');
+const fs = require('fs'), path = require('path');
+const root = path.resolve(__dirname, '../..');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const SHOTS = process.env.CAPTURAS_DIR || fs.mkdtempSync('/tmp/mapa-rodada4-');
+fs.mkdirSync(SHOTS, { recursive: true });
+const PORT = 8098, BASE = 'http://127.0.0.1:' + PORT;
+const DBENV = { DB_HOST: 'localhost', DB_DATABASE: 'isp_auxiliar_mapa_sim', DB_USERNAME: 'root', DB_PASSWORD: '' };
+const ONLY = process.env.SO ? process.env.SO.split(',') : null; const want = k => !ONLY || ONLY.indexOf(String(k)) >= 0;
+let fail = 0; const ck = (l, c, x = '') => { if (!c) fail++; console.log(c ? '[OK]  ' : '[FALHA]', l, x === '' ? '' : '— ' + x); return c; };
+const run = (args, env) => { const r = spawnSync('php', args, { cwd: root, encoding: 'utf8', env: Object.assign({}, process.env, env || {}) }); if (r.status !== 0) { console.error(r.stdout, r.stderr); throw new Error('falhou: ' + args.join(' ')); } return r.stdout; };
+run(['tests/map/scratch_db.php', 'down']); run(['tests/map/scratch_db.php', 'up']);
+run(['scripts/seed_mapa_demo.php', '--apagar-mapa-atual'], DBENV);
+const ses = JSON.parse(run(['tests/browser/mapa_fase_a_sessions.php']).trim().split('\n').pop());
+const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.php'], { cwd: root, env: Object.assign({}, process.env, DBENV, { SESSION_PATH: ses.sessionDir, SESSION_COOKIE_NAME: 'isp_auxiliar_session', SESSION_COOKIE_SECURE: 'false' }), stdio: 'ignore' });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+  let browser;
+  const step = async (name, fn) => { try { return await fn(); } catch (e) { fail++; if (global.__page) await global.__page.screenshot({ path: path.join(SHOTS, 'erro-' + name.replace(/\W+/g, '_') + '.png') }).catch(() => {}); console.log('[FALHA] passo "' + name + '" lançou: ' + e.message.split('\n').slice(0, 12).join(' / ')); return null; } };
+  try {
+    await sleep(1200);
+    browser = await chromium.launch({ headless: true });
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    await ctx.addCookies([{ name: 'isp_auxiliar_session', value: ses.gestor, url: BASE }]);
+    if (process.env.TILES === '0') await ctx.route(/arcgisonline|openstreetmap/, r => r.fulfill({ status: 204, body: '' }));
+    if (process.env.ANTES_REF) for (const f of ['app.js', 'app.css', 'power.js', 'diagrama.js']) {
+      const body = spawnSync('git', ['show', process.env.ANTES_REF + ':modules/isp_map/mapa/' + f], { cwd: root, encoding: 'utf8' }).stdout;
+      await ctx.route(new RegExp('/mapa/js/' + f.replace('.', '\\.') + '(\\?|$)'), r => r.fulfill({ status: 200, body: body, contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript' }));
+    }
+    const page = await ctx.newPage(); const errors = []; global.__page = page;
+    page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
+    page.on('dialog', d => d.accept());
+    await page.goto(BASE + '/mapa', { waitUntil: 'networkidle' }); await page.waitForSelector('.mk [data-node]');
+    const shot = n => page.screenshot({ path: path.join(SHOTS, n + '.png') });
+    const api = () => page.evaluate(async () => (await (await fetch(window.ISP_MAP.api, { credentials: 'same-origin' })).json()).data);
+    const post = (p, b) => page.evaluate(async ([p, b]) => { const fd = new FormData(); Object.keys(b).forEach(k => fd.append(k, b[k])); const x = await fetch(window.ISP_MAP.api + p, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': window.ISP_MAP.csrf, Accept: 'application/json' } }); return x.json(); }, [p, b]);
+    const reload = async () => { await page.evaluate(() => window.MapaApp.load(true)); await sleep(700); };
+    let vp = await page.locator('#vp').boundingBox();
+    const toScr = ll => page.evaluate(p => window.MapaApp.scr(p), ll);
+    // preparar a vista (não é a ação testada): centra e ajusta o zoom
+    const centerOn = async (ll, z) => { await page.evaluate(([ll, z]) => { const S = window.MapaApp.state; const w = (lat, lng) => { const s = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; }; const q = w(ll[0], ll[1]); S.V.cx = q[0]; S.V.cy = q[1]; S.V.scale = 256 * Math.pow(2, z); window.MapaApp.setFocus(S.focus, true); }, [ll, z]); await sleep(600); };
+    // ---- mouse real ----
+    const press = async (x, y) => { await page.mouse.move(x, y, { steps: 4 }); await page.mouse.down(); await sleep(70); await page.mouse.up(); };
+    const click = async (x, y) => { await press(x, y); await sleep(350); };
+    const dbl = async (x, y) => { await press(x, y); await sleep(150); await page.mouse.down(); await sleep(60); await page.mouse.up(); await sleep(450); };
+    const drag = async (a, b) => { await page.mouse.move(a[0], a[1], { steps: 3 }); await page.mouse.down(); await sleep(60); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 8 }); await page.mouse.move(b[0], b[1], { steps: 8 }); await sleep(60); await page.mouse.up(); await sleep(400); };
+    const boxC = async loc => { const b = await loc.boundingBox(); if (!b) throw new Error('elemento sem caixa na tela'); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const mkXY = id => boxC(page.locator('.mk [data-node="' + id + '"]'));
+    const llXY = async ll => { const p = await toScr(ll); return [vp.x + p[0], vp.y + p[1]]; };
+    const pickTool = async (group, tool) => { await click(...await boxC(page.locator('#tools [data-group="' + group + '"]'))); if (tool) { await page.waitForSelector('#tools .fly [data-tool="' + tool + '"]'); await click(...await boxC(page.locator('#tools .fly [data-tool="' + tool + '"]'))); } };
+    const clickSel = async sel => { await page.waitForSelector(sel); await click(...await boxC(page.locator(sel).first())); };
+    const esc = async () => { await page.keyboard.press('Escape'); await sleep(200); };
+    const resetView = async () => { await esc(); await page.evaluate(() => window.MapaApp.setFocus(null)); await sleep(250); };
+    let d = await api();
+    const byCode = c => d.nodes.find(n => n.code === c); const linkByCode = c => d.links.find(l => l.code === c);
+    const cabos = x => x.links.filter(l => l.link_type !== 'cordao');
+    const c1 = byCode('CTO-001');
+
+
+    const looseCable = async (fromId, ll, name) => (await post('/links', { link_type: 'distribuicao', code: name || '', from_node_id: fromId, fiber_count: '12', to_lat: String(ll[0]), to_lng: String(ll[1]) })).data.link;
+    const newCto = async (name, ll, spl) => { const n = (await post('/nos', { node_type: 'cto', name: name, lat: String(ll[0]), lng: String(ll[1]) })).data.node; if (spl) await post('/nos', { node_type: 'splitter', name: 'Splitter 1x8', parent_node_id: n.id, attrs: JSON.stringify({ razao: '1x8' }), ligar_portas: '1' }); return n; };
+    if (want(1)) await step('item 1a: ligar cabo numa CTO solta', async () => {
+      await resetView(); const spot = [+c1.lat - 0.0022, +c1.lng - 0.0030]; await centerOn([+c1.lat - 0.0011, +c1.lng - 0.0015], 17.2); await shot('m01a-antes');
+      await pickTool('ponto', 'cto'); await click(...await llXY(spot)); await page.waitForSelector('[data-form="box"]');
+      const sub = await page.locator('[data-form="box"] .fsub').innerText();
+      ck('item 1a: CTO no vazio abre o formulário sem sangria', !/Perto do cabo|ponta solta/.test(sub), sub);
+      await page.fill('#name', 'R4 solta'); await clickSel('[data-act="form-save"]'); await sleep(1800); d = await api(); const X = d.nodes.find(n => n.name === 'R4 solta');
+      ck('item 1a: CTO solta criada', !!X); const n0 = cabos(d).length;
+      await pickTool('lig', 'fibra'); await click(...await mkXY(c1.id)); await sleep(200); await click(...await mkXY(X.id));
+      const okForm = await page.locator('[data-form="cable"]').count();
+      ck('item 1a: clicar na CTO solta como destino abre o formulário do cabo', okForm === 1, okForm ? await page.locator('[data-form="cable"] .fsub').innerText() : 'sem formulário');
+      if (okForm) { await clickSel('[data-act="form-save"]'); await sleep(1800); }
+      d = await api(); const into = (x, id) => cabos(x).filter(l => l.from_node_id != null && [l.to_node_id, (x.nodes.find(n => n.id === l.to_node_id) || {}).parent_node_id].includes(id)); const L = into(d, X.id)[0];
+      ck('item 1a: cabo criado e ligado na CTO solta', cabos(d).length === n0 + 1 && !!L, L ? L.code + ' → ' + L.to_node_id : 'nenhum'); await shot('m01a-depois');
+      // zoom afastado (≈15): o círculo é pequeno; clicar no RÓTULO do código, e depois a 18 px do centro, também liga
+      const Y = await newCto('R4 solta 2', [spot[0] - 0.0030, spot[1] + 0.0012]); await reload(); await resetView(); await centerOn([+c1.lat - 0.0016, +c1.lng - 0.0016], 15);
+      await pickTool('lig', 'fibra'); await click(...await mkXY(c1.id)); await click(...await boxC(page.locator('.mk .code[data-nl="' + Y.id + '"]')));
+      ck('item 1a: em zoom afastado, clicar no rótulo da CTO de destino abre o formulário do cabo', (await page.locator('[data-form="cable"]').count()) === 1);
+      if (await page.locator('[data-form="cable"]').count()) { await clickSel('[data-act="form-save"]'); await sleep(1800); }
+      await pickTool('lig', 'fibra'); await click(...await mkXY(X.id)); const ym = await mkXY(Y.id); await click(ym[0] + 13, ym[1] - 12);
+      ck('item 1a: clique a 18 px do centro (fora do círculo) também liga (ímã)', (await page.locator('[data-form="cable"]').count()) === 1);
+      if (await page.locator('[data-form="cable"]').count()) { await clickSel('[data-act="form-save"]'); await sleep(1800); }
+      d = await api(); ck('item 1a: dois cabos (de CTO-001 e da primeira CTO solta) ligados na segunda CTO solta', into(d, Y.id).length === 2, String(into(d, Y.id).length)); await resetView();
+    });
+    if (want(1)) await step('item 1b: arrastar a ponta solta até uma CTO', async () => {
+      await resetView(); const o = [+c1.lat + 0.0030, +c1.lng - 0.0040];
+      const P = await newCto('R4 b origem', o); const Qs = await newCto('R4 b com splitter', [o[0] - 0.0010, o[1] + 0.0016], true); const Qn = await newCto('R4 b sem splitter', [o[0] + 0.0010, o[1] + 0.0018]);
+      const La = await looseCable(P.id, [o[0] - 0.0003, o[1] + 0.0012], 'R4-LA'); const Lb = await looseCable(P.id, [o[0] + 0.0004, o[1] + 0.0010], 'R4-LB');
+      await reload(); await centerOn([o[0], o[1] + 0.0010], 17.6); await shot('m01b-antes');
+      // (1) com Selecionar: arrastar o "?" do LA até a CTO com splitter → encaixa e pede a porta (há escolha)
+      await pickTool('sel'); let q = await boxC(page.locator('.loose[data-link="' + La.id + '"]')); await drag(q, await mkXY(Qs.id)); await sleep(1500);
+      d = await api(); ck('item 1b: "?" arrastado até a CTO encaixa a ponta', d.links.find(l => l.id === La.id).to_node_id === Qs.id, String(d.links.find(l => l.id === La.id).to_node_id));
+      ck('item 1b: com splitter na caixa (há escolha), pede a porta', (await page.locator('[data-form="ports"]').count()) === 1);
+      if (await page.locator('[data-form="ports"]').count()) await clickSel('[data-act="form-cancel"]');
+      // (2) modo de edição (duplo clique no cabo) e arrastar a ponta B até a CTO sem splitter → encaixa sem perguntar porta
+      await resetView(); const mid = await page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); const a = ln[0], b = ln[ln.length - 1]; return [a[0] * 0.6 + b[0] * 0.4, a[1] * 0.6 + b[1] * 0.4]; }, Lb.id);
+      { const q2 = await llXY(mid); await page.mouse.move(q2[0], q2[1], { steps: 3 }); await page.mouse.down({ button: 'right' }); await sleep(60); await page.mouse.up({ button: 'right' }); await sleep(300); }
+      await clickSel('#menu [data-mi]:text("Editar traçado")'); const ed = await page.evaluate(() => { const e = window.MapaApp.state.edit; return e ? e.id : null; });
+      ck('item 1b: botão direito › Editar traçado entra na edição', ed === Lb.id, String(ed));
+      if (ed === Lb.id) { q = await boxC(page.locator('#handles [data-h="end"][data-side="to"]')); await drag(q, await mkXY(Qn.id)); await clickSel('#band [data-act="trace-save"]'); await sleep(1800); }
+      d = await api(); ck('item 1b: ponta B arrastada (edição) encaixa na CTO', d.links.find(l => l.id === Lb.id).to_node_id === Qn.id, String(d.links.find(l => l.id === Lb.id).to_node_id));
+      ck('item 1b: sem escolha de porta (caixa sem splitter), não pergunta', (await page.locator('[data-form="ports"]').count()) === 0);
+      await shot('m01b-depois'); await resetView();
+    });
+    if (want(1)) await step('item 1c: CTO clicada na ponta solta (ou perto) cria a caixa na ponta', async () => {
+      await resetView(); const o = [+c1.lat - 0.0035, +c1.lng + 0.0035]; const P = await newCto('R4 c origem', o);
+      const ends = [[o[0] + 0.0012, o[1] + 0.0012], [o[0] - 0.0012, o[1] + 0.0014], [o[0] + 0.0002, o[1] + 0.0020]];
+      const Ls = []; for (let i = 0; i < 3; i++) Ls.push(await looseCable(P.id, ends[i], 'R4-C' + i)); await reload(); await centerOn([o[0], o[1] + 0.0012], 17.4); await shot('m01c-antes');
+      // em cima do "?", a ~22 px e a ~28 px da ponta (sobre a linha do cabo)
+      const offs = [0, 22, 28];
+      for (let i = 0; i < 3; i++) {
+        d = await api(); const n0 = cabos(d).length; const e = await llXY(ends[i]); const a = await llXY(o); const L = Math.hypot(e[0] - a[0], e[1] - a[1]); const k = offs[i] / L; const pt = [e[0] + (a[0] - e[0]) * k, e[1] + (a[1] - e[1]) * k];
+        await pickTool('ponto', 'cto'); await click(pt[0], pt[1]); await page.waitForSelector('[data-form="box"]'); const sub = await page.locator('[data-form="box"] .fsub').innerText();
+        ck('item 1c: clique a ' + offs[i] + ' px da ponta solta abre a caixa NA PONTA (sem sangria)', /ponta solta/.test(sub) && (await page.locator('#sang').count()) === 0, sub);
+        await page.fill('#name', 'R4 ponta ' + i); await clickSel('[data-act="form-save"]'); await sleep(2000); await esc();
+        d = await api(); const nb = d.nodes.find(n => n.name === 'R4 ponta ' + i); const l = d.links.find(x => x.id === Ls[i].id);
+        ck('item 1c: caixa criada na ponta e o cabo encaixado (sem dividir cabo)', !!nb && l.to_node_id === nb.id && cabos(d).length === n0, (nb ? nb.id : '-') + ' / ' + l.to_node_id + ' / ' + n0 + '→' + cabos(d).length);
+      }
+      // ambíguo: ~45 px da ponta, sobre o cabo → o formulário oferece "Encaixar como ponta" (padrão: sangria)
+      const e4 = [o[0] - 0.0004, o[1] - 0.0016]; const L4 = await looseCable(P.id, e4, 'R4-C3'); await reload(); await centerOn([o[0], o[1]], 17.4);
+      { const e = await llXY(e4), a = await llXY(o); const k = 45 / Math.hypot(e[0] - a[0], e[1] - a[1]); await pickTool('ponto', 'cto'); await click(e[0] + (a[0] - e[0]) * k, e[1] + (a[1] - e[1]) * k); }
+      await page.waitForSelector('[data-form="box"]'); const opts = await page.locator('#modo option').evaluateAll(os => os.map(o => o.value));
+      ck('item 1c: clique ambíguo (45 px) oferece "Encaixar como ponta" ou "Sangria"', opts.includes('ponta') && opts.includes('sangria'), opts.join(','));
+      await page.selectOption('#modo', 'ponta'); await sleep(200); await page.fill('#name', 'R4 ambigua'); await clickSel('[data-act="form-save"]'); await sleep(2000); await esc();
+      d = await api(); { const nb = d.nodes.find(n => n.name === 'R4 ambigua'); ck('item 1c: escolhida "ponta", a caixa fica na ponta solta', !!nb && d.links.find(x => x.id === L4.id).to_node_id === nb.id); }
+      // botão direito em cima do "?": o menu oferece caixa na ponta, não sangria
+      const L5 = await looseCable(P.id, [o[0] + 0.0010, o[1] - 0.0010], 'R4-C4'); await reload(); await centerOn([o[0], o[1]], 17.4); await pickTool('sel');
+      { const q = await boxC(page.locator('.loose[data-link="' + L5.id + '"]')); await page.mouse.move(q[0], q[1], { steps: 3 }); await page.mouse.down({ button: 'right' }); await sleep(60); await page.mouse.up({ button: 'right' }); await sleep(300); }
+      const mi = await page.locator('#menu [data-mi]').allInnerTexts();
+      ck('item 1c: botão direito no "?" oferece "CTO na ponta solta" e não sangria', mi.includes('CTO na ponta solta') && !mi.some(t => /Sangria/.test(t)), mi.join(' | '));
+      await shot('m01c-depois'); await esc(); await resetView();
+    });
+    if (want(2)) await step('item 2: duplo clique real', async () => {
+      await resetView(); await centerOn([+c1.lat, +c1.lng], 17); await pickTool('sel');
+      await dbl(...await mkXY(c1.id)); const open = await page.evaluate(() => !document.getElementById('dg-wrap').hidden);
+      ck('item 2a: duplo clique (2 cliques, 150 ms) na CTO abre o diagrama', open); await shot('m02a-diagrama');
+      if (open) { await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); }
+      d = await api(); const cb = linkByCode('CB-002'); const mid = await page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); let bi = 1, bl = -1; for (let i = 1; i < ln.length; i++) { const q = S.pw.haversine(ln[i - 1], ln[i]); if (q > bl) { bl = q; bi = i; } } return [(ln[bi - 1][0] + ln[bi][0]) / 2, (ln[bi - 1][1] + ln[bi][1]) / 2]; }, cb.id);
+      await resetView(); await centerOn(mid, 17.6); await dbl(...await llXY(mid));
+      const ed = await page.evaluate(() => { const e = window.MapaApp.state.edit; return e ? { id: e.id, n: e.pts.length } : null; });
+      ck('item 2b: duplo clique no cabo entra na edição de traçado', !!ed && ed.id === cb.id, JSON.stringify(ed));
+      if (ed) { const p2 = await llXY(mid); const pt = [p2[0], p2[1]]; const h = await page.locator('#handles .hd').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+        // o ponto do duplo clique na linha, longe das alças
+        const far = h.every(c => Math.hypot(c[0] - pt[0], c[1] - pt[1]) > 16) ? pt : [pt[0] + 0, pt[1]];
+        await dbl(...far); const n2 = await page.evaluate(() => window.MapaApp.state.edit ? window.MapaApp.state.edit.pts.length : -1);
+        ck('item 2c: em edição, duplo clique na linha cria um vértice', n2 === ed.n + 1, ed.n + ' → ' + n2); await shot('m02c-vertice'); }
+      await esc(); await resetView();
+    });
+    // ITENS
+    if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
+    ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));
+  } catch (e) { fail++; console.error('[FALHA] exceção', e.message); }
+  finally {
+    if (browser) await browser.close();
+    server.kill();
+    spawnSync('php', ['tests/map/scratch_db.php', 'down'], { cwd: root });
+    if (ses.sessionDir && /mapa_harness_/.test(ses.sessionDir)) fs.rmSync(ses.sessionDir, { recursive: true, force: true });
+    console.log('capturas: ' + SHOTS);
+    console.log(fail ? 'HOUVE FALHAS (' + fail + ')' : 'TUDO OK'); process.exit(fail ? 1 : 0);
+  }
+})();

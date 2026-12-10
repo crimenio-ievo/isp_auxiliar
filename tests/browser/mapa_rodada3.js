@@ -369,7 +369,7 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await page.keyboard.press('Enter'); await page.waitForTimeout(1800); d = await api(); const k8 = d.links.find(l => l.id === K8.id);
       ck('item 8: Enter grava: ponta A no mesmo DIO e porta, ponta B em Y, 1 ponto no traçado', k8.from_node_id === dio.id && k8.from_port_id === dp.id && k8.to_node_id === Y8.id && ((k8.path_json || {}).pontos || []).length === 1, JSON.stringify([k8.from_node_id, k8.from_port_id, k8.to_node_id, (k8.path_json || {}).pontos]));
       const fm = await page.locator('[data-form="ports"]').count(); const fsub = fm ? await page.locator('[data-form="ports"] .fsub').innerText() : '';
-      ck('item 8: caixa diferente: o painel pede a porta da ponta B', fm === 1 && /Ponta B agora em .*escolha a porta/.test(fsub), fsub);
+      ck('item 8: caixa diferente sem splitter (sem porta a escolher): não pergunta a porta (rodada 4)', fm === 0, fsub);
       await page.click('[data-act="form-cancel"]').catch(() => {});
       // Esc cancela sem gravar
       p = await toScr(await cableMid(K8.id)); await page.mouse.dblclick(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(300);
@@ -403,7 +403,7 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       d = await api(); const lb = d.links.find(l => l.id === Lb.id);
       ck('item 9: arrastar o "?" até a caixa existente encaixa a ponta', lb.to_node_id === Q9.id, String(lb.to_node_id));
       const fs = (await page.locator('[data-form="ports"]').count()) ? await page.locator('[data-form="ports"] .fsub').innerText() : '';
-      ck('item 9: depois de encaixar, o painel pede a porta', /Ponta B agora em/.test(fs), fs);
+      ck('item 9: caixa sem splitter (sem porta a escolher): não pergunta a porta (rodada 4)', fs === '', fs);
       await page.click('[data-act="form-cancel"]').catch(() => {});
       // um terceiro cabo solto: arrastar o "?" para o vazio só move a ponta
       const Lc = (await post('/links', { link_type: 'distribuicao', from_node_id: P9.id, fiber_count: '12', to_lat: String(base[0] + 0.0004), to_lng: String(base[1] - 0.0016) })).data.link; await reload();
