@@ -265,6 +265,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await shot('m05-depois');
       await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); await resetView();
     });
+    if (want(6)) await step('item 6: ímã ao soltar bloco', async () => {
+      await resetView(); const o = [+c1.lat - 0.0040, +c1.lng + 0.0040];
+      const X = (await post('/nos', { node_type: 'cto', name: 'R4 ima', lat: String(o[0]), lng: String(o[1]), attrs: JSON.stringify({ capacity: 8 }) })).data.node; await post('/nos', { node_type: 'splitter', name: 'Splitter 1x8', parent_node_id: X.id, attrs: JSON.stringify({ razao: '1x8' }), ligar_portas: '1' }); await reload();
+      await pickTool('sel'); await centerOn(o, 17.4); await dbl(...await mkXY(X.id)); await page.waitForSelector('#dg-wrap .blk'); await sleep(600);
+      await page.click('#dg-wrap [data-dg="full"]'); await sleep(300); await page.click('#dg-wrap [data-dg="fit"]'); await sleep(300); await shot('m06-antes');
+      const geo = () => page.evaluate(() => { const D = window.MapDiagram.state(); return { z: D.view.z, B: D.B.map(b => ({ key: b.key, x: b.x, y: b.y })) }; });
+      const flatOuts = async () => (await dgGeom()).paths.filter(p => (p.a.t === 'sp' && p.b.t === 'p') || (p.b.t === 'sp' && p.a.t === 'p')).map(p => flat(p.pts));
+      const g0 = await geo(); ck('item 6: diagrama aberto com saídas do splitter retas até as portas', (await flatOuts()).every(Boolean));
+      // arrasta o bloco de portas pelo cabeçalho: +60 px para a direita e ~7 px (mundo) para baixo → volta ao nível (linhas retas)
+      const head = page.locator('#dg-wrap .blk[data-blk="p:box"] .bh'); const h0 = await boxC(head); const z = g0.z;
+      await drag(h0, [h0[0] + 60, h0[1] + 7 * z]); await sleep(300);
+      const g1 = await geo(); const pb1 = g1.B.find(b => b.key === 'p:box'), pb0 = g0.B.find(b => b.key === 'p:box');
+      ck('item 6: diferença pequena (7 px) → portas encaixam no nível das saídas (linhas retas)', (await flatOuts()).every(Boolean) && Math.abs(pb1.y - pb0.y) < 0.6, JSON.stringify([pb0, pb1]));
+      ck('item 6: x na grade de 10 px', Math.abs(pb1.x / 10 - Math.round(pb1.x / 10)) < 1e-6, String(pb1.x));
+      ck('item 6: nenhum outro bloco se moveu', g1.B.filter(b => b.key !== 'p:box').every(b => { const a = g0.B.find(x => x.key === b.key); return a && a.x === b.x && a.y === b.y; }));
+      await shot('m06-ima');
+      // diferença grande (45 px): fica onde soltou, na grade, sem encaixe
+      const h1 = await boxC(head); await drag(h1, [h1[0], h1[1] + 45 * z]); await sleep(300);
+      const g2 = await geo(); const pb2 = g2.B.find(b => b.key === 'p:box');
+      ck('item 6: diferença grande → não encaixa; y e x na grade de 10 px', Math.abs(pb2.y - pb1.y) > 30 && pb2.y % 10 === 0 && pb2.x % 10 === 0 && !(await flatOuts()).every(Boolean), JSON.stringify(pb2));
+      ck('item 6: de novo, nenhum outro bloco se moveu', g2.B.filter(b => b.key !== 'p:box').every(b => { const a = g0.B.find(x => x.key === b.key); return a && a.x === b.x && a.y === b.y; }));
+      // splitter arrastado perto do nível da fibra que o alimenta também encaixa
+      await shot('m06-depois');
+      await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); await resetView();
+    });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
     ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));

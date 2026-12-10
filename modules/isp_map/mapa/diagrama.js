@@ -14,7 +14,7 @@
   const ABNT = [['verde', '#16a34a'], ['amarelo', '#facc15'], ['branco', '#ffffff'], ['azul', '#2563eb'], ['vermelho', '#dc2626'], ['violeta', '#7c3aed'], ['marrom', '#8b5a2b'], ['rosa', '#ec4899'], ['preto', '#111111'], ['cinza', '#9ca3af'], ['laranja', '#f97316'], ['aqua', '#22d3ee']];
   const LIGHT = ['amarelo', 'branco', 'aqua'];
   const BAL = ['1x2', '1x4', '1x8', '1x16', '1x32', '1x64'], UNB = ['1/99', '2/98', '5/95', '10/90', '15/85', '20/80', '25/75', '30/70', '35/65', '40/60', '45/55', '50/50'];
-  const BW = 230, HEAD = 52, ROW = 28, TH = 22, SW = 110, SPL_L = 60, SPL_R = 118, PLUG_GAP = 60;
+  const BW = 230, HEAD = 52, ROW = 28, TH = 22, SW = 110, SPL_L = 60, SPL_R = 118, PLUG_GAP = 60, GRID = 10, MAG = 12;
   let D = null;
 
   const css = `
@@ -262,6 +262,24 @@
     if (ep.t === 'f') { const b = B.find(x => x.key === 'c:' + ep.l); if (!b || b.x == null) return null; return [b.right ? b.x : b.x + BW, b.y + pinOff(b, ep)]; }
     if (ep.t === 'sp') { const b = B.find(x => x.key === ep.s); if (!b || b.x == null) return null; return [ep.r === 'in' ? b.x : b.x + SW, b.y + pinOff(b, ep)]; }
     const b = B.find(x => x.key === 'p:box'); if (!b || b.x == null) return null; const i = b.ports.findIndex(p => p.id === ep.p); return i < 0 ? null : [b.right ? b.x : b.x + BW, b.y + pinOff(b, ep)];
+  }
+  /**
+   * Rodada 4, item 6: ao soltar, o bloco fica na grade de 10 px; se um pino ligado dele ficar a até 12 px do nível do
+   * pino do outro lado (outro bloco), o bloco encaixa nesse nível (a linha fica reta). Só o bloco solto se move.
+   * rawY = topo do bloco onde o mouse soltou (sem a grade), para medir a diferença real.
+   */
+  function magnet(key, rawY) {
+    const B = blocks(); const b = B.find(x => x.key === key); if (!b) return; const lay = D.layout[key]; if (!lay) return;
+    const eps = b.kind === 'cable' ? Array.from({ length: b.rows }, (_, i) => ({ t: 'f', l: b.l.id, f: i + 1 })).filter(ep => !b.fy || b.fy[ep.f] != null)
+      : b.kind === 'spl' ? [{ t: 'sp', s: b.s.key, r: 'in', n: 1 }].concat(Array.from({ length: b.nOut }, (_, i) => ({ t: 'sp', s: b.s.key, r: 'out', n: i + 1 }))) : b.ports.map(p => ({ t: 'p', p: p.id }));
+    const keyOf = ep => ep.t === 'f' ? 'c:' + ep.l : (ep.t === 'sp' ? ep.s : 'p:box');
+    const targets = [];
+    eps.forEach(ep => { const c = connOf(ep); if (!c) return; const o = otherEnd(c, ep); if (keyOf(o) === key) return; const xy = pinXY(o, B); if (xy) targets.push([pinOff(b, ep), xy[1]]); });
+    // splitter conectorizado: a entrada encaixa na altura da porta dele (e a porta, na da entrada)
+    if (b.kind === 'spl' && b.s.plug) { const pb = B.find(x => x.key === 'p:box'); if (pb && pb.x != null) targets.push([b.h / 2, pb.y + pinOff(pb, { t: 'p', p: b.s.plug })]); }
+    if (b.kind === 'ports') D.splitters.filter(sp => sp.plug).forEach(sp => { const sb = B.find(x => x.key === sp.key); if (sb && sb.x != null) targets.push([pinOff(b, { t: 'p', p: sp.plug }), sb.y + sb.h / 2]); });
+    let best = null; targets.forEach(([off, ty]) => { const dy = ty - (rawY + off); if (Math.abs(dy) <= MAG && (best == null || Math.abs(dy) < Math.abs(best[0]))) best = [dy, ty - off]; });
+    if (best) lay[1] = Math.round(best[1] * 10) / 10;
   }
   /** Depois de soltar/criar um bloco: afasta de quem estiver embaixo e grava o lado dos pinos pela metade do diagrama. */
   function settle(key) {
@@ -610,12 +628,12 @@
     cv.onmousemove = e => {
       const d = D.drag; if (!d) return; const p = toWorld(e, cv);
       if (d.kind === 'pan') { D.view.x = d.ox + e.clientX - d.sx; D.view.y = d.oy + e.clientY - d.sy; cv.querySelector('.world').style.transform = `translate(${D.view.x}px,${D.view.y}px) scale(${D.view.z})`; return; }
-      if (d.kind === 'blk' && !D.ro) { const nx = Math.round(d.ox + p[0] - d.sx), ny = Math.round(d.oy + p[1] - d.sy); if (Math.abs(nx - d.ox) + Math.abs(ny - d.oy) < 3 && !d.moved) return; d.moved = true; D.layout[d.key] = d.key.startsWith('c:') ? [nx, ny, d.right ? 'r' : 'l'] : [nx, ny]; render(); return; }
+      if (d.kind === 'blk' && !D.ro) { const nx = Math.round((d.ox + p[0] - d.sx) / GRID) * GRID, ny = Math.round((d.oy + p[1] - d.sy) / GRID) * GRID; if (Math.abs(nx - d.ox) + Math.abs(ny - d.oy) < 3 && !d.moved) return; d.moved = true; D.layout[d.key] = d.key.startsWith('c:') ? [nx, ny, d.right ? 'r' : 'l'] : [nx, ny]; render(); return; }
       if (d.kind === 'wire') { d.to = p; render(); }
     };
     cv.onmouseup = e => {
       const d = D.drag; D.drag = null; if (!d) return;
-      if (d.kind === 'blk' && d.moved) { settle(d.key); return change('mover ' + blkName(d.key)); }
+      if (d.kind === 'blk' && d.moved) { magnet(d.key, d.oy + toWorld(e, cv)[1] - d.sy); settle(d.key); return change('mover ' + blkName(d.key)); }
       if (d.kind === 'wire') { const t = document.elementFromPoint(e.clientX, e.clientY); const pin = t && t.closest ? t.closest('[data-pin]') : null; if (pin) connect(d.ep, JSON.parse(pin.dataset.pin)); else render(); }
     };
     cv.oncontextmenu = e => { e.preventDefault();
