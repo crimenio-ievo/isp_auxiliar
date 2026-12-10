@@ -53,6 +53,7 @@
   .dgbox .hint{position:absolute;left:12px;top:10px;max-width:72%;padding:6px 10px;border-radius:6px;font-size:12px;background:#fff;color:#5f6672;border:1px solid #e2e5ea;z-index:6}
   .dgbox .ro{position:absolute;left:12px;top:10px;padding:7px 12px;border-radius:8px;font-size:12.5px;font-weight:600;background:#fff4cc;color:#5f4300;border:1px solid #f3c969;z-index:6}
   .dgbox .zm{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:4px;padding:4px;border-radius:8px;background:#fff;border:1px solid #e2e5ea;z-index:6}
+  .dgbox .ur{position:absolute;left:12px;bottom:12px;display:flex;gap:4px;padding:4px;border-radius:8px;background:#fff;border:1px solid #e2e5ea;z-index:6}.dgbox .ur button{width:34px;height:30px;border:0;border-radius:6px;background:transparent;font-size:18px;cursor:pointer}.dgbox .ur button:hover:not(:disabled){background:#e2f3e8}.dgbox .ur button:disabled{opacity:.35;cursor:default}
   .dgbox .zm button{min-width:30px;height:30px;border:0;border-radius:6px;background:transparent;font-size:16px;cursor:pointer}.dgbox .zm span{min-width:40px;text-align:center;font-size:12px;color:#5f6672}
   .dgbox aside{width:290px;flex-shrink:0;overflow:auto;padding:16px;border-left:1px solid #e2e5ea}
   .dgbox aside .k{font-size:11px;font-weight:700;letter-spacing:.06em;color:#5f6672}
@@ -77,13 +78,13 @@
   function open(o) {
     if (!document.getElementById('dg-css')) { const st = document.createElement('style'); st.id = 'dg-css'; st.textContent = css; document.head.appendChild(st); }
     D = { o: o, box: o.box, data: o.data, api: o.api, csrf: o.csrf, canEdit: !!o.canEdit, ro: !o.canEdit, roMsg: o.canEdit ? '' : 'Perfil técnico: diagrama só para consulta.', token: null, rev: 0,
-      layout: {}, splitters: [], conns: [], cablePorts: [], dirty: false, saved: false, changed: false, sel: null, tool: 'sel', newRazao: '1x8', view: { x: 40, y: 50, z: 0.8 }, drag: null, menu: null, tab: 'editor', full: false, seq: 1, ask: null };
+      layout: {}, splitters: [], conns: [], cablePorts: [], dirty: false, saved: false, changed: false, sel: null, tool: 'sel', newRazao: '1x8', view: { x: 40, y: 50, z: 0.8 }, drag: null, menu: null, tab: 'editor', full: false, seq: 1, ask: null, undoS: [], redoS: [], snap: null, base: null };
     const w = document.getElementById('dg-wrap'); w.hidden = false;
     w.innerHTML = '<div class="dgbox"><header><b>Diagrama · carregando…</b></header></div>';
     fetchJson('GET', '/diagrama?caixa=' + o.box.id).then(r => {
       if (!r.ok) { close(true); return o.toast(r.message || 'Não foi possível abrir o diagrama.', true); }
       D.rev = r.data.revision; D.saved = r.data.revision > 0; D.layout = r.data.layout || {};
-      buildFromData();
+      buildFromData(); resetHistory(true);
       const afterLock = () => {
         if (!D.ro && r.data.draft) { D.ask = { kind: 'draft', when: r.data.draft.saved_at, payload: r.data.draft.payload, base: r.data.draft.base_revision }; }
         render(); fitView();
@@ -127,7 +128,20 @@
     D.conns = (p.conns || []).map(c => ({ a: c.a, b: c.b, splice: c.splice, cord: c.a.t !== 'f' && c.b.t !== 'f' })); D.cablePorts = p.cable_ports || [];
     D.splitters.forEach(s => { const m = /^s:new(\d+)$/.exec(s.key); if (m) D.seq = Math.max(D.seq, +m[1] + 1); });
   }
-  function change() { D.dirty = true; D.changed = true; clearTimeout(D.draftT); if (!D.ro) D.draftT = setTimeout(saveDraft, 1500); render(); }
+  /* Desfazer/refazer local (antes de salvar): fotografia do estado editável depois de cada ação. */
+  const snapOf = () => JSON.stringify({ splitters: D.splitters.map(s => ({ key: s.key, id: s.id, razao: s.razao, code: s.code })), conns: D.conns, cablePorts: D.cablePorts, layout: D.layout, seq: D.seq });
+  function resetHistory(clean) { D.undoS = []; D.redoS = []; D.snap = snapOf(); if (clean) D.base = D.snap; }
+  function restore(js) { const o = JSON.parse(js); D.splitters = o.splitters; D.conns = o.conns; D.cablePorts = o.cablePorts; D.layout = o.layout; D.seq = o.seq; D.snap = js; D.sel = null; D.menu = null; }
+  function change(label) {
+    const now = snapOf(); if (D.snap != null && now !== D.snap) { D.undoS.push({ s: D.snap, label: label || 'alteração' }); if (D.undoS.length > 200) D.undoS.shift(); D.redoS = []; }
+    D.snap = now; afterEdit();
+  }
+  function afterEdit() { D.dirty = D.base == null || D.snap !== D.base; D.changed = true; clearTimeout(D.draftT); if (!D.ro && D.dirty) D.draftT = setTimeout(saveDraft, 1500); render(); }
+  function undoLocal(redo) {
+    if (D.ro) return; const from = redo ? D.redoS : D.undoS, to = redo ? D.undoS : D.redoS; const it = from.pop(); if (!it) return;
+    to.push({ s: D.snap, label: it.label }); restore(it.s); D.o.toast((redo ? 'Refeito: ' : 'Desfeito: ') + it.label, false); afterEdit();
+    if (!D.dirty && D.draftAt) { fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); D.draftAt = null; }
+  }
   function saveDraft() { if (D.ro || !D.dirty) return; const DD = D; D.draftP = fetchJson('POST', '/diagrama/rascunho', { caixa: D.box.id, base_revision: D.rev, payload: JSON.stringify(payload()) }).then(r => { if (r.ok && D === DD) { D.draftAt = r.data.saved_at; renderHead(); } }); }
 
   /* ================= geometria ================= */
@@ -363,6 +377,7 @@
       if (!D.ro) html += `<nav aria-label="Ferramentas do diagrama">${[['sel', 'Selecionar', 'M5 3l13 8-6 1.5L9 19z'], ['spl', 'Splitter', 'M3 12L17 5v14z M17 8h4M17 16h4'], ['rm', 'Remover', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13']].map(t => `<button class="${D.tool === t[0] ? 'on' : ''}" data-dg="tool-${t[0]}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="${t[2]}"/></svg>${t[1]}</button>`).join('')}<hr><button data-dg="reorg" title="Volta à disposição automática"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="14" y="13" width="7" height="7" rx="1"/></svg>Reorganizar</button></nav>`;
       html += `<div class="cv" tabindex="0"><div class="world" style="transform:translate(${D.view.x}px,${D.view.y}px) scale(${D.view.z})">${drawLines(B)}${B.map(b => drawBlock(b)).join('')}${drawPins(B)}</div>`;
       html += D.ro ? `<div class="ro">${esc(D.roMsg || 'Só leitura.')}</div>` : `<div class="hint">${esc(D.tool === 'spl' ? 'Clique no diagrama para posicionar um splitter ' + D.newRazao + ' (escolha a razão no painel).' : D.tool === 'rm' ? 'Clique numa ligação ou num splitter para remover.' : 'Arraste de um pino a outro para ligar. Botão direito no marcador troca o tipo de emenda.')}</div>`;
+      if (!D.ro) { const u = D.undoS[D.undoS.length - 1], rd = D.redoS[D.redoS.length - 1]; html += `<div class="ur"><button data-dg="undo"${u ? '' : ' disabled'} title="${esc(u ? 'Desfazer: ' + u.label + ' (Ctrl+Z)' : 'Nada para desfazer')}" aria-label="Desfazer">↶</button><button data-dg="redo"${rd ? '' : ' disabled'} title="${esc(rd ? 'Refazer: ' + rd.label + ' (Ctrl+Y)' : 'Nada para refazer')}" aria-label="Refazer">↷</button></div>`; }
       html += `<div class="zm"><button data-dg="z-">−</button><span>${Math.round(D.view.z * 100)}%</span><button data-dg="z+">+</button><button data-dg="fit" style="font-size:12px;font-weight:600;padding:0 8px">Enquadrar</button></div>`;
       if (D.menu) html += drawMenu();
       html += '</div>' + aside(B);
@@ -422,6 +437,7 @@
     let rows = ''; for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const col = ABNT[(f - 1) % 12]; const p = pinPower(ep); rows += `<div class="rw" style="${f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">F${f} ${col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db">${c || p != null ? fmt(p) : ''}</span></div>`; }
     return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px;border-color:${sel ? '#127a5b' : (R ? R.color : '#c9ced6')}"><div class="bh">${b.dir === 'in' ? '<span title="Sinal calculado chega por este cabo">CHEGA</span>' : (b.dir === 'out' ? '<span title="Sinal calculado sai por este cabo">SAI</span>' : '<span class="und" title="Sentido do sinal não determinado (sem caminho até uma PON com Tx)">?</span>')}<b>${esc(l.code || 'cabo')}</b><div>${esc((l.fiber_count || 1) + 'FO · ' + (b.dir === 'in' ? 'de ' : (b.dir === 'out' ? 'para ' : '↔ ')) + far)}</div></div>${rows}</div>`;
   }
+  function blkName(key) { if (key.startsWith('c:')) { const l = D.cables.find(x => 'c:' + x.id === key); return l ? l.code || 'cabo' : 'cabo'; } if (key.startsWith('s:')) { const sp = D.splitters.find(x => x.key === key); return sp ? sp.code : 'splitter'; } return 'portas'; }
   function farName(l) { const boxSet = [D.box.id].concat(splKids().map(s => s.id)); const side = boxSet.indexOf(l.from_node_id) >= 0 ? 'to' : 'from'; const nid = l[side + '_node_id']; if (nid == null) return 'ponta solta'; let n = N(nid), g = 0; while (n && n.node_type === 'splitter' && n.parent_node_id != null && g++ < 3) n = N(n.parent_node_id); return n ? (n.code || n.name) : '?'; }
   function drawPins(B) {
     let s = '';
@@ -492,18 +508,18 @@
     w.onclick = e => { const b = e.target.closest('[data-dg]'); if (b && !b.disabled) act(b.dataset.dg); };
     w.onchange = e => { const t = e.target; const k = t.dataset.dgc; if (!k) return;
       if (k === 'newrazao') { D.newRazao = t.value; return; }
-      if (k === 'splice') { D.conns[D.sel.i].splice = t.value; return change(); }
-      if (k === 'razao') { const s = D.splitters.find(x => x.key === D.sel.key); s.razao = t.value; const max = outsOf(t.value); D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > max)); if (!/^1x/.test(t.value)) D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > 2)); return change(); } };
+      if (k === 'splice') { D.conns[D.sel.i].splice = t.value; return change('trocar emenda'); }
+      if (k === 'razao') { const s = D.splitters.find(x => x.key === D.sel.key); s.razao = t.value; const max = outsOf(t.value); D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > max)); if (!/^1x/.test(t.value)) D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > 2)); return change('razão de ' + s.code + ' → ' + t.value); } };
     if (!cv) return;
     cv.onmousedown = e => {
-      if (e.button !== 0 || e.target.closest('.zm, .menu, .hint, .ro')) return; D.menu = null; const p = toWorld(e, cv);
+      if (e.button !== 0 || e.target.closest('.zm, .ur, .menu, .hint, .ro')) return; D.menu = null; const p = toWorld(e, cv);
       const pin = e.target.closest('[data-pin]');
       if (pin && !D.ro) { e.preventDefault(); const ep = JSON.parse(pin.dataset.pin); D.drag = { kind: 'wire', ep: ep, from: pinXY(ep, D.B), to: null }; return; }
-      const mk = e.target.closest('[data-mk]'); if (mk) { const i = +mk.dataset.mk; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change(); } D.sel = { k: 'c', i: i }; return render(); }
-      const ln = e.target.closest('[data-ln]'); if (ln) { const i = +ln.dataset.ln; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change(); } D.sel = { k: 'c', i: i }; return render(); }
+      const mk = e.target.closest('[data-mk]'); if (mk) { const i = +mk.dataset.mk; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change('excluir ligação'); } D.sel = { k: 'c', i: i }; return render(); }
+      const ln = e.target.closest('[data-ln]'); if (ln) { const i = +ln.dataset.ln; if (D.tool === 'rm' && !D.ro) { D.conns.splice(i, 1); D.sel = null; return change('excluir ligação'); } D.sel = { k: 'c', i: i }; return render(); }
       const bl = e.target.closest('[data-blk]');
       if (bl) { const key = bl.dataset.blk; if (D.tool === 'rm' && !D.ro && key.startsWith('s:')) return removeSplitter(key); D.sel = { k: 'b', key: key }; const b = D.B.find(x => x.key === key); D.drag = { kind: 'blk', key: key, sx: p[0], sy: p[1], ox: b.x, oy: b.y, right: b.right, moved: false }; return render(); }
-      if (D.tool === 'spl' && !D.ro) { const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: D.newRazao, code: 'SP novo' }); D.layout[key] = [Math.round(p[0]), Math.round(p[1])]; settle(key); D.sel = { k: 'b', key: key }; D.tool = 'sel'; return change(); }
+      if (D.tool === 'spl' && !D.ro) { const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: D.newRazao, code: 'SP novo' }); D.layout[key] = [Math.round(p[0]), Math.round(p[1])]; settle(key); D.sel = { k: 'b', key: key }; D.tool = 'sel'; return change('inserir splitter ' + D.newRazao); }
       D.sel = null; D.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: D.view.x, oy: D.view.y }; render();
     };
     cv.onmousemove = e => {
@@ -514,7 +530,7 @@
     };
     cv.onmouseup = e => {
       const d = D.drag; D.drag = null; if (!d) return;
-      if (d.kind === 'blk' && d.moved) { settle(d.key); return change(); }
+      if (d.kind === 'blk' && d.moved) { settle(d.key); return change('mover ' + blkName(d.key)); }
       if (d.kind === 'wire') { const t = document.elementFromPoint(e.clientX, e.clientY); const pin = t && t.closest ? t.closest('[data-pin]') : null; if (pin) connect(d.ep, JSON.parse(pin.dataset.pin)); else render(); }
     };
     cv.oncontextmenu = e => { e.preventDefault(); const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]');
@@ -532,7 +548,7 @@
     // fibra ligada à porta substitui o "fibra a definir" do mapa para aquele cabo
     [[a, b], [b, a]].forEach(([f, p]) => { if (f.t === 'f') D.cablePorts = D.cablePorts.filter(cp => cp.l !== f.l); });
     // aviso (não bloqueio): duas fontes chegando no mesmo splitter/porta pelo sentido calculado
-    D.conns.push({ a: a, b: b, splice: cord ? 'conector' : 'fusao', cord: cord }); D.sel = { k: 'c', i: D.conns.length - 1 }; change();
+    D.conns.push({ a: a, b: b, splice: cord ? 'conector' : 'fusao', cord: cord }); D.sel = { k: 'c', i: D.conns.length - 1 }; change('ligar ' + shortLabel(a)[0] + ' ↔ ' + shortLabel(b)[0]);
   }
   /** Fibras com o mesmo número livres nos dois cabos (para "Passar fibras livres … (passante)"). */
   function passPairs(a, b) { const n = Math.min(Math.max(1, a.fiber_count || 1), Math.max(1, b.fiber_count || 1)); const out = []; for (let f = 1; f <= n; f++) { const ea = { t: 'f', l: a.id, f: f }, eb = { t: 'f', l: b.id, f: f }; if (!connOf(ea) && !connOf(eb)) out.push(f); } return out; }
@@ -540,9 +556,9 @@
     const a = D.cables.find(x => x.id === aId), b = D.cables.find(x => x.id === bId); if (!a || !b) return render();
     const fs = passPairs(a, b); if (!fs.length) { D.o.toast('Nenhuma fibra livre com o mesmo número nos dois cabos.', true); return render(); }
     fs.forEach(f => D.conns.push({ a: { t: 'f', l: a.id, f: f }, b: { t: 'f', l: b.id, f: f }, splice: 'passante', cord: false }));
-    D.o.toast(fs.length + ' fibra(s) de ' + (a.code || 'cabo') + ' passam para ' + (b.code || 'cabo') + ' (passante).', false); change();
+    D.o.toast(fs.length + ' fibra(s) de ' + (a.code || 'cabo') + ' passam para ' + (b.code || 'cabo') + ' (passante). Ctrl+Z desfaz.', false); change('passar ' + fs.length + ' fibra(s) de ' + (a.code || 'cabo') + ' para ' + (b.code || 'cabo'));
   }
-  function removeSplitter(key) { D.splitters = D.splitters.filter(s => s.key !== key); D.conns = D.conns.filter(c => ![c.a, c.b].some(e => e.t === 'sp' && e.s === key)); D.cablePorts = D.cablePorts.filter(cp => !(cp.end.t === 'sp' && cp.end.s === key)); delete D.layout[key]; D.sel = null; change(); }
+  function removeSplitter(key) { const sp0 = D.splitters.find(s => s.key === key); const lbl = 'remover ' + (sp0 ? sp0.code : 'splitter'); D.splitters = D.splitters.filter(s => s.key !== key); D.conns = D.conns.filter(c => ![c.a, c.b].some(e => e.t === 'sp' && e.s === key)); D.cablePorts = D.cablePorts.filter(cp => !(cp.end.t === 'sp' && cp.end.s === key)); delete D.layout[key]; D.sel = null; change(lbl); }
   function fitView() {
     const cv = document.querySelector('#dg-wrap .cv'); if (!cv || !D.B || !D.B.length) return; const r = cv.getBoundingClientRect();
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; D.B.forEach(b => { const r = obst(b); x0 = Math.min(x0, r.x - 30); y0 = Math.min(y0, r.y - 20); x1 = Math.max(x1, r.x + r.w + 30); y1 = Math.max(y1, r.y + r.h + 20); });
@@ -555,18 +571,19 @@
     if (a === 'tab-editor') { D.tab = 'editor'; return render(); } if (a === 'tab-plan') { D.tab = 'plan'; return render(); }
     if (a === 'print') return window.print();
     if (a.indexOf('tool-') === 0) { D.tool = a.slice(5); D.sel = null; return render(); }
-    if (a === 'reorg') { D.layout = {}; change(); return setTimeout(fitView, 30); }
+    if (a === 'reorg') { D.layout = {}; change('reorganizar'); return setTimeout(fitView, 30); }
     if (a === 'z+' || a === 'z-') { D.view.z = Math.max(0.25, Math.min(2.5, D.view.z * (a === 'z+' ? 1.2 : 1 / 1.2))); return render(); }
     if (a === 'fit') return fitView();
-    if (a === 'flip') { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b) return render(); D.layout[b.key] = [b.x, b.y, b.right ? 'l' : 'r']; return change(); }
+    if (a === 'flip') { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b) return render(); D.layout[b.key] = [b.x, b.y, b.right ? 'l' : 'r']; return change('inverter lado de ' + blkName(b.key)); }
     if (a.indexOf('pass-') === 0) { const b = (D.B || []).find(x => x.key === (D.menu || {}).blk); D.menu = null; if (!b || b.kind !== 'cable') return render(); return passThrough(b.l.id, +a.slice(5)); }
-    if (a.indexOf('sp-') === 0) { D.conns[D.menu.i].splice = a.slice(3); D.menu = null; return change(); }
-    if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(); }
+    if (a.indexOf('sp-') === 0) { D.conns[D.menu.i].splice = a.slice(3); D.menu = null; return change('trocar emenda'); }
+    if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; const c = D.conns[i]; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(c ? 'excluir ' + shortLabel(c.a)[0] + ' ↔ ' + shortLabel(c.b)[0] : 'excluir ligação'); }
+    if (a === 'undo' || a === 'redo') return undoLocal(a === 'redo');
     if (a === 'del-spl') return removeSplitter(D.sel.key);
-    if (a === 'draft-keep') { loadPayload(D.ask.payload); if (D.ask.base !== D.rev) D.o.toast('O diagrama publicado mudou depois deste rascunho: confira antes de salvar.', true); D.ask = null; D.dirty = true; render(); return setTimeout(fitView, 30); }
+    if (a === 'draft-keep') { loadPayload(D.ask.payload); D.undoS = []; D.redoS = []; D.snap = snapOf(); if (D.ask.base !== D.rev) D.o.toast('O diagrama publicado mudou depois deste rascunho: confira antes de salvar.', true); D.ask = null; D.dirty = true; render(); return setTimeout(fitView, 30); }
     if (a === 'draft-drop') { D.ask = null; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); return render(); }
     if (a === 'ask-save') { const then = D.ask.then; D.ask = null; return save(then); }
-    if (a === 'ask-drop') { const then = D.ask.then; D.ask = null; D.dirty = false; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); buildFromData(); return then(); }
+    if (a === 'ask-drop') { const then = D.ask.then; D.ask = null; D.dirty = false; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); buildFromData(); resetHistory(true); return then(); }
     if (a === 'ask-cont') { D.ask = null; return render(); }
   }
   function askClose(then) { if (D.dirty && !D.ro) { D.ask = { kind: 'close', then: then }; return render(); } then(); }
@@ -578,7 +595,7 @@
       if (!r.ok) { D.o.toast(r.message || 'Não foi possível salvar.', true); if (r.lost) { D.ro = true; D.roMsg = r.message; render(); } return; }
       D.rev = r.data.revision; D.dirty = false; D.changed = true; clearTimeout(D.draftT);
       // novas chaves (splitters criados) passam a ser ids do banco
-      return fetch(D.api, { credentials: 'same-origin' }).then(x => x.json()).then(j => { D.data = j.data; if (window.MapPower) D.o.power = window.MapPower.build(j.data); const keys = r.data.keys || {}; Object.keys(keys).forEach(k => { if (D.layout[k] && !D.layout['s:' + keys[k]]) D.layout['s:' + keys[k]] = D.layout[k]; }); D.box = D.data.nodes.find(n => n.id === D.box.id) || D.box; buildFromData(); D.o.toast('Diagrama salvo: ' + r.data.resumo + '.', false, true); render(); if (then) then(); });
+      return fetch(D.api, { credentials: 'same-origin' }).then(x => x.json()).then(j => { D.data = j.data; if (window.MapPower) D.o.power = window.MapPower.build(j.data); const keys = r.data.keys || {}; Object.keys(keys).forEach(k => { if (D.layout[k] && !D.layout['s:' + keys[k]]) D.layout['s:' + keys[k]] = D.layout[k]; }); D.box = D.data.nodes.find(n => n.id === D.box.id) || D.box; buildFromData(); resetHistory(true); D.o.toast('Diagrama salvo: ' + r.data.resumo + '.', false, true); render(); if (then) then(); });
     });
   }
   function close(silent) {
@@ -593,6 +610,7 @@
     if (e.key === 'Escape') { e.stopPropagation(); if (D.ask) { D.ask = null; return render(); } if (D.menu || D.tool !== 'sel') { D.menu = null; D.tool = 'sel'; return render(); } if (D.full) return act('full'); return act('close'); }
     if (!inField && (e.key === 'Delete' || e.key === 'Backspace') && D.sel && !D.ro) { e.preventDefault(); if (D.sel.k === 'c') return act('del-conn'); if (D.sel.k === 'b' && D.sel.key.startsWith('s:')) return removeSplitter(D.sel.key); }
     if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    if (!inField && !D.ask && (e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); e.stopPropagation(); undoLocal(e.key === 'y' || e.key === 'Y' || e.shiftKey); }
   }
   function onUnload(e) { if (D && D.dirty && !D.ro) { saveDraft(); e.preventDefault(); e.returnValue = ''; } }
 

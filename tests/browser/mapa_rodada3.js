@@ -128,7 +128,20 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       await page.click('#dg-wrap .menu [data-dg="pass-' + K2.id + '"]'); await page.waitForTimeout(250);
       const s = await st(); const np = s.conns.filter(c => c.splice === 'passante').length;
       ck('item 1: "Passar fibras livres" liga 10 pares número com número (F3 e F5 ocupadas ficam de fora)', np === 10 && hasConn(s, { t: 'f', l: K1.id, f: 1 }, { t: 'f', l: K2.id, f: 1 }) && !hasConn(s, { t: 'f', l: K1.id, f: 3 }, { t: 'f', l: K2.id, f: 3 }) && !hasConn(s, { t: 'f', l: K1.id, f: 5 }, { t: 'f', l: K2.id, f: 5 }), String(np));
-      await shot('d02-passar-fibras'); await saveDiagram(); await closeDiagram('ask-save'); d = await api();
+      await shot('d02-passar-fibras');
+      // item 7: desfazer/refazer local, por ação, com rótulo no tooltip
+      const tip = await page.getAttribute('#dg-wrap [data-dg="undo"]', 'title');
+      ck('item 7: botão Desfazer diz o que será desfeito', /^Desfazer: passar 10 fibra/.test(tip || ''), String(tip));
+      await page.keyboard.press('Control+z'); await page.waitForTimeout(200); let s7 = await st();
+      ck('item 7: Ctrl+Z desfaz "Passar fibras livres" (só a fusão F3↔F5 fica)', s7.conns.length === 1 && hasConn(s7, { t: 'f', l: K1.id, f: 3 }, { t: 'f', l: K2.id, f: 5 }), String(s7.conns.length));
+      await page.keyboard.press('Control+z'); await page.waitForTimeout(200); s7 = await st();
+      ck('item 7: segundo Ctrl+Z desfaz a fusão e o diagrama volta a "sem alterações"', s7.conns.length === 0 && !s7.dirty, s7.conns.length + ' ' + s7.dirty);
+      await page.keyboard.press('Control+y'); await page.waitForTimeout(200); await page.keyboard.press('Control+Shift+z'); await page.waitForTimeout(200); s7 = await st();
+      ck('item 7: Ctrl+Y e Ctrl+Shift+Z refazem as duas ações', s7.conns.length === 11 && s7.dirty, String(s7.conns.length));
+      await page.click('#dg-wrap [data-dg="undo"]'); await page.waitForTimeout(200); s7 = await st(); const rt = await page.getAttribute('#dg-wrap [data-dg="redo"]', 'title');
+      ck('item 7: botões ↶/↷ no canto do diagrama (Refazer diz o quê)', s7.conns.length === 1 && /^Refazer: passar/.test(rt || ''), s7.conns.length + ' · ' + rt);
+      await page.click('#dg-wrap [data-dg="redo"]'); await page.waitForTimeout(200);
+      await saveDiagram(); await closeDiagram('ask-save'); d = await api();
       ck('item 1: passantes salvas', (d.fiber_connections || []).filter(fc => fc.box_node_id === Q.id && fc.splice === 'passante').length === 10);
     });
 
