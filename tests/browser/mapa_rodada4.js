@@ -153,6 +153,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         await dbl(...far); const n2 = await page.evaluate(() => window.MapaApp.state.edit ? window.MapaApp.state.edit.pts.length : -1);
         ck('item 2c: em edição, duplo clique na linha cria um vértice', n2 === ed.n + 1, ed.n + ' → ' + n2); await shot('m02c-vertice'); }
       await esc(); await resetView();
+      // fibra: origem, uma dobra e duplo clique no vazio termina com ponta solta; duplo clique no destino liga nele
+      await centerOn([+c1.lat - 0.0008, +c1.lng + 0.0010], 17); await pickTool('lig', 'fibra'); await click(...await mkXY(c1.id));
+      const b1 = await llXY([+c1.lat - 0.0006, +c1.lng + 0.0012]); await click(...b1); const b2 = await llXY([+c1.lat - 0.0012, +c1.lng + 0.0016]); await dbl(...b2);
+      const fsub = (await page.locator('[data-form="cable"]').count()) ? await page.locator('[data-form="cable"] .fsub').innerText() : '';
+      const np = await page.evaluate(() => window.MapaApp.state.form ? window.MapaApp.state.form.pts.length : -1);
+      ck('item 2: fibra: duplo clique real no vazio termina com ponta solta (1 dobra, sem ponto duplicado)', /ponta solta \(pendente\)/.test(fsub) && np === 1, fsub + ' / ' + np);
+      await esc(); await resetView(); await centerOn([+c1.lat - 0.0008, +c1.lng + 0.0010], 17);
+      const Z = await newCto('R4 dbl destino', [+c1.lat - 0.0012, +c1.lng + 0.0016]); await reload();
+      await pickTool('lig', 'fibra'); await click(...await mkXY(c1.id)); await dbl(...await mkXY(Z.id));
+      const f2 = (await page.locator('[data-form="cable"]').count()) ? await page.locator('[data-form="cable"] .fsub').innerText() : '';
+      ck('item 2: fibra: duplo clique no marcador de destino liga nele (não começa outro cabo)', new RegExp('→ ' + Z.code).test(f2), f2);
+      await shot('m02-fibra-dbl'); await esc(); await resetView();
     });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));

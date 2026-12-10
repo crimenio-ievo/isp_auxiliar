@@ -374,9 +374,16 @@
   const vp = $('#vp');
   function evXY(e) { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   const toolNow = () => canEdit() || S.tool === 'area' ? S.tool : 'sel';
+  /* Rodada 4, item 2: duplo clique detectado aqui (tempo e posição do mousedown), não pelo evento nativo "dblclick". O 1º clique
+   * já redesenha marcadores/linhas (foco, painel); o elemento sob o cursor é trocado entre os cliques e o navegador deixa de
+   * disparar click/dblclick (com um usuário real, ~150 ms entre os cliques; o teste antigo com dblclick instantâneo não pegava). */
+  const DBL_MS = 450, DBL_PX = 8; let lastDown = null;
   vp.addEventListener('mousedown', e => {
     if (e.button !== 0) return; hideMenu(); if (S.fly) { S.fly = null; renderTools(); }
     const [x, y] = evXY(e); vp.focus({ preventScroll: true });
+    const now = performance.now(); const isDbl = !!lastDown && now - lastDown.t < DBL_MS && Math.hypot(x - lastDown.x, y - lastDown.y) < DBL_PX;
+    lastDown = isDbl ? null : { t: now, x: x, y: y };
+    if (isDbl && !e.target.closest('.hd')) { e.preventDefault(); S.drag = null; return dblAt(e, x, y); }
     const hd = e.target.closest('.hd');
     if (hd) { e.preventDefault(); return handleDown(hd, x, y); }
     { const tl = toolNow(); if (tl === 'fibra' || tl === 'ethernet' || tl === 'radio') { const h = e.target.closest('[data-node],[data-nl]') || null; const hn = h ? N(+(h.dataset.node || h.dataset.nl)) : nodeHit(x, y); if (hn) { e.preventDefault(); return markerDown(hn.id, x, y, e); } } }
@@ -411,8 +418,7 @@
     if (d.kind === 'res') { if (d.moved) post('/reservas/editar', { id: d.r.id, t: d.r.t.toFixed(10), revision: d.r.revision }, 'Reserva movida'); else { setFocus({ k: 'l', id: d.l.id }, true); if (canEdit()) openForm({ kind: 'res', lid: d.l.id, rid: d.r.id, m: String(d.r.meters), label: d.r.label || '' }); } }
   });
   vp.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = evXY(e); setZoomAt(zoomLevel() + (e.deltaY < 0 ? 0.25 : -0.25), x, y); }, { passive: false });
-  vp.addEventListener('dblclick', e => {
-    const [x, y] = evXY(e);
+  function dblAt(e, x, y) {
     // rodada 3, item 8: em edição, duplo clique na linha do cabo cria um ponto (já arrastável); fora dela, duplo clique no cabo entra em edição
     if (S.edit && S.edit.kind === 'trace') { const le = e.target.closest('[data-link]'); if (le && +le.dataset.link === S.edit.id && !e.target.closest('.hd')) addVertex(x, y); return; }
     { const mk = e.target.closest('[data-node],[data-nl]'); if (mk) { const n = N(mk.dataset.node || mk.dataset.nl); if (isBox(n) && S.tool === 'sel') openDiagram(n.id); return; } }
@@ -421,11 +427,12 @@
     if (S.tool === 'fibra' && canEdit()) {
       const ll = unscr(x, y);
       if (S.form && S.form.kind === 'cable') return; // o 1º clique já ligou num marcador (ímã): o 2º clique não começa outro cabo
+      if (e.target.closest('[data-node],[data-nl]') || nodeHit(x, y)) return; // duplo clique num marcador = um clique (origem ou destino)
       if (!S.draw) { S.draw = { mode: 'fibra', from: null, fromXY: ll, pts: [], cursor: ll }; renderMap(); return; }
       const pts = S.draw.pts.slice(); while (pts.length && dist(scr(pts[pts.length - 1]), [x, y]) < 10) pts.pop();
       openCableForm(S.draw.from, null, pts, ll, 'fibra', S.draw.fromXY);
     }
-  });
+  }
   vp.addEventListener('contextmenu', e => {
     e.preventDefault(); const [x, y] = evXY(e);
     const hd = e.target.closest('.hd'); if (hd && hd.dataset.h === 'vtx') { S.edit.pts.splice(+hd.dataset.i, 1); renderMap(); return; }
