@@ -288,7 +288,7 @@
       ethernet: d ? 'De ' + from + ' · ' + dist + ' · clique no site de destino · Esc cancela' : 'Ethernet · clique no site de origem',
       radio: d ? 'De ' + from + ' · clique no site do rádio B · Esc cancela' : 'Enlace de rádio · clique no site do rádio A', pop: 'POP · clique no mapa · Esc volta', tower: 'Torre · clique no mapa ou sobre um POP (fica dentro dele) · Esc volta',
       area: 'Área · clique para marcar os cantos · duplo clique fecha e mostra tudo dentro · Backspace desfaz · Esc cancela' };
-    if (S.edit && S.edit.kind === 'trace') txt = 'Editando ' + lcode(Lk(S.edit.id)) + ' · arraste os pontos ▫ · “+” cria dobra · botão direito remove ponto · arraste A/B para outra caixa (ou para o vazio: ponta solta) · Enter ou “Concluir” grava · Esc cancela';
+    if (S.edit && S.edit.kind === 'trace') txt = 'Editando ' + lcode(Lk(S.edit.id)) + ' · arraste os pontos ▫ · duplo clique na linha ou “+” cria ponto · botão direito remove ponto · solte A/B sobre outra caixa/site para trocar (Shift: ponta solta) · Enter ou “Concluir” grava · Esc cancela';
     else if (S.moveId) txt = 'Movendo ' + code(N(S.moveId)) + ' · arraste o marcador (o site leva tudo o que está dentro) · Esc encerra';
     else txt = BT[t] || '';
     el.hidden = !txt; el.innerHTML = esc(txt) + (S.edit && S.edit.kind === 'trace' ? ' <button class="btn sm pri" data-act="trace-save">Concluir</button> <button class="btn sm" data-act="trace-cancel">Cancelar</button>' : '');
@@ -364,13 +364,16 @@
     if (d.kind === 'pan') { if (!d.moved && e.target.closest && e.target.closest('#vp')) mapClick(x, y); return; }
     if (d.kind === 'node') { if (d.moved) saveMove(d.id, d.ll); else { const n = N(d.id); n.lat = d.ol[0]; n.lng = d.ol[1]; renderMap(); } return; }
     if (d.kind === 'vtx') { renderMap(); return; }
-    if (d.kind === 'end') { endDrop(d.side, x, y); return; }
+    if (d.kind === 'end') { endDrop(d.side, x, y, e.shiftKey); return; }
     if (d.kind === 'res') { if (d.moved) post('/reservas/editar', { id: d.r.id, t: d.r.t.toFixed(10), revision: d.r.revision }, 'Reserva movida'); else { setFocus({ k: 'l', id: d.l.id }, true); if (canEdit()) openForm({ kind: 'res', lid: d.l.id, rid: d.r.id, m: String(d.r.meters), label: d.r.label || '' }); } }
   });
   vp.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = evXY(e); setZoomAt(zoomLevel() + (e.deltaY < 0 ? 0.25 : -0.25), x, y); }, { passive: false });
   vp.addEventListener('dblclick', e => {
     const [x, y] = evXY(e);
+    // rodada 3, item 8: em edição, duplo clique na linha do cabo cria um ponto (já arrastável); fora dela, duplo clique no cabo entra em edição
+    if (S.edit && S.edit.kind === 'trace') { const le = e.target.closest('[data-link]'); if (le && +le.dataset.link === S.edit.id && !e.target.closest('.hd')) addVertex(x, y); return; }
     if (e.target.closest('[data-node]')) { const n = N(e.target.closest('[data-node]').dataset.node); if (isBox(n) && S.tool === 'sel') openDiagram(n.id); return; }
+    { const le = e.target.closest('[data-link]'); if (le && !e.target.closest('[data-res]') && S.tool === 'sel' && canEdit()) { const l = Lk(+le.dataset.link); if (l && l.link_type !== 'wireless') { hideMenu(); startTrace(l.id); } return; } }
     if (S.tool === 'area' && S.poly) { const P = S.poly.slice(); while (P.length > 1 && dist(scr(P[P.length - 1]), scr(P[P.length - 2])) < 8) P.pop(); if (P.length < 3) return toast('Marque pelo menos 3 pontos.'); S.poly = null; S.tool = 'sel'; setFocus({ k: 'poly', pts: P }, true); return; }
     if (S.tool === 'fibra' && canEdit()) {
       const ll = unscr(x, y);
@@ -442,20 +445,33 @@
     if (kind === 'vtx') { S.drag = { kind: 'vtx', i: +hd.dataset.i }; return; }
     if (kind === 'end') S.drag = { kind: 'end', side: hd.dataset.side };
   }
-  function endDrop(side, x, y) {
-    const e = S.edit; const target = nearNode(x, y, 16, n => isSite(n) || isBox(n)); const l = Lk(e.id);
-    const other = side === 'from' ? 'to' : 'from'; const om = l[other + '_node_id'] != null ? (isBox(boxOf(l[other + '_node_id'])) ? boxOf(l[other + '_node_id']) : markerOf(l[other + '_node_id'])) : null;
-    e.endTarget = e.endTarget || {};
-    if (target) { if (om && om.id === target.id) { toast('As duas pontas não podem ficar no mesmo elemento.'); e.ends[side] = null; } else { e.endTarget[side] = { node: target.id }; e.ends[side] = [+target.lat, +target.lng]; toast('Ponta ' + (side === 'from' ? 'A' : 'B') + ' em ' + code(target) + ' · Concluir grava'); } }
-    else if (fiberLink(l)) { e.endTarget[side] = { loose: unscr(x, y) }; toast('Ponta ' + (side === 'from' ? 'A' : 'B') + ' solta aqui · Concluir grava'); }
-    else { e.ends[side] = null; toast('Solte a ponta sobre um site ou caixa.'); }
+  /** Rodada 3, item 8: a ponta só troca de caixa/site se for solta SOBRE um marcador. Mesmo marcador = nada muda (a porta fica);
+   *  marcador diferente = troca e, ao concluir, pede a porta; no vazio volta ao lugar (Shift ao soltar deixa a ponta solta). */
+  const endMarker = nid => { if (nid == null) return null; const b = boxOf(nid); return b && isBox(b) ? b : markerOf(nid); };
+  function endDrop(side, x, y, shift) {
+    const e = S.edit; const target = nearNode(x, y, 16, n => isSite(n) || isBox(n)); const l = Lk(e.id); const tag = 'Ponta ' + (side === 'from' ? 'A' : 'B');
+    const other = side === 'from' ? 'to' : 'from'; const om = endMarker(l[other + '_node_id']); const cur = endMarker(l[side + '_node_id']);
+    e.endTarget = e.endTarget || {}; e.ends = e.ends || {};
+    const back = msg => { delete e.endTarget[side]; e.ends[side] = null; toast(msg); };
+    if (target) {
+      if (om && om.id === target.id) back('As duas pontas não podem ficar no mesmo elemento.');
+      else if (cur && cur.id === target.id) back(tag + ' continua em ' + code(target) + ' (porta mantida).');
+      else { e.endTarget[side] = { node: target.id }; e.ends[side] = [+target.lat, +target.lng]; toast(tag + ' vai para ' + code(target) + ' · ao concluir, escolha a porta'); }
+    } else if (fiberLink(l) && (l[side + '_node_id'] == null || shift)) { e.endTarget[side] = { loose: unscr(x, y) }; toast(tag + ' solta aqui · Concluir grava'); }
+    else back('A ponta só troca de caixa/site se for solta sobre um marcador' + (fiberLink(l) ? ' (Shift ao soltar deixa a ponta solta).' : '.'));
     renderMap();
+  }
+  /** Duplo clique na linha em edição: ponto novo no trecho mais próximo, já com alça para arrastar. */
+  function addVertex(x, y) {
+    const e = S.edit; const l = Lk(e.id); let ln = lineOf(l, e.pts); if (!ln) return; if (e.ends) ln = [e.ends.from || ln[0]].concat(ln.slice(1, -1), [e.ends.to || ln[ln.length - 1]]);
+    const p = projectOn(ln, unscr(x, y)); e.pts.splice(p.i, 0, unscr(x, y)); renderMap();
   }
   function saveTrace() {
     const e = S.edit; if (!e) return; const l = Lk(e.id); const pj = l.path_json || {};
     const body = { id: l.id, revision: l.revision, path: JSON.stringify({ pontos: e.pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), reservas: [], folga_pct: pj.folga_pct != null ? pj.folga_pct : '' }) };
     Object.keys(e.endTarget || {}).forEach(side => { const t = e.endTarget[side]; if (t.node) { body[side + '_node_id'] = t.node; body[side + '_port_id'] = ''; } else { body[side + '_node_id'] = ''; body[side + '_port_id'] = ''; body[side + '_lat'] = t.loose[0].toFixed(7); body[side + '_lng'] = t.loose[1].toFixed(7); } });
-    S.edit = null; post('/links/editar', body, lcode(l) + ': traçado gravado');
+    const ask = Object.keys(e.endTarget || {}).filter(s => e.endTarget[s].node);
+    S.edit = null; post('/links/editar', body, lcode(l) + ': traçado gravado').then(j => { if (j && ask.length && Lk(l.id)) openForm({ kind: 'ports', link: l.id, ask: ask }); });
   }
   function saveMove(id, ll) { const n = N(id); S.moveId = null; post('/nos/editar', { id: id, lat: ll[0].toFixed(7), lng: ll[1].toFixed(7), revision: n.revision }, code(n) + ' movido'); }
 
@@ -843,7 +859,7 @@
       body = F('mine', 'Porta de ' + code(eq), '', mine) + F('other', 'Liga em', '', others); }
     else if (f.kind === 'ports') { const l = Lk(f.link); title = 'PORTAS DO ' + lcode(l); sub = 'Troque a porta de cada ponta (a ponta pode ir para um splitter da caixa).';
       const side = (s, w) => { const nid = l[s + '_node_id']; if (nid == null) return ''; const b = boxOf(nid) || N(nid); const o = endOpts(isBox(b) || isSite(b) ? b.id : nid, w, l.link_type === 'ethernet' ? 'ethernet' : 'fibra'); const cur = nid + '|' + (l[s + '_port_id'] || ''); if (!o.some(x => x[0] === cur)) o.unshift([cur, portTxt(nid, l[s + '_port_id']) + ' (atual)']); return F(s + 'p', 'Ponta ' + (s === 'from' ? 'A' : 'B'), cur, o); };
-      body = side('from', 'a') + side('to', 'b'); }
+      body = side('from', 'a') + side('to', 'b'); if (f.ask) sub = f.ask.map(s => 'Ponta ' + (s === 'from' ? 'A' : 'B') + ' agora em ' + code(endMarker(l[s + '_node_id']))).join(' e ') + ': escolha a porta (ou deixe para definir depois).'; }
     else if (f.kind === 'pontx') { const p = S.ix.P.get(f.port); title = 'TX DA ' + p.label; sub = 'Vazio = usa o padrão da OLT.'; body = F('tx', 'Tx (dBm)', (p.attrs_json || {}).tx_dbm != null ? String(p.attrs_json.tx_dbm).replace('.', ',') : ''); }
     else if (f.kind === 'area') { title = 'SALVAR ÁREA'; sub = 'Polígono com ' + f.pts.length + ' cantos. Depois, atribua as caixas e sites de dentro.'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade' }) + F('parent', 'Dentro de', '', [['', '—']].concat(Array.from(S.ix.A.values()).map(a => [a.id, areaName(a.id)]))); }
     else if (f.kind === 'route') { title = 'NOVA ROTA'; sub = 'Já atribuída ao ' + lcode(Lk(f.link)) + '.'; body = F('name', 'Nome', '', null, { ph: 'ex.: Lade / Russo' }) + F('color', 'Cor', PAL[S.ix.R.size % PAL.length][0], PAL.map(p => [p[0], p[1]])); }

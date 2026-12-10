@@ -319,6 +319,57 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const c12 = linkByCode('CB-001'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), c12.id); await page.waitForTimeout(400);
       ck('item 6: cabo de 12FO sem campo "Fibras por tubo"', (await page.locator('#e-tb').count()) === 0);
     });
+    if (want(8)) await step('item 8: traçado por duplo clique', async () => {
+      d = await api(); const pop = byCode('POP-001'); const dio = byCode('DIO-01');
+      const usedP = new Set(d.links.flatMap(l => [l.from_port_id, l.to_port_id]).filter(x => x));
+      const dp = d.ports.filter(p => p.node_id === dio.id && p.port_role === 'dio' && !usedP.has(p.id)).sort((a, b) => a.port_num - b.port_num)[0];
+      const X8 = (await post('/nos', { node_type: 'cto', name: 'R3 traço X', lat: String(+pop.lat + 0.0006), lng: String(+pop.lng + 0.0022) })).data.node;
+      const Y8 = (await post('/nos', { node_type: 'cto', name: 'R3 traço Y', lat: String(+pop.lat - 0.0009), lng: String(+pop.lng + 0.0024) })).data.node;
+      const K8 = (await post('/links', { link_type: 'distribuicao', from_node_id: dio.id, from_port_id: dp.id, to_node_id: X8.id, fiber_count: '12' })).data.link;
+      await reload(); d = await api(); await page.keyboard.press('Escape'); await page.evaluate(() => window.MapaApp.setFocus(null));
+      await centerOn([(+pop.lat + +X8.lat + +Y8.lat) / 3, (+pop.lng + +X8.lng) / 2], 17.6);
+      const edit = () => page.evaluate(() => { const e = window.MapaApp.state.edit; return e ? JSON.parse(JSON.stringify(e)) : null; });
+      const toastTxt = () => page.locator('#toast').innerText();
+      const mid = await cableMid(K8.id); let p = await toScr(mid);
+      await page.mouse.dblclick(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(300);
+      let e8 = await edit(); ck('item 8: duplo clique no cabo entra em edição do traçado', !!e8 && e8.kind === 'trace' && e8.id === K8.id);
+      // duplo clique na linha cria ponto já arrastável (fora do "+" do meio)
+      const ll = await page.evaluate(id => { const S = window.MapaApp.state; const l = S.data.links.find(x => x.id === id); const ln = S.pw.line(l); const a = ln[0], b = ln[ln.length - 1]; return [a[0] + (b[0] - a[0]) * 0.25, a[1] + (b[1] - a[1]) * 0.25]; }, K8.id);
+      p = await toScr(ll); await page.mouse.dblclick(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(250);
+      e8 = await edit(); const hv = await page.locator('#handles [data-h="vtx"]').count();
+      ck('item 8: duplo clique na linha em edição cria um ponto com alça', e8 && e8.pts.length === 1 && hv === 1, (e8 ? e8.pts.length : '-') + ' pontos, ' + hv + ' alça(s)');
+      const hb = await page.locator('#handles [data-h="vtx"]').boundingBox();
+      await page.mouse.move(hb.x + 6, hb.y + 6); await page.mouse.down(); await page.mouse.move(hb.x + 6, hb.y + 66, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(200);
+      const e8b = await edit(); ck('item 8: o ponto novo arrasta', e8b && Math.abs(e8b.pts[0][0] - e8.pts[0][0]) > 1e-5, JSON.stringify([e8.pts[0], e8b.pts[0]]));
+      // segundo ponto e remoção com botão direito
+      p = await toScr(ll); const ll2 = await page.evaluate(id => { const S = window.MapaApp.state; const e = S.edit; const l = S.data.links.find(x => x.id === id); const ln = [S.pw.line(l)[0]].concat(e.pts, [S.pw.line(l).slice(-1)[0]]); const a = ln[ln.length - 2], b = ln[ln.length - 1]; return [(a[0] + b[0]) / 2 + (b[0] - a[0]) * 0.2, (a[1] + b[1]) / 2 + (b[1] - a[1]) * 0.2]; }, K8.id);
+      p = await toScr(ll2); await page.mouse.dblclick(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(250);
+      ck('item 8: segundo duplo clique cria outro ponto', (await edit()).pts.length === 2);
+      const h2 = await page.locator('#handles [data-h="vtx"]').nth(1).boundingBox();
+      await page.mouse.click(h2.x + 6, h2.y + 6, { button: 'right' }); await page.waitForTimeout(200);
+      ck('item 8: botão direito no ponto remove', (await edit()).pts.length === 1);
+      ck('item 8: o "+" do meio continua', (await page.locator('#handles [data-h="mid"]').count()) === 2);
+      // ponta A (no DIO do POP): solta no vazio volta; solta sobre o mesmo POP mantém a porta
+      const dragEnd = async (side, to) => { const h = await page.locator('#handles [data-h="end"][data-side="' + side + '"]').boundingBox(); await page.mouse.move(h.x + 9, h.y + 9); await page.mouse.down(); await page.mouse.move((h.x + 9 + to[0]) / 2, (h.y + 9 + to[1]) / 2, { steps: 4 }); await page.mouse.move(to[0], to[1], { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(250); };
+      const ep = await toScr([+pop.lat - 0.0010, +pop.lng - 0.0012]); await dragEnd('from', [vp.x + ep[0], vp.y + ep[1]]);
+      e8 = await edit(); ck('item 8: ponta solta no vazio volta ao lugar (nada muda)', !(e8.endTarget || {}).from && !(e8.ends || {}).from && /só troca de caixa\/site/.test(await toastTxt()), await toastTxt());
+      const pp = await toScr([+pop.lat, +pop.lng]); await dragEnd('from', [vp.x + pp[0] + 3, vp.y + pp[1] + 2]);
+      e8 = await edit(); ck('item 8: ponta solta sobre o mesmo site mantém a porta', !(e8.endTarget || {}).from && /porta mantida/.test(await toastTxt()), await toastTxt());
+      // ponta B: de X para Y (caixa diferente) pede a porta ao concluir
+      const py = await toScr([+Y8.lat, +Y8.lng]); await dragEnd('to', [vp.x + py[0] + 2, vp.y + py[1] + 2]);
+      e8 = await edit(); ck('item 8: ponta B sobre outra caixa marca a troca', (e8.endTarget || {}).to && e8.endTarget.to.node === Y8.id, await toastTxt());
+      await page.keyboard.press('Enter'); await page.waitForTimeout(1800); d = await api(); const k8 = d.links.find(l => l.id === K8.id);
+      ck('item 8: Enter grava: ponta A no mesmo DIO e porta, ponta B em Y, 1 ponto no traçado', k8.from_node_id === dio.id && k8.from_port_id === dp.id && k8.to_node_id === Y8.id && ((k8.path_json || {}).pontos || []).length === 1, JSON.stringify([k8.from_node_id, k8.from_port_id, k8.to_node_id, (k8.path_json || {}).pontos]));
+      const fm = await page.locator('[data-form="ports"]').count(); const fsub = fm ? await page.locator('[data-form="ports"] .fsub').innerText() : '';
+      ck('item 8: caixa diferente: o painel pede a porta da ponta B', fm === 1 && /Ponta B agora em .*escolha a porta/.test(fsub), fsub);
+      await page.click('[data-act="form-cancel"]').catch(() => {});
+      // Esc cancela sem gravar
+      p = await toScr(await cableMid(K8.id)); await page.mouse.dblclick(vp.x + p[0], vp.y + p[1]); await page.waitForTimeout(300);
+      const hb2 = await page.locator('#handles [data-h="vtx"]').first().boundingBox(); await page.mouse.click(hb2.x + 6, hb2.y + 6, { button: 'right' }); await page.waitForTimeout(150);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(900); d = await api();
+      ck('item 8: Esc sai da edição sem gravar', !(await edit()) && ((d.links.find(l => l.id === K8.id).path_json || {}).pontos || []).length === 1);
+      await shot('m08-tracado');
+    });
     // ITENS
 
     ck('sem erro de console', errors.length === 0, errors.slice(0, 3).join(' | '));
