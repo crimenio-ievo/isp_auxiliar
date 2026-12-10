@@ -57,14 +57,15 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
     const setBasemap = async bm => { await page.evaluate(b => { const S = window.MapaApp.state; S.basemap = b; window.MapaApp.setFocus(S.focus, true); }, bm); await page.waitForTimeout(1500); };
     let d = await api();
     const byCode = c => d.nodes.find(n => n.code === c); const linkByCode = c => d.links.find(l => l.code === c);
-    const ctrMid = l => { const S = d.nodes; const a = S.find(n => n.id === l.from_node_id), b = S.find(n => n.id === l.to_node_id); return [(+a.lat + +b.lat) / 2, (+a.lng + +b.lng) / 2]; };
+    // meio do cabo pelas coordenadas herdadas (a ponta pode estar num splitter, sem lat/lng próprios)
+    const ctrMid = l => page.evaluate(id => { const S = window.MapaApp.state; const ln = S.pw.line(S.data.links.find(x => x.id === id)); const a = ln[0], b = ln[ln.length - 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }, l.id);
 
     /* ---------- capturas visuais (itens 14–17) e do diagrama ---------- */
     if (want('cap')) await step('capturas', async () => {
       const c1 = byCode('CTO-001');
       await setBasemap('sat'); await page.evaluate(() => window.MapaApp.setFocus(null)); await centerOn([+c1.lat, +c1.lng], 16.5); await shot('v14-marcadores-satelite');
       await centerOn([+c1.lat, +c1.lng], 17.6); await shot('v15-rotulos-cabo-satelite');
-      const cb = linkByCode('CB-002'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await centerOn(ctrMid(cb), 17.3); await shot('v16-foco-cabo-satelite');
+      const cb = linkByCode('CB-002'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await centerOn(await ctrMid(cb), 17.3); await shot('v16-foco-cabo-satelite');
       await setBasemap('none'); await shot('v16-foco-cabo-sem-fundo'); await setBasemap('sat');
       // área com polígono ao redor da CTO-001
       const g = [[+c1.lat + 0.0025, +c1.lng - 0.003], [+c1.lat + 0.0025, +c1.lng + 0.003], [+c1.lat - 0.0025, +c1.lng + 0.003], [+c1.lat - 0.0025, +c1.lng - 0.003]];
@@ -564,6 +565,22 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       const num = t => +(/([\d,]+) (k?m)$/.exec(t) || [0, '0', 'm'])[1].replace(',', '.') * (/km$/.test(t) ? 1000 : 1);
       ck('item 15: em edição a pílula mostra o comprimento ao vivo', before && during && during.ed && num(during.t) > num(before.t), (before && before.t) + ' → ' + (during && during.t));
       await shot('v15-edicao-comprimento'); await page.keyboard.press('Escape'); await page.waitForTimeout(900); await page.evaluate(() => window.MapaApp.setFocus(null));
+    });
+    if (want(16)) await step('item 16: destaque do foco', async () => {
+      await page.keyboard.press('Escape'); d = await api();
+      const cb = await page.evaluate(() => { const S = window.MapaApp.state; const l = S.data.links.find(l => l.medium === 'fibra' && l.link_type !== 'cordao' && l.route_id != null && l.from_node_id != null && l.to_node_id != null); return l; });
+      const probe = () => page.evaluate(id => { const hit = document.querySelector('#lines path.hit[data-link="' + id + '"]'); const dd = hit.getAttribute('d'); const same = [...document.querySelectorAll('#lines path')].filter(p => p.getAttribute('d') === dd && !p.classList.contains('hit'));
+        const halo = same.find(p => p.classList.contains('halo')); const main = same[same.length - 1]; const others = [...document.querySelectorAll('#lines path:not(.hit):not(.halo)')].filter(p => p.getAttribute('d') !== dd && +p.getAttribute('opacity') > 0.5);
+        return { halo: halo ? [halo.getAttribute('stroke'), +halo.getAttribute('stroke-width')] : null, main: [main.getAttribute('stroke'), +main.getAttribute('stroke-width'), main.getAttribute('opacity')], colorGlow: same.some(p => p !== main && p.getAttribute('stroke') === main.getAttribute('stroke')), brightOthers: others.length, mainOrder: same.indexOf(halo) < same.indexOf(main) }; }, cb.id);
+      await setBasemap('sat'); await page.evaluate(id => window.MapaApp.setFocus({ k: 'l', id: id }, true), cb.id); await page.waitForTimeout(500);
+      let pr = await probe();
+      ck('item 16: foco sobre satélite = contorno BRANCO por baixo da linha (linha dupla)', pr.halo && pr.halo[0] === '#ffffff' && pr.halo[1] > pr.main[1] && pr.mainOrder, JSON.stringify(pr));
+      ck('item 16: sem o brilho/expansão na cor da rota', !pr.colorGlow && pr.main[2] === '1', JSON.stringify(pr.main));
+      const dimmed = await page.evaluate(() => { const S = window.MapaApp.state; const fs = window.MapaApp.focusSet(S.focus); const out = S.data.links.find(l => l.link_type !== 'cordao' && !fs.L.has(l.id) && l.from_node_id != null && l.to_node_id != null); if (!out) return null; const dd = document.querySelector('#lines path.hit[data-link="' + out.id + '"]'); if (!dd) return null; const ps = [...document.querySelectorAll('#lines path:not(.hit)')].filter(p => p.getAttribute('d') === dd.getAttribute('d')); return ps[ps.length - 1].getAttribute('opacity'); });
+      ck('item 16: o resto fica esmaecido', dimmed != null && +dimmed <= 0.3, String(dimmed));
+      await setBasemap('none'); pr = await probe();
+      ck('item 16: sem satélite o contorno fica escuro', pr.halo && pr.halo[0] === '#17324d', JSON.stringify(pr.halo));
+      await setBasemap('sat'); await page.evaluate(() => window.MapaApp.setFocus(null));
     });
     // ITENS
 

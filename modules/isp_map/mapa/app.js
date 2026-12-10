@@ -218,8 +218,11 @@
       const w = wire ? 3 : ({ backbone: 5, distribuicao: 3.5, drop: 2.2, ethernet: 2.5 }[l.link_type] || 3);
       const lit = !!(fs && on), dim = !!(fs && !on), isObs = !!ob.links[l.id];
       if (isObs && !dim) lines.push(`<path d="${d}" fill="none" stroke="#f59e0b" stroke-width="${w + 7}" opacity=".55" stroke-linejoin="round" stroke-linecap="round"/>`);
-      lines.push(`<path d="${d}" fill="none" stroke="${lit ? col : '#1c2430'}" stroke-width="${lit ? w + 10 : w + 2}" opacity="${lit ? 0.22 : (dim || wire ? 0 : 0.3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
-      lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${lit ? w + 1.5 : w}" opacity="${dim ? 0.25 : 1}" stroke-dasharray="${wire ? '1 7' : (l.lifecycle === 'projeto' ? '10 7' : 'none')}" stroke-linejoin="round" stroke-linecap="${wire ? 'round' : 'butt'}"/>`);
+      // rodada 3, item 16: foco = linha dupla (contorno BRANCO por baixo sobre satélite; ESCURO sem satélite), o resto esmaecido; sem brilho colorido
+      if (lit) { const sat = /^sat/.test(S.basemap); if (sat) lines.push(`<path d="${d}" fill="none" stroke="#0b1f33" stroke-width="${w + 10}" opacity=".35" stroke-linejoin="round" stroke-linecap="round"/>`);
+        lines.push(`<path class="halo" d="${d}" fill="none" stroke="${sat ? '#ffffff' : '#17324d'}" stroke-width="${w + 6}" stroke-linejoin="round" stroke-linecap="round"/>`); }
+      else lines.push(`<path d="${d}" fill="none" stroke="#1c2430" stroke-width="${w + 2}" opacity="${dim || wire ? 0 : 0.3}" stroke-linejoin="round" stroke-linecap="round"/>`);
+      lines.push(`<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" opacity="${dim ? 0.22 : 1}" stroke-dasharray="${wire ? '1 7' : (l.lifecycle === 'projeto' ? '10 7' : 'none')}" stroke-linejoin="round" stroke-linecap="${wire ? 'round' : 'butt'}"/>`);
       hits.push(`<path class="hit" data-link="${l.id}" d="${d}" fill="none" stroke="transparent" stroke-width="14"/>`);
       if (!wire && (l.from_node_id == null || l.to_node_id == null)) ['from', 'to'].forEach((s, i) => { if (l[s + '_node_id'] == null) { const e = i === 0 ? P[0] : P[P.length - 1]; marks.push(`<button class="loose" data-link="${l.id}" data-side="${s}" title="${esc(lcode(l))} · ponta solta (pendente)${canEdit() ? ' · arraste até uma caixa ou site para encaixar; com CTO/CEO, clique aqui para criar a caixa' : ''}" style="left:${e[0] - 9}px;top:${e[1] - 9}px;opacity:${dim ? 0.4 : 1}">?</button>`); } });
       if (wire) { const m = [(P[0][0] + P[P.length - 1][0]) / 2, (P[0][1] + P[P.length - 1][1]) / 2]; marks.push(`<span class="wl" style="left:${m[0]}px;top:${m[1]}px;opacity:${dim ? 0.3 : 1}">${esc(lcode(l))} · ${km(S.pw ? S.pw.polyLen(ln) : 0)}</span>`); }
