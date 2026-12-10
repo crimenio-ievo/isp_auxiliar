@@ -131,11 +131,12 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     await page.click('#dg-wrap [data-dg="tool-spl"]'); const cvb = await page.locator('#dg-wrap .cv').boundingBox();
     await page.mouse.click(cvb.x + cvb.width - 160, cvb.y + cvb.height - 140); await page.waitForTimeout(200);
     ck('splitter novo posicionado no diagrama', (await page.locator('#dg-wrap .spl').count()) === 3);
-    const pins = page.locator('#dg-wrap .pin.free');
-    const outFree = page.locator('#dg-wrap .pin.free').filter({ hasText: /^2$/ }).first(); const ob = await outFree.boundingBox();
-    const newIn = await page.evaluate(() => { const els = [...document.querySelectorAll('#dg-wrap .pin')]; const e = els.find(x => /s:new/.test(x.dataset.pin) && /"in"/.test(x.dataset.pin)); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const pins = page.locator('#dg-wrap .dgpin.free');
+    const outFree = page.locator('#dg-wrap .dgpin.free').filter({ hasText: /^2$/ }).first(); const ob = await outFree.boundingBox();
+    const newIn = await page.evaluate(() => { const els = [...document.querySelectorAll('#dg-wrap .dgpin')]; const e = els.find(x => /s:new/.test(x.dataset.pin) && /"in"/.test(x.dataset.pin)); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    const nConn0 = await page.evaluate(() => window.MapDiagram.state().conns.length);
     await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2); await page.mouse.down(); await page.mouse.move(newIn[0], newIn[1], { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(300);
-    ck('ligar arrastando de pino a pino (cascata para o splitter novo)', /Alterações não salvas/.test(await page.locator('#dg-wrap header').innerText()));
+    ck('ligar arrastando de pino a pino (cascata para o splitter novo)', (await page.evaluate(() => window.MapDiagram.state().conns.length)) === nConn0 + 1 && /Alterações não salvas/.test(await page.locator('#dg-wrap header').innerText()));
     await page.waitForTimeout(2200);
     ck('rascunho automático guardado no servidor', /rascunho guardado/.test(await page.locator('#dg-wrap header').innerText()));
     await page.click('#dg-wrap [data-dg="close"]'); await page.waitForSelector('#dg-wrap .ask');

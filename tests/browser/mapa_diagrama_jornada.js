@@ -78,12 +78,12 @@ function analyse(g) {
     const geom = () => page.evaluate(() => {
       const D = window.MapDiagram.state();
       return { blocks: D.B.map(b => ({ key: b.key, kind: b.kind, x: b.x, y: b.y, w: b.w || (b.kind === 'spl' ? 110 : 230), h: b.h, right: !!b.right })),
-        pins: [...document.querySelectorAll('#dg-wrap .pin')].map(e => ({ ep: JSON.parse(e.dataset.pin), x: parseFloat(e.style.left), y: parseFloat(e.style.top), txt: e.textContent.trim(), title: e.title })),
+        pins: [...document.querySelectorAll('#dg-wrap .dgpin')].map(e => ({ ep: JSON.parse(e.dataset.pin), x: parseFloat(e.style.left), y: parseFloat(e.style.top), txt: e.textContent.trim(), title: e.title })),
         paths: [...document.querySelectorAll('#dg-wrap path.hit[data-ln]')].map(p => ({ i: +p.dataset.ln, d: p.getAttribute('d') })),
         conns: D.conns.map(c => ({ a: c.a, b: c.b })) };
     });
     const pinBox = ep => page.evaluate(k => { const key = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' + e.s + ':' + e.r + ':' + (e.r === 'in' ? 1 : e.n) : 'p:' + e.p);
-      const el = [...document.querySelectorAll('#dg-wrap .pin')].find(e => key(JSON.parse(e.dataset.pin)) === k); if (!el) return null; el.scrollIntoView && 0; const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, epKey(ep));
+      const el = [...document.querySelectorAll('#dg-wrap .dgpin')].find(e => key(JSON.parse(e.dataset.pin)) === k); if (!el) return null; el.scrollIntoView && 0; const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, epKey(ep));
     const wire = async (a, b) => { const pa = await pinBox(a), pb = await pinBox(b); if (!pa || !pb) throw new Error('pino não encontrado ' + (pa ? epKey(b) : epKey(a)));
       await page.mouse.move(pa[0], pa[1]); await page.mouse.down(); await page.mouse.move((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, { steps: 6 }); await page.mouse.move(pb[0], pb[1], { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(250); };
     const hasConn = (s, a, b) => s.conns.some(c => (epKey(c.a) === epKey(a) && epKey(c.b) === epKey(b)) || (epKey(c.a) === epKey(b) && epKey(c.b) === epKey(a)));

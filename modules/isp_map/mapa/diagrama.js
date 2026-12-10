@@ -44,8 +44,8 @@
   .dgbox .spl .ra{position:absolute;left:30px;font-size:13px;font-weight:700;color:#6d28d9}
   .dgbox .spl .din{position:absolute;left:-58px;width:50px;text-align:right;font-size:11px;font-weight:700;color:#0e7490}
   .dgbox .spl .dout{position:absolute;left:${SW + 14}px;font-size:10.5px;font-weight:700;padding:0 3px;border-radius:3px;background:rgba(255,255,255,.9);color:#0e7490;white-space:nowrap}
-  .dgbox .pin{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;border:2px solid #1c2430;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
-  .dgbox .pin.free{border-style:dashed;border-color:#9aa1ab}.dgbox .pin:hover{box-shadow:0 0 0 3px rgba(18,122,91,.35)}
+  .dgbox .dgpin{position:absolute;pointer-events:auto;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:999px;border:2px solid #1c2430;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
+  .dgbox .dgpin.free{border-style:dashed;border-color:#9aa1ab}.dgbox .dgpin:hover{box-shadow:0 0 0 3px rgba(18,122,91,.35)}
   .dgbox svg.ln{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}.dgbox svg.ln path.hit{pointer-events:stroke;cursor:pointer}
   .dgbox .mkr{position:absolute;padding:0;background:#fff;cursor:pointer;z-index:4}
   .dgbox .hint{position:absolute;left:12px;top:10px;max-width:72%;padding:6px 10px;border-radius:6px;font-size:12px;background:#fff;color:#5f6672;border:1px solid #e2e5ea;z-index:6}
@@ -248,7 +248,7 @@
   function farName(l) { const boxSet = [D.box.id].concat(splKids().map(s => s.id)); const side = boxSet.indexOf(l.from_node_id) >= 0 ? 'to' : 'from'; const nid = l[side + '_node_id']; if (nid == null) return 'ponta solta'; let n = N(nid), g = 0; while (n && n.node_type === 'splitter' && n.parent_node_id != null && g++ < 3) n = N(n.parent_node_id); return n ? (n.code || n.name) : '?'; }
   function drawPins(B) {
     let s = '';
-    const pin = (ep, xy, txt, col) => { const c = connOf(ep); const light = col && LIGHT.indexOf(col[0]) >= 0; s += `<button class="pin${c || D.cablePorts.some(cp => epKey(cp.end) === epKey(ep)) ? '' : ' free'}" data-pin='${esc(JSON.stringify(ep))}' title="${esc(epLabel(ep) + (c ? ' · ligado em ' + epLabel(otherEnd(c, ep)) : ' · livre'))}" style="left:${xy[0]}px;top:${xy[1]}px;background:${col ? col[1] : '#fff'};color:${col && !light ? '#fff' : '#1c2430'}">${txt}</button>`; };
+    const pin = (ep, xy, txt, col) => { const c = connOf(ep); const light = col && LIGHT.indexOf(col[0]) >= 0; s += `<button class="dgpin${c || D.cablePorts.some(cp => epKey(cp.end) === epKey(ep)) ? '' : ' free'}" data-pin='${esc(JSON.stringify(ep))}' title="${esc(epLabel(ep) + (c ? ' · ligado em ' + epLabel(otherEnd(c, ep)) : ' · livre'))}" style="left:${xy[0]}px;top:${xy[1]}px;background:${col ? col[1] : '#fff'};color:${col && !light ? '#fff' : '#1c2430'}">${txt}</button>`; };
     B.forEach(b => {
       if (b.kind === 'cable') for (let f = 1; f <= b.rows; f++) { const ep = { t: 'f', l: b.l.id, f: f }; pin(ep, pinXY(ep, B), f, ABNT[(f - 1) % 12]); }
       else if (b.kind === 'spl') { pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), '', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
@@ -344,7 +344,7 @@
     if (epKey(a) === epKey(b)) return render();
     if (a.t === 'f' && b.t === 'f' && a.l === b.l) { D.o.toast('Pinos do mesmo cabo: escolha uma fibra de outro cabo, um splitter ou uma porta.', true); return render(); }
     if (a.t === 'sp' && b.t === 'sp' && a.s === b.s) { D.o.toast('Entrada e saída do mesmo splitter não se ligam.', true); return render(); }
-    if (connOf(a) || connOf(b)) { D.o.toast('Pino ocupado: exclua a ligação existente antes.', true); return render(); }
+    const busy = connOf(a) ? a : (connOf(b) ? b : null); if (busy) { const c = connOf(busy); D.o.toast('Pino ocupado: ' + epLabel(busy) + ' já está ligado em ' + epLabel(otherEnd(c, busy)) + '. Exclua essa ligação antes.', true); return render(); }
     const cord = a.t !== 'f' && b.t !== 'f';
     // fibra ligada à porta substitui o "fibra a definir" do mapa para aquele cabo
     [[a, b], [b, a]].forEach(([f, p]) => { if (f.t === 'f') D.cablePorts = D.cablePorts.filter(cp => cp.l !== f.l); });
