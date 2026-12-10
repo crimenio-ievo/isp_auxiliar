@@ -61,13 +61,24 @@ final class NetCtoPicker
         $st = $this->pdo->prepare(
             "SELECT p.id, p.node_id, p.label FROM map_ports p
               WHERE p.provider_id = ? AND p.port_role = 'fo' AND p.status = 'livre' AND p.node_id IN ({$marks})
-                AND NOT EXISTS (SELECT 1 FROM map_links l WHERE l.provider_id = p.provider_id AND (l.from_port_id = p.id OR l.to_port_id = p.id))
+                AND NOT " . CtoClientPorts::BLOCKING_LINK . "
+                AND NOT " . CtoClientPorts::PLUGGED . "
                 AND NOT EXISTS (SELECT 1 FROM client_network_bindings b WHERE b.provider_id = p.provider_id AND b.ativo = 1 AND b.cto_port_id = p.id)
               ORDER BY p.node_id, p.port_num"
         );
         $st->execute(array_merge([$providerId], $ids));
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
             $free[(int) $p['node_id']][] = ['id' => (int) $p['id'], 'rotulo' => (string) $p['label']];
+        }
+        // Rodada 4, item 5: saídas livres de splitter conectorizado plugado ("P16·S1") também recebem cliente.
+        $st = $this->pdo->prepare("SELECT cto_port_id FROM client_network_bindings WHERE provider_id = ? AND ativo = 1 AND cto_node_id IN ({$marks}) AND cto_port_id IS NOT NULL");
+        $st->execute(array_merge([$providerId], $ids));
+        $bound = array_flip(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+        foreach ((new CtoClientPorts($this->pdo))->pluggedOutputs($providerId, $ids) as $o) {
+            $total[$o['cto_id']] = ($total[$o['cto_id']] ?? 0) + 1;
+            if (!$o['em_ligacao'] && $o['status'] === 'livre' && !isset($bound[$o['id']])) {
+                $free[$o['cto_id']][] = ['id' => $o['id'], 'rotulo' => $o['rotulo']];
+            }
         }
 
         return array_map(static fn (array $r): array => $r + ['total_portas' => $total[$r['id']] ?? 0, 'livres' => $free[$r['id']] ?? []], $rows);

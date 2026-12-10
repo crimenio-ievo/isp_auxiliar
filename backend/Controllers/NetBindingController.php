@@ -16,6 +16,7 @@ use App\Infrastructure\Local\LocalRepository;
 use App\Infrastructure\Map\MapRepository;
 use App\Infrastructure\Net\BindingConflict;
 use App\Infrastructure\Net\ClientDirectory;
+use App\Infrastructure\Net\CtoClientPorts;
 use App\Infrastructure\Net\NetBindingRepository;
 use App\Infrastructure\Net\Coordinates;
 use App\Infrastructure\Net\NetCtoPicker;
@@ -117,15 +118,38 @@ final class NetBindingController
             $b['cto_port_id'] === null ? $noPort[] = $row : $byPort[(int) $b['cto_port_id']][] = $row;
         }
         $portas = [];
+        // Rodada 4, item 5: o cordão interno (saída de splitter da caixa → porta) não ocupa a porta; porta com splitter
+        // conectorizado plugado fica ocupada e as saídas dele entram logo abaixo como pontos de cliente "P16·S1".
+        $pdo = $this->database->pdo();
+        $st = $pdo->prepare('SELECT p.id, ' . CtoClientPorts::PLUGGED . ' AS plug, ' . CtoClientPorts::BLOCKING_LINK . " AS blk FROM map_ports p WHERE p.provider_id = ? AND p.node_id = ? AND p.port_role = 'fo'");
+        $st->execute([$providerId, (int) $cto['id']]);
+        $flags = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $flags[(int) $r['id']] = [(int) $r['plug'] === 1, (int) $r['blk'] === 1];
+        }
+        $plugged = [];
+        foreach ((new CtoClientPorts($pdo))->pluggedOutputs($providerId, [(int) $cto['id']]) as $o) {
+            $plugged[$o['porta_id']][] = $o;
+        }
+        $row = static fn (int $id, int $num, string $rotulo, string $status, ?string $ligacao, array $extra = []): array => [
+            'id' => $id, 'num' => $num, 'rotulo' => $rotulo, 'status' => $status, 'ligacao' => $ligacao,
+            'cliente' => $byPort[$id][0] ?? null,                 // primeiro (compatibilidade)
+            'clientes' => $byPort[$id] ?? [],                      // varios clientes quando a porta e de uma ONU compartilhada
+            'onu' => ($byPort[$id][0]['onu'] ?? null),
+        ] + $extra;
         foreach ($this->mapRepository->portsOfFamily($providerId, (int) $cto['id'], 'fo') as $p) {
-            $link = $this->mapRepository->linkUsingPort($providerId, (int) $p['id']);
-            $portas[] = [
-                'id' => (int) $p['id'], 'num' => (int) $p['port_num'], 'rotulo' => (string) $p['label'], 'status' => (string) $p['status'],
-                'ligacao' => $link === null ? null : ($link['label'] !== null && $link['label'] !== '' ? (string) $link['label'] : 'ligação #' . $link['id']),
-                'cliente' => $byPort[(int) $p['id']][0] ?? null,                 // primeiro (compatibilidade)
-                'clientes' => $byPort[(int) $p['id']] ?? [],                      // varios clientes quando a porta e de uma ONU compartilhada
-                'onu' => ($byPort[(int) $p['id']][0]['onu'] ?? null),
-            ];
+            [$plug, $blk] = $flags[(int) $p['id']] ?? [false, false];
+            $ligacao = null;
+            if ($plug) {
+                $ligacao = 'splitter conectorizado ' . ($plugged[(int) $p['id']][0]['razao'] ?? '');
+            } elseif ($blk) {
+                $link = $this->mapRepository->linkUsingPort($providerId, (int) $p['id']);
+                $ligacao = $link === null ? 'ligação do mapa' : ($link['label'] !== null && $link['label'] !== '' ? (string) $link['label'] : 'ligação #' . $link['id']);
+            }
+            $portas[] = $row((int) $p['id'], (int) $p['port_num'], (string) $p['label'], (string) $p['status'], $ligacao);
+            foreach ($plugged[(int) $p['id']] ?? [] as $o) {
+                $portas[] = $row($o['id'], (int) $p['port_num'], $o['rotulo'], $o['status'], $o['em_ligacao'] ? 'ligação do mapa' : null, ['plugado_em' => (int) $p['id'], 'saida' => $o['num']]);
+            }
         }
 
         return Response::json(['ok' => true, 'data' => [
@@ -223,14 +247,18 @@ final class NetBindingController
             return $this->fail('CTO não encontrada.', 404);
         }
         $port = $portId === null ? null : $this->mapRepository->findPort($providerId, $portId);
-        if ($port === null || (int) $port['node_id'] !== (int) $cto['id'] || $port['port_role'] !== 'fo') {
-            return $this->fail('A porta não pertence a esta CTO.', 422);
+        // Rodada 4, item 5: porta 'fo' (o cordão interno do splitter da caixa não a ocupa) ou saída de splitter conectorizado plugado.
+        $clientPorts = new CtoClientPorts($this->database->pdo());
+        $refusal = $clientPorts->refusal($providerId, $cto, $port);
+        if ($refusal !== null && ($port === null || str_starts_with($refusal, 'A porta não pertence'))) {
+            return $this->fail($refusal, 422);
         }
+        $port['label'] = $clientPorts->displayLabel($providerId, $cto, $port);
         if ($port['status'] === 'defeito') {
             return $this->fail($port['label'] . ' está com defeito e não pode receber cliente.', 422);
         }
-        if ($this->mapRepository->linkUsingPort($providerId, (int) $port['id']) !== null) {
-            return $this->fail($port['label'] . ' está em uma ligação do mapa (alimentação/derivação) e não pode receber cliente.', 422);
+        if ($refusal !== null) {
+            return $this->fail($refusal, 422);
         }
         if ($login === '' || mb_strlen($login) > 120 || preg_match('/[\x00-\x1F\x7F]/', $login) === 1) {
             return $this->fail('Escolha o cliente.', 422);
@@ -542,14 +570,18 @@ final class NetBindingController
             return $this->fail('CTO não encontrada.', 404);
         }
         $port = $portId === null ? null : $this->mapRepository->findPort($providerId, $portId);
-        if ($port === null || (int) $port['node_id'] !== (int) $cto['id'] || $port['port_role'] !== 'fo') {
-            return $this->fail('A porta não pertence a esta CTO.', 422);
+        // Rodada 4, item 5: porta 'fo' (o cordão interno do splitter da caixa não a ocupa) ou saída de splitter conectorizado plugado.
+        $clientPorts = new CtoClientPorts($this->database->pdo());
+        $refusal = $clientPorts->refusal($providerId, $cto, $port);
+        if ($refusal !== null && ($port === null || str_starts_with($refusal, 'A porta não pertence'))) {
+            return $this->fail($refusal, 422);
         }
+        $port['label'] = $clientPorts->displayLabel($providerId, $cto, $port);
         if ($port['status'] === 'defeito') {
             return $this->fail($port['label'] . ' está com defeito e não pode receber cliente.', 422);
         }
-        if ($this->mapRepository->linkUsingPort($providerId, (int) $port['id']) !== null) {
-            return $this->fail($port['label'] . ' está em uma ligação do mapa (alimentação/derivação) e não pode receber cliente.', 422);
+        if ($refusal !== null) {
+            return $this->fail($refusal, 422);
         }
         foreach ($bindings->activeListByPort($providerId, (int) $port['id']) as $o) {
             if ($o['onu_id'] === null || (int) $o['onu_id'] !== $onuId) {

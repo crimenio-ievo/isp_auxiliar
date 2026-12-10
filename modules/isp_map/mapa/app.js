@@ -672,8 +672,11 @@
     const rows = b.steps.map(st => {
       if (st.k === 'link') return `<li><i><b>${esc(lcode(st.link))}</b> · ${kmTxt(st.m / 1000)} × ${attTxt(b.att)} = ${sg(-st.dist)} · ${st.n} fusões × ${String(st.each).replace('.', ',')} = ${sg(-st.splice)}</i><span>chega ${sg(st.p)}</span></li>`;
       if (st.k === 'dio') return `<li><i><b>${esc(code(st.node))} ${esc(st.port ? st.port.label : '')}</b> · ${st.n} conectores × ${String(st.each).replace('.', ',')} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`;
-      const box = st.node.parent_node_id != null ? N(st.node.parent_node_id) : null; const r = String((st.node.attrs_json || {}).razao || '');
-      return `<li><i><b>${esc((box ? code(box) + ' · ' : '') + code(st.node))} ${esc(r)}</b> ${esc(st.port ? st.port.label : '')} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`; }).join('');
+      if (st.k === 'adapt') return `<li><i><b>${esc(st.port ? st.port.label : 'porta')}</b> · adaptador do splitter conectorizado · 1 conector × ${String(st.each).replace('.', ',')} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`;
+      const box = st.node.parent_node_id != null ? N(st.node.parent_node_id) : null; const a = st.node.attrs_json || {}; const r = String(a.razao || '');
+      const plugP = a.conectorizado && a.porta_id != null ? (S.data.ports || []).find(p => p.id === +a.porta_id) : null;
+      const pl = plugP && st.port ? 'P' + plugP.port_num + '·S' + st.port.port_num : (st.port ? st.port.label : '');
+      return `<li><i><b>${esc((box ? code(box) + ' · ' : '') + code(st.node))} ${esc(r)}${plugP ? ' conectorizado' : ''}</b> ${esc(pl)} = ${sg(-st.loss)}</i><span>sai ${sg(st.p)}</span></li>`; }).join('');
     return `<details class="budget"><summary><span class="bh">BALANÇO DE PERDAS</span><span class="bl">${line}</span></summary><ol><li><i><b>${esc(code(b.src.node))} ${esc(b.src.port.label)}</b> · Tx</i><span>sai ${sg(b.tx)}</span></li>${rows}</ol></details>`;
   }
   function budgetLinkHtml(l, lp) {

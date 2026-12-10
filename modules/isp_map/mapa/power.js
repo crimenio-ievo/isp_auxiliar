@@ -145,10 +145,23 @@
     }
     /** Sinal na entrada do splitter. */
     function splIn(s, pass) {
+      const a = s.attrs_json || {};
+      if (a.conectorizado && a.porta_id != null) return plugIn(s, +a.porta_id);
       const inp = (portsOf.get(s.id) || []).find(p => p.port_role === 'spl_in');
       if (!inp) return { p: null, why: (s.code || 'splitter') + ' sem porta de entrada' };
       let best = null; (linksOfPort.get(inp.id) || []).forEach(e => { best = better(arrival(e.l, e.side, pass), best); });
       return best || { p: null, why: (s.code || 'splitter') + ': entrada sem ligação' };
+    }
+    /**
+     * Rodada 4, item 5: splitter conectorizado plugado na porta de atendimento (lado externo dela). Entrada = sinal que
+     * chega na porta pelo lado interno (cordão da saída do splitter da caixa, ou cabo) − 1 conector (adaptador da porta).
+     */
+    function plugIn(s, portId) {
+      const port = PT.get(portId); const who = (s.code || 'splitter') + ' conectorizado';
+      if (!port) return { p: null, why: who + ': porta de encaixe inexistente' };
+      let best = null; (linksOfPort.get(port.id) || []).forEach(e => { best = better(arrival(e.l, e.side), best); });
+      if (!best || best.p == null) return { p: null, why: best && best.why ? best.why : who + ': ' + port.label + ' sem alimentação (ligue uma saída de splitter nela)' };
+      return { p: best.p - con, kind: 'adapt', node: s, port: port, input: best, loss: con, link: best.link };
     }
     /** Sinal que chega na caixa (cabo passante ou na entrada de um splitter dela). */
     function boxIn(bid, exclude) {
@@ -191,7 +204,7 @@
       const steps = [{ k: 'box', node: n, p: top.p, why: top.why, first: true }];
       let x = top, g = 0;
       while (x && g++ < 80) {
-        if (x.kind === 'spl' || x.kind === 'pass') { x = x.input; continue; }
+        if (x.kind === 'spl' || x.kind === 'pass' || x.kind === 'adapt') { x = x.input; continue; }
         if (!x.link) { steps.push({ k: 'none', why: x.why || 'origem não definida' }); break; }
         const cable = x.link.link_type !== 'cordao';
         if (cable) steps.push({ k: 'link', link: x.link, p: x.p, loss: x.loss });
@@ -220,7 +233,7 @@
       while (x && g++ < 80) {
         if (x.kind === 'pon') return { trace: tr, cable: cb, pon: { node: x.node, port: x.port }, hops: hops };
         if (x.kind !== 'dio' && x.kind !== 'spl' && x.kind !== 'pass') return null;
-        const a = x.input; if (!a || !a.link) return null;
+        let a = x.input; if (a && a.kind === 'adapt') a = a.input; if (!a || !a.link) return null;
         if (a.link.link_type !== 'cordao') { const li = lengthInfo(a.link); tr += li.trace; cb += li.total; hops++; }
         x = a.out;
       }
@@ -239,6 +252,7 @@
       while (x && g++ < 120) {
         if (x.kind === 'spl') { spl += x.loss; steps.push({ k: 'spl', node: x.node, port: x.port, loss: x.loss, p: x.p }); x = x.input; continue; }
         if (x.kind === 'pass') { x = x.input; continue; }
+        if (x.kind === 'adapt') { spc += x.loss; steps.push({ k: 'adapt', node: x.node, port: x.port, loss: x.loss, n: 1, each: con, p: x.p }); x = x.input; continue; }
         if (x.kind === 'dio') { spc += x.loss; steps.push({ k: 'dio', node: x.node, port: x.port, loss: x.loss, n: dioN, each: con, p: x.p }); x = x.input; continue; }
         if (x.kind === 'pon') { tx = x.p; src = { node: x.node, port: x.port }; break; }
         if (x.link) {

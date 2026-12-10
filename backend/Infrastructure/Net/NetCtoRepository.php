@@ -38,7 +38,7 @@ final class NetCtoRepository
         $ports = [];
         $st = $this->pdo->prepare(
             "SELECT p.id, p.node_id, p.status,
-                    EXISTS(SELECT 1 FROM map_links l WHERE l.provider_id = p.provider_id AND (l.from_port_id = p.id OR l.to_port_id = p.id)) AS em_ligacao
+                    (" . CtoClientPorts::BLOCKING_LINK . ' OR ' . CtoClientPorts::PLUGGED . ") AS em_ligacao
                FROM map_ports p WHERE p.provider_id = ? AND p.port_role = 'fo' AND p.node_id IN (SELECT id FROM map_nodes WHERE provider_id = ? AND node_type = 'cto')"
         );
         $st->execute([$providerId, $providerId]);
@@ -51,6 +51,19 @@ final class NetCtoRepository
             } elseif (isset($boundPorts[(int) $r['id']])) {
                 $ports[$nid]['com_cliente']++;
             } elseif ($r['status'] !== 'livre') {
+                $ports[$nid]['indisponiveis']++;
+            }
+        }
+        // Rodada 4, item 5: saídas de splitter conectorizado plugado contam como pontos de cliente da CTO.
+        foreach ((new CtoClientPorts($this->pdo))->pluggedOutputs($providerId, array_map(static fn (array $n): int => (int) $n['id'], $nodes)) as $o) {
+            $nid = $o['cto_id'];
+            $ports[$nid] ??= ['total' => 0, 'em_ligacao' => 0, 'com_cliente' => 0, 'indisponiveis' => 0];
+            $ports[$nid]['total']++;
+            if ($o['em_ligacao']) {
+                $ports[$nid]['em_ligacao']++;
+            } elseif (isset($boundPorts[$o['id']])) {
+                $ports[$nid]['com_cliente']++;
+            } elseif ($o['status'] !== 'livre') {
                 $ports[$nid]['indisponiveis']++;
             }
         }

@@ -223,6 +223,48 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const g2 = await chk4('reorganizar'); ck('item 4: Reorganizar = disposição padrão', JSON.stringify(g2.layout) === JSON.stringify(g1.layout), JSON.stringify(g2.layout)); await shot('m04-depois');
       await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); await resetView();
     });
+    if (want(5)) await step('item 5: splitter conectorizado plugado na porta', async () => {
+      // preparação: CTO nova em sangria (pela barra) num cabo da demo com sinal, F2 no splitter 1x8 (saídas → portas)
+      await resetView(); d = await api();
+      const cb = await page.evaluate(() => { const S = window.MapaApp.state; return S.data.links.filter(l => l.medium === 'fibra' && l.link_type !== 'cordao' && !/^CB-002/.test(l.code || '') && l.from_node_id != null && l.to_node_id != null).map(l => { const lp = S.pw.linkPower(l.id); return { id: l.id, code: l.code, p: lp && lp.arrive ? lp.arrive.p : null, m: S.pw.lengthInfo(l).trace }; }).filter(x => x.p != null && x.m > 80).sort((a, b) => b.m - a.m)[0]; });
+      ck('item 5: cabo da demo com sinal para a CTO de teste', !!cb, JSON.stringify(cb)); if (!cb) return;
+      const lit = await page.evaluate(id => { const L = window.MapaApp.state.pw.litFibers(id); return L && L.set ? Array.from(L.set).sort((a, b) => a - b)[0] : 1; }, cb.id);
+      const mid = await cableMid(cb.id); await centerOn(mid, 17.4);
+      await pickTool('ponto', 'cto'); await click(...await llXY(mid)); await page.waitForSelector('[data-form="box"]'); await page.fill('#name', 'R4 plug'); await page.selectOption('#fspl', String(lit)); await clickSel('[data-act="form-save"]'); await sleep(2200); await esc();
+      d = await api(); const X = d.nodes.find(n => n.name === 'R4 plug'); ck('item 5: CTO criada pela barra', !!X); if (!X) return;
+      const fo = d.ports.filter(p => p.node_id === X.id && p.port_role === 'fo').sort((a, b) => a.port_num - b.port_num); const p8 = fo.find(p => p.port_num === 8);
+      await pickTool('sel'); await resetView(); await centerOn([+X.lat, +X.lng], 17.4); await dbl(...await mkXY(X.id)); await page.waitForSelector('#dg-wrap .blk'); await sleep(600);
+      await page.click('#dg-wrap [data-dg="full"]'); await sleep(300); await page.click('#dg-wrap [data-dg="fit"]'); await sleep(300); await shot('m05-antes');
+      // botão direito na porta 8 (mouse real) → menu "lado externo" → razão 1x2 → Plugar
+      const row = page.locator('#dg-wrap [data-prow="' + p8.id + '"]'); const rc = await boxC(row);
+      await page.mouse.move(rc[0], rc[1], { steps: 4 }); await page.mouse.down({ button: 'right' }); await sleep(60); await page.mouse.up({ button: 'right' }); await sleep(350);
+      ck('item 5: botão direito na porta abre o menu do lado externo', await page.locator('#dg-wrap [data-pmenu="' + p8.id + '"]').count() === 1);
+      await page.selectOption('#dg-pr', '1x2'); await sleep(150); await clickSel('#dg-wrap [data-dg="plug"]'); await sleep(500);
+      const st = await page.evaluate(id => { const D = window.MapDiagram.state(); const s = D.splitters.find(x => x.plug === id); const b = s && D.B.find(x => x.key === s.key); const pb = D.B.find(x => x.key === 'p:box'); return { s: s ? { key: s.key, razao: s.razao } : null, b: b ? { x: b.x, y: b.y, h: b.h } : null, pb: pb ? { x: pb.x, y: pb.y, w: pb.w, right: pb.right } : null, labels: Array.from(document.querySelectorAll('#dg-wrap .spl.plug .ol.up b')).map(e => e.textContent), ln: document.querySelectorAll('#dg-wrap path.plugln').length }; }, p8.id);
+      ck('item 5: splitter 1x2 aparece ao lado da porta (lado externo), marcado como conectorizado, com encaixe desenhado', !!st.s && st.s.razao === '1x2' && !!st.b && st.b.x > st.pb.x + st.pb.w && st.ln === 1, JSON.stringify(st));
+      ck('item 5: saídas nomeadas P8·S1 e P8·S2', JSON.stringify(st.labels) === JSON.stringify(['P8·S1', 'P8·S2']), JSON.stringify(st.labels));
+      // potência pelo texto da tela (dBm na porta 8 e nas saídas)
+      const txt = await page.evaluate(id => { const n = s => { const m = /([-−]?\d+[.,]\d+)/.exec(s || ''); return m ? +m[1].replace('−', '-').replace(',', '.') : null; }; const row = document.querySelector('#dg-wrap [data-prow="' + id + '"] .db'); const pl = document.querySelector('#dg-wrap .spl.plug'); return { port: n(row && row.textContent), outs: Array.from(pl.querySelectorAll('.ol.up i')).map(e => n(e.textContent)), cfg: window.MapDiagram.state().data.power }; }, p8.id);
+      const con = +(txt.cfg.connector_db || 0.5), l12 = +((txt.cfg.balanced || {})['1x2']);
+      ck('item 5: saída = porta − 1 conector (' + con + ') − perda do 1x2 (' + l12 + ')', txt.port != null && txt.outs.length === 2 && txt.outs.every(v => v != null && Math.abs(v - (txt.port - con - l12)) < 0.051), JSON.stringify([txt.port, txt.outs]));
+      await shot('m05-plugado');
+      await clickSel('#dg-wrap [data-dg="save"]'); await page.waitForFunction(() => /^Salvo/.test((document.querySelector('#dg-wrap header .st') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+      d = await api(); const SP = d.nodes.find(n => n.parent_node_id === X.id && n.node_type === 'splitter' && (n.attrs_json || {}).conectorizado);
+      ck('item 5: salvo como splitter filho da CTO com attrs conectorizado + porta_id da porta 8', !!SP && +SP.attrs_json.porta_id === p8.id && SP.attrs_json.razao === '1x2', JSON.stringify(SP && SP.attrs_json));
+      const outs0 = d.ports.filter(p => p.node_id === (SP || {}).id && p.port_role === 'spl_out').map(p => p.id).sort((a, b) => a - b);
+      await reload();
+      const bg = await page.evaluate(id => { const b = window.MapaApp.state.pw.budget(id); return b.p == null ? { why: b.why } : { ok: Math.abs(b.total - b.p) < 1e-9, adapt: b.steps.filter(s => s.k === 'adapt').map(s => s.loss), p: b.p }; }, X.id);
+      ck('item 5: balanço da CTO passa pelo adaptador (1 conector) e fecha com o previsto', bg.ok && bg.adapt && bg.adapt.length === 1 && Math.abs(bg.adapt[0] - con) < 1e-9, JSON.stringify(bg));
+      // trocar a razão 1x2 → 1x4 sem refazer: clique no bloco plugado, razão no painel, salvar
+      await clickSel('#dg-wrap [data-dg="fit"]'); await sleep(300);
+      const sb = await boxC(page.locator('#dg-wrap .spl.plug').first()); await click(sb[0] + 20, sb[1]); await page.waitForSelector('#dg-ra'); await page.selectOption('#dg-ra', '1x4'); await sleep(300);
+      ck('item 5: 1x4 mostra P8·S1…S4', JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('#dg-wrap .spl.plug .ol.up b')).map(e => e.textContent))) === JSON.stringify(['P8·S1', 'P8·S2', 'P8·S3', 'P8·S4']));
+      await clickSel('#dg-wrap [data-dg="save"]'); await sleep(2000);
+      d = await api(); const outs1 = d.ports.filter(p => p.node_id === SP.id && p.port_role === 'spl_out').map(p => p.id).sort((a, b) => a - b);
+      ck('item 5: 1x2 → 1x4 mantém S1/S2 (mesmos ids, vínculos junto) e acrescenta S3/S4', outs1.length === 4 && outs1[0] === outs0[0] && outs1[1] === outs0[1] && (d.nodes.find(n => n.id === SP.id).attrs_json || {}).razao === '1x4', JSON.stringify([outs0, outs1]));
+      await shot('m05-depois');
+      await page.click('#dg-wrap [data-dg="close"]'); await sleep(300); if (await page.locator('#dg-wrap .ask').count()) await page.click('#dg-wrap [data-dg="ask-drop"]'); await sleep(500); await resetView();
+    });
     // ITENS
     if (errors.length) console.log('Erros de JS:', errors.slice(0, 8).join(' | '));
     ck('sem erro de JS na página', errors.length === 0, errors.slice(0, 3).join(' | '));

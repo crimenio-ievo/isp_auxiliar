@@ -2387,6 +2387,12 @@ final class MapController
             if ($id !== null && isset($current[$id])) {
                 $keys[$key] = $id;
                 $keep[$id] = true;
+                if (($current[$id]['attrs_json']['razao'] ?? '') !== $razao && $this->pluggedPortOf($current[$id]) !== null) {
+                    // Rodada 4, item 5: splitter conectorizado troca de razão sem refazer nada (saídas 1..n mantidas, vínculos junto).
+                    $this->dropBoxWiringOf($providerId, $id, $g, $boxId, $userId);
+                    $this->resizePlugged($providerId, $userId, $actor, $current[$id], $razao, $g);
+                    continue;
+                }
                 if (($current[$id]['attrs_json']['razao'] ?? '') !== $razao) {
                     $attrs = json_encode(array_merge(is_array($current[$id]['attrs_json']) ? $current[$id]['attrs_json'] : [], ['razao' => $razao]), JSON_UNESCAPED_UNICODE);
                     $e = [];
@@ -2405,7 +2411,11 @@ final class MapController
                 }
                 continue;
             }
-            $req = new Request('POST', '/x', '', [], ['node_type' => 'splitter', 'name' => 'Splitter ' . $razao, 'parent_node_id' => (string) $boxId, 'lifecycle' => $box['lifecycle'], 'attrs' => json_encode(['razao' => $razao])]);
+            $attrs = ['razao' => $razao];
+            if (isset($sp['plug']) && $sp['plug'] !== null && $sp['plug'] !== '') {
+                $attrs += ['conectorizado' => true, 'porta_id' => $this->checkPlugPort($providerId, $box, (int) $sp['plug'], $payload['splitters'])];
+            }
+            $req = new Request('POST', '/x', '', [], ['node_type' => 'splitter', 'name' => 'Splitter ' . $razao . (isset($attrs['porta_id']) ? ' conectorizado' : ''), 'parent_node_id' => (string) $boxId, 'lifecycle' => $box['lifecycle'], 'attrs' => json_encode($attrs)]);
             $e = [];
             $fields = $this->validateNodeInput($req, $providerId, null, true, $e);
             $node = $this->createNodeIn($providerId, $userId, $actor, $fields, $this->validatePortPlan($req, 'splitter', $fields, $e), $g);
@@ -2415,6 +2425,9 @@ final class MapController
         foreach ($current as $sid => $n) {
             if (isset($keep[$sid])) {
                 continue;
+            }
+            foreach ($this->mapRepository->portsOfNode($providerId, $sid) as $p) {
+                $this->assertNoClientOn($providerId, $p, 'Não dá para remover ' . ($n['code'] ?? 'o splitter'));
             }
             $this->dropBoxWiringOf($providerId, $sid, $g, $boxId, $userId);
             foreach ($this->mapRepository->portsOfNode($providerId, $sid) as $p) {
@@ -2443,6 +2456,9 @@ final class MapController
             }
             if ($t === 'sp') {
                 $sid = $keys[(string) ($e['s'] ?? '')] ?? null;
+                if ($sid !== null && ($e['r'] ?? '') === 'in' && $this->pluggedPortOf($this->mapRepository->findNode($providerId, $sid)) !== null) {
+                    throw new \DomainException('A entrada do splitter conectorizado é a própria porta onde ele está plugado.');
+                }
                 $port = null;
                 foreach ($sid === null ? [] : $this->mapRepository->portsOfNode($providerId, $sid) as $p) {
                     if ((($e['r'] ?? '') === 'in' && $p['port_role'] === 'spl_in') || (($e['r'] ?? '') === 'out' && $p['port_role'] === 'spl_out' && (int) $p['port_num'] === (int) ($e['n'] ?? 0))) {
@@ -2598,6 +2614,112 @@ final class MapController
         }
 
         return ['keys' => $keys, 'resumo' => $parts === [] ? 'sem mudança de ligação' : implode(', ', $parts)];
+    }
+
+    /**
+     * Rodada 4, item 5: porta 'fo' onde o splitter conectorizado está plugado (attrs porta_id), ou null.
+     *
+     * @param array<string, mixed>|null $spl
+     */
+    private function pluggedPortOf(?array $spl): ?int
+    {
+        $a = is_array($spl['attrs_json'] ?? null) ? $spl['attrs_json'] : [];
+
+        return !empty($a['conectorizado']) && isset($a['porta_id']) && is_numeric($a['porta_id']) ? (int) $a['porta_id'] : null;
+    }
+
+    /**
+     * Porta de atendimento livre da própria CTO para plugar um splitter conectorizado (sem outro plug, sem ligação
+     * externa, sem cliente direto). O cordão interno (alimentação do splitter da caixa) é o lado de dentro: pode.
+     *
+     * @param array<string, mixed> $box
+     * @param array<int, mixed> $payloadSplitters
+     */
+    private function checkPlugPort(int $providerId, array $box, int $portId, array $payloadSplitters): int
+    {
+        $port = $this->mapRepository->findPort($providerId, $portId);
+        if ($box['node_type'] !== 'cto' || $port === null || (int) $port['node_id'] !== (int) $box['id'] || $port['port_role'] !== 'fo') {
+            throw new \DomainException('Splitter conectorizado só pluga em porta de atendimento da própria CTO.');
+        }
+        $n = 0;
+        foreach ($payloadSplitters as $sp) {
+            $n += is_array($sp) && (int) ($sp['plug'] ?? 0) === $portId ? 1 : 0;
+        }
+        foreach ($this->mapRepository->idsWhere('map_nodes', $providerId, "parent_node_id = ? AND node_type = 'splitter'", [(int) $box['id']]) as $sid) {
+            $n += $this->pluggedPortOf($this->mapRepository->findNode($providerId, $sid)) === $portId ? 1 : 0;
+        }
+        if ($n > 1) {
+            throw new \DomainException($port['label'] . ' já tem um splitter conectorizado plugado.');
+        }
+        $why = (new \App\Infrastructure\Net\CtoClientPorts($this->mapRepository->pdo()))->refusal($providerId, $box, $port);
+        if ($why !== null) {
+            throw new \DomainException($why);
+        }
+        $this->assertNoClientOn($providerId, $port, 'Não dá para plugar splitter em ' . $port['label'], true);
+
+        return $portId;
+    }
+
+    /**
+     * Vínculo de cliente na porta impede apagar/ocupar (a FK de client_network_bindings é RESTRICT, inclusive histórico).
+     *
+     * @param array<string, mixed> $port
+     */
+    private function assertNoClientOn(int $providerId, array $port, string $what, bool $activeOnly = false): void
+    {
+        try {
+            $st = $this->mapRepository->pdo()->prepare('SELECT COUNT(*) FROM client_network_bindings WHERE provider_id = ? AND cto_port_id = ?' . ($activeOnly ? ' AND ativo = 1' : ''));
+            $st->execute([$providerId, (int) $port['id']]);
+            $n = (int) $st->fetchColumn();
+        } catch (\PDOException) {
+            return; // tabela de vínculos ainda não existe neste ambiente (migration 045)
+        }
+        if ($n > 0) {
+            throw new \DomainException($what . ': ' . $port['label'] . ' tem cliente vinculado' . ($activeOnly ? '' : ' (ou histórico de vínculo)') . '. Mova o cliente antes.');
+        }
+    }
+
+    /**
+     * Troca a razão do splitter conectorizado mantendo as saídas que continuam existindo (e os clientes nelas):
+     * acrescenta as que faltam, remove as excedentes (só sem cliente) e atualiza o percentual das desbalanceadas.
+     *
+     * @param array<string, mixed> $spl
+     */
+    private function resizePlugged(int $providerId, ?int $userId, string $actor, array $spl, string $razao, \App\Infrastructure\Map\MapChangeGroup $g): void
+    {
+        $sid = (int) $spl['id'];
+        $want = [];
+        foreach ($this->splitterPortSpecs($razao) as $spec) {
+            $want[$spec['role'] . ':' . $spec['num']] = $spec;
+        }
+        $added = [];
+        $removed = [];
+        foreach ($this->mapRepository->portsOfNode($providerId, $sid) as $p) {
+            $k = $p['port_role'] . ':' . $p['port_num'];
+            if (!isset($want[$k])) {
+                $this->assertNoClientOn($providerId, $p, 'Não dá para reduzir ' . ($spl['code'] ?? 'o splitter') . ' para ' . $razao);
+                $g->touch('port', (int) $p['id']);
+                $this->mapRepository->deletePort($providerId, (int) $p['id']);
+                $removed[] = $p;
+                continue;
+            }
+            $attrs = $want[$k]['attrs'];
+            $cur = $p['attrs_json'] === null ? null : json_encode($p['attrs_json']);
+            if ($attrs !== $cur || $p['label'] !== $want[$k]['label']) {
+                $g->touch('port', (int) $p['id']);
+                $this->mapRepository->updatePort($providerId, (int) $p['id'], $userId, ['attrs_json' => $attrs, 'label' => $want[$k]['label']]);
+            }
+            unset($want[$k]);
+        }
+        foreach ($want as $spec) {
+            $pid = $this->mapRepository->createPort($providerId, $userId, $sid, $spec['role'], $spec['num'], $spec['label'], self::PORT_MEDIA[$spec['role']], true, $spec['attrs'] ?? null);
+            $g->created('port', $pid);
+            $added[] = $this->mapRepository->findPort($providerId, $pid);
+        }
+        $g->touch('node', $sid);
+        $attrs = array_merge(is_array($spl['attrs_json']) ? $spl['attrs_json'] : [], ['razao' => $razao]);
+        $this->mapRepository->updateNode($providerId, $sid, $userId, ['attrs_json' => json_encode($attrs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'name' => 'Splitter ' . $razao . ' conectorizado']);
+        $this->audit($userId, $actor, 'map.port.sync', $sid, ['added' => $added, 'removed' => $removed]);
     }
 
     /**

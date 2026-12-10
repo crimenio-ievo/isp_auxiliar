@@ -14,7 +14,7 @@
   const ABNT = [['verde', '#16a34a'], ['amarelo', '#facc15'], ['branco', '#ffffff'], ['azul', '#2563eb'], ['vermelho', '#dc2626'], ['violeta', '#7c3aed'], ['marrom', '#8b5a2b'], ['rosa', '#ec4899'], ['preto', '#111111'], ['cinza', '#9ca3af'], ['laranja', '#f97316'], ['aqua', '#22d3ee']];
   const LIGHT = ['amarelo', 'branco', 'aqua'];
   const BAL = ['1x2', '1x4', '1x8', '1x16', '1x32', '1x64'], UNB = ['1/99', '2/98', '5/95', '10/90', '15/85', '20/80', '25/75', '30/70', '35/65', '40/60', '45/55', '50/50'];
-  const BW = 230, HEAD = 52, ROW = 28, TH = 22, SW = 110, SPL_L = 60, SPL_R = 118;
+  const BW = 230, HEAD = 52, ROW = 28, TH = 22, SW = 110, SPL_L = 60, SPL_R = 118, PLUG_GAP = 60;
   let D = null;
 
   const css = `
@@ -44,7 +44,7 @@
   .dgbox .spl .lb{position:absolute;left:0;top:-22px;white-space:nowrap;font-size:11px;font-weight:700}
   .dgbox .spl .ra{position:absolute;left:30px;font-size:13px;font-weight:700}
   .dgbox .spl .din{position:absolute;left:-58px;width:50px;text-align:right;font-size:11px;font-weight:700;color:#0e7490}
-  .dgbox .spl.bal polygon{fill:#e3f1ef;stroke:#0f766e}.dgbox .spl.unb polygon{fill:#f1f2dc;stroke:#65741a}.dgbox .spl.sel polygon{stroke:#1c2430}.dgbox .spl.bal .lb,.dgbox .spl.bal .ra{color:#0f766e}.dgbox .spl.unb .lb,.dgbox .spl.unb .ra{color:#65741a}
+  .dgbox .spl.bal polygon{fill:#e3f1ef;stroke:#0f766e}.dgbox .spl.unb polygon{fill:#f1f2dc;stroke:#65741a}.dgbox .spl.plug polygon{fill:#eef2f7;stroke:#334155;stroke-dasharray:5 3}.dgbox .spl.plug .lb{color:#334155}.dgbox .spl.sel polygon{stroke:#1c2430}.dgbox .spl.bal .lb,.dgbox .spl.bal .ra{color:#0f766e}.dgbox .spl.unb .lb,.dgbox .spl.unb .ra{color:#65741a}
   .dgbox .spl .ol{position:absolute;left:${SW + 16}px;max-width:${SPL_R - 18}px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:12px;color:#5f6672}
   .dgbox .spl .ol b{color:#1c2430;font-weight:800}.dgbox .spl .ol i{font-style:normal;font-weight:700;color:#0e7490}.dgbox .spl .ol em{display:inline-block;width:8px;height:8px;border-radius:999px;border:1px solid #1c2430;margin-right:3px;vertical-align:-1px}
   .dgbox .dgpin{position:absolute;pointer-events:auto;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:999px;border:2px solid #1c2430;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:crosshair;padding:0;z-index:3}
@@ -111,11 +111,16 @@
   const P = id => D.data.ports.find(p => p.id === id) || null;
   const portsOf = id => D.data.ports.filter(p => p.node_id === id).sort((a, b) => a.port_role === b.port_role ? a.port_num - b.port_num : (a.port_role < b.port_role ? -1 : 1));
   const splKids = () => D.data.nodes.filter(n => n.parent_node_id === D.box.id && n.node_type === 'splitter');
+  /** Rodada 4, item 5: porta de atendimento onde o splitter conectorizado está plugado (attrs conectorizado + porta_id). */
+  const plugOfNode = n => { const a = (n && n.attrs_json) || {}; return a.conectorizado && a.porta_id != null ? +a.porta_id : null; };
+  const plugAt = pid => D.splitters.find(s => s.plug === pid) || null;
+  /** Rótulo do ponto de cliente da saída n do splitter plugado: "P16·S1". */
+  const plugOutLabel = (s, n) => { const p = P(s.plug); return 'P' + (p ? p.port_num : '?') + '·S' + n; };
   /** Ponta de diagrama para uma porta do banco. */
   function epOfPort(pid) { const p = P(pid); if (!p) return null; const n = N(p.node_id); if (n && n.node_type === 'splitter') return { t: 'sp', s: 's:' + n.id, r: p.port_role === 'spl_in' ? 'in' : 'out', n: p.port_num }; return { t: 'p', p: p.id }; }
   function buildFromData() {
     const box = D.box; const boxSet = [box.id].concat(splKids().map(s => s.id));
-    D.splitters = splKids().map(s => ({ key: 's:' + s.id, id: s.id, razao: String((s.attrs_json || {}).razao || '1x8'), code: s.code || 'SP' }));
+    D.splitters = splKids().map(s => ({ key: 's:' + s.id, id: s.id, razao: String((s.attrs_json || {}).razao || '1x8'), code: s.code || 'SP', plug: plugOfNode(s) }));
     D.cables = D.data.links.filter(l => l.medium === 'fibra' && l.link_type !== 'cordao' && (boxSet.indexOf(l.from_node_id) >= 0 || boxSet.indexOf(l.to_node_id) >= 0));
     D.conns = []; D.cablePorts = [];
     D.data.links.filter(l => l.link_type === 'cordao' && boxSet.indexOf(l.from_node_id) >= 0 && boxSet.indexOf(l.to_node_id) >= 0).forEach(l => { const a = epOfPort(l.from_port_id), b = epOfPort(l.to_port_id); if (a && b) D.conns.push({ a: a, b: b, splice: 'conector', cord: true }); });
@@ -123,14 +128,14 @@
     fcs.forEach(fc => { const a = fc.a_link_id ? { t: 'f', l: fc.a_link_id, f: fc.a_fiber } : epOfPort(fc.a_port_id); const b = fc.b_link_id ? { t: 'f', l: fc.b_link_id, f: fc.b_fiber } : epOfPort(fc.b_port_id); if (a && b) D.conns.push({ a: a, b: b, splice: fc.splice || 'fusao' }); });
     D.cables.forEach(l => ['from', 'to'].forEach(s => { const pid = l[s + '_port_id']; if (pid == null || boxSet.indexOf(l[s + '_node_id']) < 0) return; if (fcs.some(fc => fc.a_link_id === l.id || fc.b_link_id === l.id)) return; const ep = epOfPort(pid); if (ep) D.cablePorts.push({ l: l.id, end: ep }); }));
   }
-  function payload() { return { v: 1, layout: D.layout, splitters: D.splitters.map(s => ({ key: s.key, id: s.id, razao: s.razao })), conns: D.conns.map(c => ({ a: c.a, b: c.b, splice: c.splice })), cable_ports: D.cablePorts }; }
+  function payload() { return { v: 1, layout: D.layout, splitters: D.splitters.map(s => ({ key: s.key, id: s.id, razao: s.razao, plug: s.plug || null })), conns: D.conns.map(c => ({ a: c.a, b: c.b, splice: c.splice })), cable_ports: D.cablePorts }; }
   function loadPayload(p) {
-    D.layout = p.layout || {}; D.splitters = (p.splitters || []).map(s => ({ key: s.key, id: s.id, razao: s.razao, code: s.id ? ((N(s.id) || {}).code || 'SP') : 'SP novo' }));
+    D.layout = p.layout || {}; D.splitters = (p.splitters || []).map(s => ({ key: s.key, id: s.id, razao: s.razao, code: s.id ? ((N(s.id) || {}).code || 'SP') : 'SP novo', plug: s.plug != null ? +s.plug : (s.id ? plugOfNode(N(s.id)) : null) }));
     D.conns = (p.conns || []).map(c => ({ a: c.a, b: c.b, splice: c.splice, cord: c.a.t !== 'f' && c.b.t !== 'f' })); D.cablePorts = p.cable_ports || [];
     D.splitters.forEach(s => { const m = /^s:new(\d+)$/.exec(s.key); if (m) D.seq = Math.max(D.seq, +m[1] + 1); });
   }
   /* Desfazer/refazer local (antes de salvar): fotografia do estado editável depois de cada ação. */
-  const snapOf = () => JSON.stringify({ splitters: D.splitters.map(s => ({ key: s.key, id: s.id, razao: s.razao, code: s.code })), conns: D.conns, cablePorts: D.cablePorts, layout: D.layout, seq: D.seq });
+  const snapOf = () => JSON.stringify({ splitters: D.splitters.map(s => ({ key: s.key, id: s.id, razao: s.razao, code: s.code, plug: s.plug || null })), conns: D.conns, cablePorts: D.cablePorts, layout: D.layout, seq: D.seq });
   function resetHistory(clean) { D.undoS = []; D.redoS = []; D.snap = snapOf(); if (clean) D.base = D.snap; }
   function restore(js) { const o = JSON.parse(js); D.splitters = o.splitters; D.conns = o.conns; D.cablePorts = o.cablePorts; D.layout = o.layout; D.seq = o.seq; D.snap = js; D.sel = null; D.menu = null; }
   function change(label) {
@@ -194,7 +199,7 @@
     //    - ABAIXO da faixa: splitters (uma coluna por nível de cascata) e o bloco de portas de atendimento à direita, com a
     //      saída n do splitter na altura da porta ligada a ela (linhas retas). A fibra que desce para o splitter sai do pino
     //      e desce pelo corredor junto do bloco do cabo (o roteamento faz o resto).
-    const lv = splLevels(); const nLv = spls.length ? Math.max.apply(null, spls.map(b => lv[b.key])) + 1 : 0;
+    const lv = splLevels(); const casc = spls.filter(b => !b.s.plug); const nLv = casc.length ? Math.max.apply(null, casc.map(b => lv[b.key])) + 1 : 0;
     const colX = k => BW + GAPC + SPL_L + k * (SPL_L + SW + SPL_R + GAPC);
     const rightX = nLv ? colX(nLv) - SPL_L : BW + 2 * GAPC + 60;
     const srcY = (b, eps) => { let best = null; eps.forEach(ep => { const c = connOf(ep); if (!c) return; const o = otherEnd(c, ep); const xy = pinXY(o, placed); if (xy && (best == null || xy[1] < best[1])) best = [xy[1], pinOff(b, ep)]; }); return best; };
@@ -214,10 +219,12 @@
     outs.sort((a, b) => (a.srcY ? a.srcY[0] - a.srcY[1] : 1e9) - (b.srcY ? b.srcY[0] - b.srcY[1] : 1e9) || byCode(a.l, b.l)); stack(outs, rightX, true, 0);
     const band = placed.filter(b => b.kind === 'cable'); const bandBottom = band.length ? Math.max.apply(null, band.map(b => obst(b).y + obst(b).h)) : -GAPV;
     for (let k = 0; k < nLv; k++) {
-      const col = spls.filter(b => lv[b.key] === k); col.forEach(b => { b.srcY = srcY(b, [{ t: 'sp', s: b.key, r: 'in', n: 1 }]); });
+      const col = casc.filter(b => lv[b.key] === k); col.forEach(b => { b.srcY = srcY(b, [{ t: 'sp', s: b.key, r: 'in', n: 1 }]); });
       col.sort((a, b) => (a.srcY ? a.srcY[0] : 1e9) - (b.srcY ? b.srcY[0] : 1e9) || byCode(a.s, b.s)); stack(col, colX(k), false, bandBottom + GAPV + 24 + 40);
     }
     if (ports) { ports.srcY = srcY(ports, ports.ports.map(p => ({ t: 'p', p: p.id }))); stack([ports], rightX, true, bandBottom + GAPV); }
+    // splitter conectorizado (rodada 4, item 5): do lado externo do bloco de portas, entrada na altura da porta dele
+    if (ports && ports.x != null) spls.filter(b => b.s.plug).forEach(b => { const i = ports.ports.findIndex(p => p.id === b.s.plug); if (i < 0) return; b.srcY = [ports.y + pinOff(ports, { t: 'p', p: b.s.plug }), b.h / 2]; stack([b], ports.right ? ports.x + BW + PLUG_GAP : ports.x - PLUG_GAP - SW, false, 0); });
     return cables.concat(ports ? [ports] : [], spls);
   }
   /** Rodada 3, item 5: todo bloco sem posição recebe a da disposição automática UMA vez e ela fica gravada no layout;
@@ -371,7 +378,7 @@
   const otherEnd = (c, ep) => epKey(c.a) === epKey(ep) ? c.b : c.a;
   function epLabel(ep) {
     if (ep.t === 'f') { const l = D.cables.find(x => x.id === ep.l); const g = fiberTag(l, ep.f); return (l ? l.code : 'cabo') + ' · ' + g.txt + ' ' + g.col[0] + (g.t ? ' (F' + ep.f + ')' : ''); }
-    if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); const r = s ? s.razao : ''; const pc = outPct(r, ep.n); return (s ? s.code : 'SP') + ' · ' + (ep.r === 'in' ? 'entrada' : 'saída ' + ep.n + (pc == null ? '' : ' · ' + pc + ' % (' + pctRole(pc) + ')')); }
+    if (ep.t === 'sp') { const s = D.splitters.find(x => x.key === ep.s); const r = s ? s.razao : ''; const pc = outPct(r, ep.n); if (s && s.plug && ep.r === 'out') return plugOutLabel(s, ep.n) + ' · ' + s.code + ' conectorizado' + (pc == null ? '' : ' · ' + pc + ' %'); return (s ? s.code : 'SP') + ' · ' + (ep.r === 'in' ? (s && s.plug ? 'entrada (plugada na ' + ((P(s.plug) || {}).label || 'porta') + ')' : 'entrada') : 'saída ' + ep.n + (pc == null ? '' : ' · ' + pc + ' % (' + pctRole(pc) + ')')); }
     const p = P(ep.p); return D.box.code + ' · ' + (p ? p.label : 'porta');
   }
 
@@ -399,6 +406,7 @@
     }
     if (ep.t === 'sp') {
       const s = D.splitters.find(x => x.key === ep.s); if (!s) return null;
+      if (ep.r === 'in' && s.plug) { const pp = pinPower({ t: 'p', p: s.plug }, depth + 1); return pp == null ? null : pp - spliceLoss('conector'); }
       if (ep.r === 'in') { const c = connOf(ep); if (!c) { const cp = D.cablePorts.find(x => x.end.t === 'sp' && x.end.s === ep.s && x.end.r === 'in'); if (cp) { const lp = D.o.power ? D.o.power.linkPower(cp.l) : null; return lp && lp.arrive ? lp.arrive.p : null; } return null; } const o = otherEnd(c, ep); const p = pinPower(o, depth + 1); return p == null ? null : p - (c.cord ? 0 : extraLoss(c)); }
       const pin = pinPower({ t: 'sp', s: ep.s, r: 'in', n: 1 }, depth + 1); const loss = splLossLocal(s.razao, ep.n); return pin == null || loss == null ? null : pin - loss;
     }
@@ -433,8 +441,11 @@
       html += '</div>' + aside(B);
     } else html += planHtml();
     html += '</div>' + (D.ask ? askHtml() : '') + '</div>';
-    w.innerHTML = html; renderHead(); bind();
+    w.innerHTML = html; renderHead(); bind(); keepMenuIn(w);
   }
+  /** Menu de contexto sempre inteiro dentro da área do diagrama (perto da borda ele sobe/recua). */
+  function keepMenuIn(w) { const mn = w.querySelector('.cv .menu'), cv = w.querySelector('.cv'); if (!mn || !cv) return; const cr = cv.getBoundingClientRect(), mr = mn.getBoundingClientRect();
+    if (mr.bottom > cr.bottom - 8) mn.style.top = Math.max(8, parseFloat(mn.style.top) - (mr.bottom - cr.bottom + 8)) + 'px'; if (mr.right > cr.right - 8) mn.style.left = Math.max(8, parseFloat(mn.style.left) - (mr.right - cr.right + 8)) + 'px'; }
   /** Linha que toca fibra = cor da fibra; cordão entre portas (cascata) = cinza ardósia, contínuo e mais fino. */
   function lineColor(c) { const f = c.a.t === 'f' ? c.a : (c.b.t === 'f' ? c.b : null); return f ? fiberTag(D.cables.find(x => x.id === f.l), f.f).col : ['cordão', '#64748b']; }
   function drawLines(B) {
@@ -454,6 +465,11 @@
       halves.forEach(([H, cc, k]) => { s += `<path d="${pathD(H)}"${k ? ` data-half="${k}" data-hl="${i}"` : ''} fill="none" stroke="${cc[1]}" stroke-width="${w}" stroke-linejoin="round"${quick ? ' opacity=".5"' : ''}/>`; });
       s += `<path class="hit" data-ln="${i}" d="${d}" fill="none" stroke="transparent" stroke-width="12"/>`;
     });
+    // splitter conectorizado: encaixe direto na porta (lado externo), 1 conector
+    D.splitters.forEach(sp => { if (!sp.plug) return; const pb = B.find(x => x.key === 'p:box'), sb = B.find(x => x.key === sp.key); if (!pb || !sb || pb.x == null || sb.x == null) return; const i = pb.ports.findIndex(q => q.id === sp.plug); if (i < 0) return;
+      const a = [pb.right ? pb.x + BW : pb.x, pb.y + pinOff(pb, { t: 'p', p: sp.plug })], z = [sb.x, sb.y + sb.h / 2]; const P2 = simple(a, z);
+      s += `<path class="plugln" data-plug="${esc(sp.key)}" d="${pathD(P2)}" fill="none" stroke="#334155" stroke-width="3" stroke-linejoin="round"><title>${esc(sp.code + ' plugado na ' + ((P(sp.plug) || {}).label || 'porta') + ' · 1 conector (' + spliceLoss('conector').toFixed(2).replace('.', ',') + ' dB)')}</title></path>`;
+      const mx = a[0] + (z[0] - a[0]) / 2; s += `<path d="M${mx - 5} ${a[1] - 7} V${a[1] + 7} M${mx + 5} ${a[1] - 7} V${a[1] + 7}" stroke="#334155" stroke-width="3"/>`; });
     D.cablePorts.forEach((cp, j) => { let P = paths['p' + j]; if (!P) { const bl = B.find(x => x.key === 'c:' + cp.l); const b = pinXY(cp.end, B); if (!bl || !b) return; P = simple([bl.right ? bl.x : bl.x + BW, bl.y + HEAD / 2], b); } s += `<path d="${pathD(P)}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"><title>Cabo ligado nesta porta pelo mapa; fibra a definir (arraste a fibra até a porta)</title></path>`; });
     s += '</svg>';
     if (D.drag && D.drag.kind === 'wire' && D.drag.to) { const a = D.drag.from; s += `<svg class="ln" width="4000" height="4000"><path d="M${a[0]} ${a[1]} L${D.drag.to[0]} ${D.drag.to[1]}" stroke="#127a5b" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/></svg>`; }
@@ -475,16 +491,19 @@
       const s = b.s, h = b.h; const pin = pinPower({ t: 'sp', s: s.key, r: 'in', n: 1 }); const bal = /^1x/.test(s.razao);
       let outs = ''; for (let n = 1; n <= b.nOut; n++) {
         const ep = { t: 'sp', s: s.key, r: 'out', n: n }; const p = pinPower(ep); const y = pinOff(b, ep); const pc = outPct(s.razao, n); const c = connOf(ep);
+        if (s.plug) { const op = s.id ? D.data.ports.find(q => q.node_id === s.id && q.port_role === 'spl_out' && q.port_num === n) : null; const cl = op ? clientsOf(op.id) : []; const bound = op && (cl.length || (D.data.bound_ports || []).indexOf(op.id) >= 0);
+          outs += `<span class="ol up" style="top:${y - 14}px" title="${esc(epLabel(ep))}"><b>${esc(plugOutLabel(s, n))}</b>${pc == null ? '' : ' ' + pc + ' %'} <i>${fmt(p)}</i></span><span class="ol dn" style="top:${y + 2}px">${cl.length ? esc(cl[0].login) : (bound ? 'cliente vinculado' : 'livre')}</span>`; continue; }
         outs += `<span class="ol up" style="top:${y - 14}px" title="${esc(epLabel(ep))}">${pc == null ? '' : `<b>${n} · ${pc} %</b> `}<i>${fmt(p)}</i></span>`;
         if (c) { const o = shortLabel(otherEnd(c, ep)); outs += `<span class="ol dn" style="top:${y + 2}px">${o[1] ? `<em style="background:${o[1]}"></em>` : ''}${esc(o[0])}</span>`; }
       }
-      return `<div class="spl ${bal ? 'bal' : 'unb'}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${h}px"><svg width="${SW}" height="${h}"><polygon points="0,${h / 2 - 12} ${SW},0 ${SW},${h} 0,${h / 2 + 12}" stroke-width="${sel ? 3 : 2}" stroke-linejoin="round"/></svg>
-        <span class="lb">${esc(s.code)} · ${esc(s.razao)} ${bal ? 'balanceado' : 'desbalanceado'}</span><span class="ra" style="top:${h / 2 - 9}px">${esc(s.razao)}</span><span class="din" style="top:${h / 2 - 22}px">${fmt(pin)}</span>${outs}</div>`;
+      return `<div class="spl ${bal ? 'bal' : 'unb'}${s.plug ? ' plug' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${h}px"><svg width="${SW}" height="${h}"><polygon points="0,${h / 2 - 12} ${SW},0 ${SW},${h} 0,${h / 2 + 12}" stroke-width="${sel ? 3 : 2}" stroke-linejoin="round"/></svg>
+        <span class="lb">${esc(s.code)} · ${esc(s.razao)} ${s.plug ? 'conectorizado · ' + esc((P(s.plug) || {}).label || '') : (bal ? 'balanceado' : 'desbalanceado')}</span><span class="ra" style="top:${h / 2 - 9}px">${esc(s.razao)}</span><span class="din" style="top:${h / 2 - 22}px">${fmt(pin)}</span>${outs}</div>`;
     }
     if (b.kind === 'ports') {
       return `<div class="blk${b.right ? ' right' : ''}${sel ? ' sel' : ''}" data-blk="${b.key}" style="left:${b.x}px;top:${b.y}px;height:${b.h}px"><div class="bh"><span>CLIENTES</span><b>${esc(D.box.code)}</b><div>Portas de atendimento (${b.ports.length})</div></div>`
         + b.ports.map(p => { const ep = { t: 'p', p: p.id }; const c = connOf(ep); const cl = clientsOf(p.id); const bound = cl.length || (D.data.bound_ports || []).indexOf(p.id) >= 0; const who = cl.map(x => x.nome ? x.nome + ' (' + x.login + ')' : x.login).join(', ');
-          return `<div class="rw" title="${esc(p.label + (who ? ' · cliente: ' + who : (bound ? ' · cliente vinculado' : ' · sem cliente')) + (c ? ' · ligada em ' + epLabel(otherEnd(c, ep)) : ''))}"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> ${cl.length ? `<span class="cli">${esc(cl[0].login)}${cl.length > 1 ? ' +' + (cl.length - 1) : ''}</span> ` : ''}<span style="color:#5f6672">${c ? '← ' + esc(shortLabel(otherEnd(c, ep))[0]) : (bound ? (cl.length ? '' : 'cliente vinculado') : 'livre')}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`; }).join('') + '</div>';
+          const pl = plugAt(p.id); if (pl) return `<div class="rw" data-prow="${p.id}" title="${esc(p.label + ' · splitter conectorizado ' + pl.code + ' ' + pl.razao + ' plugado (clientes nas saídas ' + plugOutLabel(pl, 1) + '…)' + (c ? ' · alimentada por ' + epLabel(otherEnd(c, ep)) : ''))}"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> <span class="cli">${esc(pl.code)} ${esc(pl.razao)} plugado</span> <span style="color:#5f6672">${c ? '← ' + esc(shortLabel(otherEnd(c, ep))[0]) : ''}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`;
+          return `<div class="rw" data-prow="${p.id}" title="${esc(p.label + (who ? ' · cliente: ' + who : (bound ? ' · cliente vinculado' : ' · sem cliente')) + (c ? ' · ligada em ' + epLabel(otherEnd(c, ep)) : ''))}"><span class="nm"><b style="font-weight:600">${esc(p.label)}</b> ${cl.length ? `<span class="cli">${esc(cl[0].login)}${cl.length > 1 ? ' +' + (cl.length - 1) : ''}</span> ` : ''}<span style="color:#5f6672">${c ? '← ' + esc(shortLabel(otherEnd(c, ep))[0]) : (bound ? (cl.length ? '' : 'cliente vinculado') : 'livre')}</span></span><span class="db">${fmt(pinPower(ep))}</span></div>`; }).join('') + '</div>';
     }
     const l = b.l; const R = (D.data.routes || []).find(r => r.id === l.route_id); const far = farName(l);
     const row = f => { const ep = { t: 'f', l: l.id, f: f }; const c = connOf(ep); const g = fiberTag(l, f); const p = pinPower(ep); return `<div class="rw" style="${!b.tubes && f > 1 && (f - 1) % 12 === 0 ? 'border-top:1px dashed #c9ced6' : ''}"><span class="nm"><b style="font-weight:600">${g.txt} ${g.col[0]}</b> <span style="color:#5f6672">${c ? (b.right ? '← ' : '→ ') + esc(epLabel(otherEnd(c, ep))) : ''}</span></span><span class="db"${p == null ? ' style="color:#9aa1ab;font-weight:400"' : ''}>${fmt(p)}</span></div>`; };
@@ -502,7 +521,7 @@
     const pin = (ep, xy, txt, col) => { const c = connOf(ep); const light = col && LIGHT.indexOf(col[0]) >= 0; s += `<button class="dgpin${c || D.cablePorts.some(cp => epKey(cp.end) === epKey(ep)) ? '' : ' free'}" data-pin='${esc(JSON.stringify(ep))}' title="${esc(epLabel(ep) + (c ? ' · ligado em ' + epLabel(otherEnd(c, ep)) : ' · livre'))}" style="left:${xy[0]}px;top:${xy[1]}px;background:${col ? col[1] : '#fff'};color:${col && !light ? '#fff' : '#1c2430'}">${txt}</button>`; };
     B.forEach(b => {
       if (b.kind === 'cable') for (let f = 1; f <= b.rows; f++) { if (b.fy && b.fy[f] == null) continue; const ep = { t: 'f', l: b.l.id, f: f }; const g = fiberTag(b.l, f); pin(ep, pinXY(ep, B), g.k, g.col); }
-      else if (b.kind === 'spl') { pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), 'E', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
+      else if (b.kind === 'spl') { if (!b.s.plug) pin({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, pinXY({ t: 'sp', s: b.s.key, r: 'in', n: 1 }, B), 'E', null); for (let n = 1; n <= b.nOut; n++) { const ep = { t: 'sp', s: b.s.key, r: 'out', n: n }; pin(ep, pinXY(ep, B), n, null); } }
       else b.ports.forEach(p => { const ep = { t: 'p', p: p.id }; pin(ep, pinXY(ep, B), p.port_num, null); });
     });
     return s;
@@ -521,7 +540,7 @@
         return `<aside><div class="k">SPLITTER</div><div class="big">${esc(s.code)}</div><div class="mut">${/^1x/.test(s.razao) ? 'Balanceado' : 'Desbalanceado'} · ${used} ligação(ões)</div>
           <label class="k" style="display:block;margin-top:16px" for="dg-ra">RAZÃO</label><select id="dg-ra" data-dgc="razao"${D.ro ? ' disabled' : ''}>${BAL.concat(UNB).map(r => `<option value="${r}"${r === s.razao ? ' selected' : ''}>${r} (${String(splLossLocal(r, 1)).replace('.', ',')}${/^1x/.test(r) ? '' : ' / ' + String(splLossLocal(r, 2)).replace('.', ',')} dB)</option>`).join('')}</select>
           <div class="g2"><div><span class="mut">Entrada (est.)</span><b style="font-size:14px;color:#0e7490">${fmt(pinPower({ t: 'sp', s: s.key, r: 'in', n: 1 }))}</b></div><div><span class="mut">Saída 1 (est.)</span><b style="font-size:14px;color:#0e7490">${fmt(pinPower({ t: 'sp', s: s.key, r: 'out', n: 1 }))}</b></div></div>
-          ${D.ro || !portsOf(D.box.id).some(p => p.port_role === 'fo') ? '' : `<button class="btn" style="width:100%;margin-top:12px" data-dg="outs-ports"${outPortPairs(s.key).length ? '' : ' disabled'}>Ligar saídas livres às portas livres</button>`}<div class="mut" style="margin-top:10px">Trocar a razão desfaz as ligações dele (o rascunho guarda; salve para publicar).</div>${D.ro ? '' : '<button class="btnd" data-dg="del-spl">Remover splitter</button>'}</aside>`; }
+          ${D.ro || s.plug || !portsOf(D.box.id).some(p => p.port_role === 'fo') ? '' : `<button class="btn" style="width:100%;margin-top:12px" data-dg="outs-ports"${outPortPairs(s.key).length ? '' : ' disabled'}>Ligar saídas livres às portas livres</button>`}<div class="mut" style="margin-top:10px">${s.plug ? 'Conectorizado, plugado na ' + esc((P(s.plug) || {}).label || 'porta') + ' (1 conector). Trocar a razão mantém as saídas e os clientes; só as saídas que deixam de existir precisam estar livres.' : 'Trocar a razão desfaz as ligações dele (o rascunho guarda; salve para publicar).'}</div>${D.ro ? '' : '<button class="btnd" data-dg="del-spl">Remover splitter</button>'}</aside>`; }
     }
     if (D.tool === 'spl' && !D.ro) return `<aside><div class="k">NOVO SPLITTER</div><label class="k" style="display:block;margin-top:12px" for="dg-nr">RAZÃO</label><select id="dg-nr" data-dgc="newrazao">${BAL.concat(UNB).map(r => `<option value="${r}"${r === D.newRazao ? ' selected' : ''}>${r}${/^1x/.test(r) ? ' balanceado' : ' desbalanceado'}</option>`).join('')}</select><div class="mut" style="margin-top:10px">Clique no diagrama para posicionar. Ligue a entrada arrastando de uma fibra (ou da saída de outro splitter, em cascata).</div></aside>`;
     const nF = D.conns.filter(c => !c.cord && c.splice === 'fusao').length, nC = D.conns.filter(c => !c.cord && c.splice === 'conector').length, nP = D.conns.filter(c => !c.cord && c.splice === 'passante').length;
@@ -538,6 +557,11 @@
   }
   function drawMenu() {
     const m = D.menu;
+    if (m.port) { const p = P(m.port); if (!p) return ''; const pl = plugAt(p.id); const cl = clientsOf(p.id); const bound = cl.length || (D.data.bound_ports || []).indexOf(p.id) >= 0;
+      const head = `<div class="menu" data-pmenu="${p.id}" style="left:${m.x}px;top:${m.y}px;width:auto;min-width:240px"><h4>${esc(p.label)} · lado externo</h4>`;
+      if (pl) return head + `<div class="mut" style="padding:2px 8px 6px;font-size:12px">${esc(pl.code + ' ' + pl.razao)} conectorizado plugado · clientes em ${esc(plugOutLabel(pl, 1))}…</div><button data-dg="plug-sel">Ver / trocar a razão</button><div style="height:1px;margin:6px 4px;background:#e2e5ea"></div><button class="dg2" data-dg="plug-del">Desplugar (remover splitter)</button></div>`;
+      if (bound) return head + `<div class="mut" style="padding:2px 8px 6px;font-size:12px">Porta com cliente vinculado: mova o cliente antes de plugar um splitter.</div><button disabled>Plugar splitter conectorizado</button></div>`;
+      return head + `<label class="k" style="display:block;padding:2px 8px" for="dg-pr">RAZÃO</label><select id="dg-pr" data-dgc="plugrazao" style="margin:0 8px 6px;width:calc(100% - 16px)">${BAL.concat(UNB).map(r => `<option value="${r}"${r === (D.plugRazao || '1x2') ? ' selected' : ''}>${r}${/^1x/.test(r) ? ' balanceado' : ' desbalanceado'}</option>`).join('')}</select><button data-dg="plug">Plugar splitter conectorizado</button></div>`; }
     if (m.blk) { const b = (D.B || []).find(x => x.key === m.blk); if (!b) return '';
       if (b.kind === 'spl') { const n = outPortPairs(b.s.key).length; return `<div class="menu" style="left:${m.x}px;top:${m.y}px;width:auto;min-width:220px"><h4>${esc(b.s.code)} · ${esc(b.s.razao)}</h4><button data-dg="outs-ports"${n ? '' : ' disabled'} title="${n ? n + ' saída(s) livre(s) para porta(s) livre(s)' : 'Sem saída livre ou sem porta livre'}">Ligar saídas livres às portas livres</button><div style="height:1px;margin:6px 4px;background:#e2e5ea"></div><button class="dg2" data-dg="del-spl-menu">Remover splitter</button></div>`; }
       const pass = b.kind === 'cable' && !D.ro ? D.cables.filter(o => o.id !== b.l.id).map(o => { const n = passPairs(b.l, o).length; return `<button data-dg="pass-${o.id}"${n ? '' : ' disabled'} title="${n ? n + ' fibra(s) livres nos dois cabos, número com número' : 'Nenhuma fibra livre com o mesmo número nos dois cabos'}">Passar fibras livres para ${esc(o.code || 'cabo')} (passante)</button>`; }).join('') : '';
@@ -567,6 +591,7 @@
     w.onclick = e => { const b = e.target.closest('[data-dg]'); if (b && !b.disabled) act(b.dataset.dg); };
     w.onchange = e => { const t = e.target; const k = t.dataset.dgc; if (!k) return;
       if (k === 'newrazao') { D.newRazao = t.value; return; }
+      if (k === 'plugrazao') { D.plugRazao = t.value; return; }
       if (k === 'splice') { D.conns[D.sel.i].splice = t.value; return change('trocar emenda'); }
       if (k === 'razao') { const s = D.splitters.find(x => x.key === D.sel.key); s.razao = t.value; const max = outsOf(t.value); D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > max)); if (!/^1x/.test(t.value)) D.conns = D.conns.filter(c => ![c.a, c.b].some(e2 => e2.t === 'sp' && e2.s === s.key && e2.r === 'out' && e2.n > 2)); return change('razão de ' + s.code + ' → ' + t.value); } };
     if (!cv) return;
@@ -593,7 +618,10 @@
       if (d.kind === 'blk' && d.moved) { settle(d.key); return change('mover ' + blkName(d.key)); }
       if (d.kind === 'wire') { const t = document.elementFromPoint(e.clientX, e.clientY); const pin = t && t.closest ? t.closest('[data-pin]') : null; if (pin) connect(d.ep, JSON.parse(pin.dataset.pin)); else render(); }
     };
-    cv.oncontextmenu = e => { e.preventDefault(); const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]');
+    cv.oncontextmenu = e => { e.preventDefault();
+      const pr = e.target.closest('[data-prow]'), pn = e.target.closest('[data-pin]'); const pep = pn ? JSON.parse(pn.dataset.pin) : null; const pid = pr ? +pr.dataset.prow : (pep && pep.t === 'p' ? pep.p : null);
+      if (pid != null && !D.ro) { const r = cv.getBoundingClientRect(); D.sel = null; D.menu = { port: pid, x: e.clientX - r.left + 8, y: e.clientY - r.top }; return render(); }
+      const mk = e.target.closest('[data-mk]') || e.target.closest('[data-ln]');
       const bk = !mk && e.target.closest('[data-blk]'); if (bk && !D.ro) { const r = cv.getBoundingClientRect(); D.sel = { k: 'b', key: bk.dataset.blk }; D.menu = { blk: bk.dataset.blk, x: e.clientX - r.left + 8, y: e.clientY - r.top }; return render(); }
       if (!mk || D.ro) return; const r = cv.getBoundingClientRect(); const i = +(mk.dataset.mk || mk.dataset.ln); if (D.conns[i].cord) return; D.sel = { k: 'c', i: i }; D.menu = { i: i, x: e.clientX - r.left + 8, y: e.clientY - r.top }; render(); };
     cv.onwheel = e => { e.preventDefault(); const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top; const z = Math.max(0.25, Math.min(2.5, D.view.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); D.view.x = mx - (mx - D.view.x) * z / D.view.z; D.view.y = my - (my - D.view.y) * z / D.view.z; D.view.z = z; render(); };
@@ -602,6 +630,7 @@
   function connect(a, b) {
     if (epKey(a) === epKey(b)) return render();
     if (a.t === 'f' && b.t === 'f' && a.l === b.l) { D.o.toast('Pinos do mesmo cabo: escolha uma fibra de outro cabo, um splitter ou uma porta.', true); return render(); }
+    if ([a, b].some(e => e.t === 'sp' && e.r === 'in' && (D.splitters.find(x => x.key === e.s) || {}).plug)) { D.o.toast('A entrada do splitter conectorizado é a própria porta onde ele está plugado.', true); return render(); }
     if (a.t === 'sp' && b.t === 'sp' && a.s === b.s) { D.o.toast('Entrada e saída do mesmo splitter não se ligam.', true); return render(); }
     // saída de splitter que está numa porta de atendimento, solta numa fibra/porta livre: MOVE a ligação (com aviso)
     for (const [x, y] of [[a, b], [b, a]]) {
@@ -628,7 +657,7 @@
   }
   /** Saídas livres do splitter × portas de atendimento livres: saída n na porta n quando dá, senão na próxima livre. */
   function outPortPairs(key) {
-    const s = D.splitters.find(x => x.key === key); const ports = portsOf(D.box.id).filter(p => p.port_role === 'fo'); if (!s || !ports.length) return [];
+    const s = D.splitters.find(x => x.key === key); const ports = portsOf(D.box.id).filter(p => p.port_role === 'fo' && !plugAt(p.id)); if (!s || s.plug || !ports.length) return [];
     const outs = []; for (let n = 1; n <= outsOf(s.razao); n++) if (!connOf({ t: 'sp', s: key, r: 'out', n: n })) outs.push(n);
     const freeP = ports.filter(p => !connOf({ t: 'p', p: p.id })); const pairs = [];
     outs.slice().forEach(n => { const p = freeP.find(q => q.port_num === n); if (p) { pairs.push([n, p]); freeP.splice(freeP.indexOf(p), 1); outs.splice(outs.indexOf(n), 1); } });
@@ -639,6 +668,13 @@
     const s = D.splitters.find(x => x.key === key); const pr = outPortPairs(key); if (!pr.length) { D.o.toast('Sem saída livre ou sem porta de atendimento livre.', true); return render(); }
     pr.forEach(([n, p]) => D.conns.push({ a: { t: 'sp', s: key, r: 'out', n: n }, b: { t: 'p', p: p.id }, splice: 'conector', cord: true }));
     D.o.toast(pr.length + ' saída(s) de ' + s.code + ' ligada(s) às portas. Ctrl+Z desfaz.', false); change('ligar ' + pr.length + ' saída(s) de ' + s.code + ' às portas');
+  }
+  /** Rodada 4, item 5: splitter conectorizado no lado externo da porta (entrada = a própria porta, 1 conector). */
+  function plugSplitter(pid, razao) {
+    const p = P(pid); if (!p || plugAt(pid)) return render();
+    const key = 's:new' + (D.seq++); D.splitters.push({ key: key, id: null, razao: razao, code: 'SP novo', plug: pid }); delete D.layout[key]; fixLayout(); settle(key);
+    D.sel = { k: 'b', key: key }; D.o.toast('Splitter ' + razao + ' conectorizado plugado na ' + p.label + ': clientes em ' + plugOutLabel(D.splitters[D.splitters.length - 1], 1) + '…', false);
+    change('plugar splitter ' + razao + ' na ' + p.label); return setTimeout(fitView, 30);
   }
   function removeSplitter(key) { const sp0 = D.splitters.find(s => s.key === key); const lbl = 'remover ' + (sp0 ? sp0.code : 'splitter'); D.splitters = D.splitters.filter(s => s.key !== key); D.conns = D.conns.filter(c => ![c.a, c.b].some(e => e.t === 'sp' && e.s === key)); D.cablePorts = D.cablePorts.filter(cp => !(cp.end.t === 'sp' && cp.end.s === key)); delete D.layout[key]; D.sel = null; change(lbl); }
   function fitView() {
@@ -664,6 +700,8 @@
     if (a === 'del-conn') { const i = D.menu ? D.menu.i : D.sel.i; const c = D.conns[i]; D.conns.splice(i, 1); D.menu = null; D.sel = null; return change(c ? 'excluir ' + shortLabel(c.a)[0] + ' ↔ ' + shortLabel(c.b)[0] : 'excluir ligação'); }
     if (a === 'undo' || a === 'redo') return undoLocal(a === 'redo');
     if (a === 'del-spl') return removeSplitter(D.sel.key);
+    if (a === 'plug') { const pid = (D.menu || {}).port; D.menu = null; return pid ? plugSplitter(pid, D.plugRazao || '1x2') : render(); }
+    if (a === 'plug-sel' || a === 'plug-del') { const pl = plugAt((D.menu || {}).port); D.menu = null; if (!pl) return render(); if (a === 'plug-del') return removeSplitter(pl.key); D.sel = { k: 'b', key: pl.key }; return render(); }
     if (a === 'draft-keep') { loadPayload(D.ask.payload); fixLayout(); D.undoS = []; D.redoS = []; D.snap = snapOf(); if (D.ask.base !== D.rev) D.o.toast('O diagrama publicado mudou depois deste rascunho: confira antes de salvar.', true); D.ask = null; D.dirty = true; render(); return setTimeout(fitView, 30); }
     if (a === 'draft-drop') { D.ask = null; fetchJson('POST', '/diagrama/rascunho/descartar', { caixa: D.box.id }); return render(); }
     if (a === 'ask-save') { const then = D.ask.then; D.ask = null; return save(then); }

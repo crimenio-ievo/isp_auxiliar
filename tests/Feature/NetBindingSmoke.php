@@ -279,6 +279,39 @@ try {
     $pdo->exec("INSERT INTO net_onus (id,provider_id,device_id,slot,pon_index,onu_index,snmp_index,onu_identifier,identifier_type,first_seen_at,last_seen_at) VALUES (9,$providerId,1,1,1,9,'1.1.9','006D61EE0090','epon_mac',NOW(),NOW())");
     $pdo->exec("INSERT INTO net_onus (id,provider_id,device_id,slot,pon_index,onu_index,snmp_index,onu_identifier,identifier_type,first_seen_at,last_seen_at) SELECT 10,$other,1,1,1,10,'1.1.10','006D61FF0100','epon_mac',NOW(),NOW()");
     $check($post('onu', ['onu_id' => '10', 'login' => 'ana', 'acao' => 'confirmar'])->status() === 404, 'ONU de outro provedor: 404');
+    // --- Rodada 4, item 5: splitter conectorizado plugado na porta (saidas "P3·S1" recebem cliente) ---
+    $a3 = $port($ctoA, 3);
+    $check($count("SELECT COUNT(*) FROM client_network_bindings WHERE ativo=1 AND cto_port_id=$a3") === 0, 'A3 livre antes do plug');
+    $r = $gateway->create(['node_type' => 'splitter', 'name' => 'SPZ plug', 'parent_node_id' => (string) $ctoA, 'attrs' => json_encode(['razao' => '1x2', 'conectorizado' => true, 'porta_id' => $a3])]);
+    $check($r['ok'], 'cria splitter conectorizado plugado na A3: ' . $r['message']);
+    $spz = (int) $pdo->query("SELECT id FROM map_nodes WHERE name='SPZ plug'")->fetchColumn();
+    $s1 = (int) $pdo->query("SELECT id FROM map_ports WHERE node_id=$spz AND port_role='spl_out' AND port_num=1")->fetchColumn();
+    $bound = array_map('strval', $pdo->query('SELECT mkauth_login FROM client_network_bindings WHERE ativo=1')->fetchAll(PDO::FETCH_COLUMN));
+    $free = array_values(array_diff(array_keys($directory->clients), $bound));
+    $check($free !== [], 'ha cliente sem vinculo para o teste do plug');
+    $r = $post('bindCto', ['cto_id' => (string) $ctoA, 'port_id' => (string) $a3, 'login' => $free[0]]);
+    $check($r->status() === 422 && str_contains($json($r)['message'], 'P3·S1'), 'porta com splitter plugado: 422 indicando P3·S1');
+    $r = $post('bindCto', ['cto_id' => (string) $ctoA, 'port_id' => (string) $s1, 'login' => $free[0]]);
+    $check($r->status() === 200 && (int) $pdo->query("SELECT cto_port_id FROM client_network_bindings WHERE ativo=1 AND mkauth_login='{$free[0]}'")->fetchColumn() === $s1, 'vincula cliente na saida P3·S1 do splitter plugado');
+    $fp = $json($get('ficha', ['id' => (string) $ctoA]))['data']['portas'];
+    $rot = array_column($fp, 'rotulo');
+    $i3 = array_search('Porta 3', $rot, true);
+    $check($i3 !== false && ($rot[$i3 + 1] ?? '') === 'P3·S1' && ($rot[$i3 + 2] ?? '') === 'P3·S2' && str_contains((string) $fp[$i3]['ligacao'], 'conectorizado') && ($fp[$i3 + 1]['cliente']['login'] ?? '') === $free[0], 'ficha: P3·S1 (com o cliente) e P3·S2 logo abaixo da Porta 3');
+    $ok = false;
+    foreach ($json($ctoCtl->list(new Request('GET', '/x')))['data']['ctos'] as $c) {
+        if ($c['id'] === $ctoA) { $ok = $c['portas']['total'] === 6; }
+    }
+    $check($ok, 'lista de CTOs: A3 plugada conta as 2 saidas como pontos (6)');
+    // cordao interno (saida de splitter da propria caixa -> porta) nao impede cliente na porta (bug da rodada 3)
+    $r = $gateway->create(['node_type' => 'splitter', 'name' => 'SPZ int', 'parent_node_id' => (string) $ctoA, 'attrs' => '{"razao":"1x2"}']);
+    $spi = (int) $pdo->query("SELECT id FROM map_nodes WHERE name='SPZ int'")->fetchColumn();
+    $o1 = (int) $pdo->query("SELECT id FROM map_ports WHERE node_id=$spi AND port_role='spl_out' AND port_num=1")->fetchColumn();
+    $r = $post('bindCto', ['cto_id' => (string) $ctoA, 'port_id' => (string) $o1, 'login' => $free[1] ?? $free[0]]);
+    $check($r->status() === 422, 'saida de splitter NAO plugado nao e ponto de cliente: 422');
+    $a2 = $port($ctoA, 2);
+    $pdo->exec("INSERT INTO map_links (provider_id,link_type,medium,from_node_id,to_node_id,from_port_id,to_port_id,created_at,updated_at) VALUES ($providerId,'cordao','fibra',$spi,$ctoA,$o1,$a2,NOW(),NOW())");
+    $r = $post('bindCto', ['cto_id' => (string) $ctoA, 'port_id' => (string) $a2, 'login' => $free[1] ?? $free[0], 'mover' => '1']);
+    $check($r->status() === 200, 'porta alimentada por cordao interno do splitter da caixa recebe cliente (' . $r->status() . ' ' . ($json($r)['message'] ?? '') . ')');
     $log = (string) $pdo->query("SELECT GROUP_CONCAT(context_json) FROM audit_logs WHERE action LIKE 'net.binding.%'")->fetchColumn();
     $check(!str_contains($log, '12345678901'), 'auditoria dos vinculos nunca guarda CPF');
 } finally {
