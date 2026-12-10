@@ -4,6 +4,7 @@
 // Uso: PLAYWRIGHT_PATH=<.../node_modules/playwright> CAPTURAS_DIR=/tmp/capturas/x [TILES=0] [SO=1,2,...] node tests/browser/mapa_rodada3.js
 //  TILES=0 bloqueia os tiles de satélite (padrão: carrega, para as capturas sobre satélite).
 //  SO=lista restringe às seções (ex.: SO=cap,1,2). "cap" = capturas visuais.
+//  ANTES_REF=<commit> serve app.js/app.css/power.js/diagrama.js daquele commit (git show), para as capturas "antes".
 const { spawnSync, spawn } = require('child_process');
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '../..');
@@ -30,6 +31,10 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
     await ctx.addCookies([{ name: 'isp_auxiliar_session', value: ses.gestor, url: BASE }]);
     if (process.env.TILES === '0') await ctx.route(/arcgisonline|openstreetmap/, r => r.fulfill({ status: 204, body: '' }));
+    if (process.env.ANTES_REF) for (const f of ['app.js', 'app.css', 'power.js', 'diagrama.js']) {
+      const body = spawnSync('git', ['show', process.env.ANTES_REF + ':modules/isp_map/mapa/' + f], { cwd: root, encoding: 'utf8' }).stdout;
+      await ctx.route(new RegExp('/mapa/js/' + f.replace('.', '\\.') + '(\\?|$)'), r => r.fulfill({ status: 200, body: body, contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript' }));
+    }
     const page = await ctx.newPage(); const errors = []; global.__page = page;
     page.on('pageerror', e => errors.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
@@ -73,6 +78,8 @@ const epKey = e => e.t === 'f' ? 'f:' + e.l + ':' + e.f : (e.t === 'sp' ? 'sp:' 
       if (!ar) { const r = await post('/areas', { name: 'Área da captura', geometry: JSON.stringify(g) }); ar = r.data.area; await reload(); }
       await page.evaluate(id => window.MapaApp.setFocus({ k: 'area', id: id }, true), ar.id); await centerOn([+c1.lat, +c1.lng], 16.3); await shot('v17-area-satelite');
       await page.evaluate(() => window.MapaApp.setFocus(null)); await page.waitForTimeout(300);
+      // diagrama da CTO-001 (antes/depois)
+      await openDiagram(c1.id); await page.click('#dg-wrap [data-dg="full"]'); await page.waitForTimeout(200); await fit(); await shot('d00-diagrama-CTO-001'); await closeDiagram('ask-drop');
     });
 
     /* ---------- seções dos itens: acrescentadas a cada item ---------- */
