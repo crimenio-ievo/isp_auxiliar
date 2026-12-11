@@ -4422,3 +4422,12 @@ document.querySelectorAll('[data-network-search]').forEach((form) => {
     document.addEventListener('click', (event) => { if (!form.contains(event.target)) { generation++; list.hidden = true; } });
 });
 
+
+// Formulário que se envia ao mudar um campo (ex.: mês do relatório DICI), sem botão "Gerar".
+document.querySelectorAll('form[data-submit-on-change]').forEach((form) => {
+    form.addEventListener('change', () => {
+        if (typeof form.reportValidity !== 'function' || form.reportValidity()) {
+            form.submit();
+        }
+    });
+});

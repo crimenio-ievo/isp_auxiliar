@@ -70,8 +70,39 @@ foreach (['sem_velocidade' => 2, 'tecnologia_desconhecida' => 1, 'documento_inva
     $assert(($types[$type] ?? 0) === $qty, "pendência {$type}: esperado {$qty}, obtido " . ($types[$type] ?? 0));
 }
 $divergent = array_values(array_filter($res['pending'], static fn (array $p): bool => $p['tipo'] === 'cidade_x_ibge'));
-$assert(str_contains($divergent[0]['detalhe'], 'predominante') && $divergent[0]['login'] !== '', 'divergência cidade x IBGE traz login e detalhe');
-$assert(count($res['alerts']) >= 2, 'alertas: processando e rádio sem código');
+$assert($divergent[0]['problema'] === 'Cidade "COIMBRA", mas código IBGE 3124005 (Ervália). Hoje ele conta em Ervália.' && $divergent[0]['login'] !== '', 'divergência pelo nome oficial do IBGE: ' . $divergent[0]['problema']);
+$assert($divergent[0]['grupo'] === 'confira' && $divergent[0]['acao'] === 'Corrigir a cidade ou o código IBGE no cadastro do MkAuth.', 'divergência é aviso, com o que fazer');
+foreach ($res['pending'] as $p) {
+    $assert($p['problema'] !== '' && $p['acao'] !== '' && in_array($p['grupo'], ['fora', 'confira'], true), 'toda pendência tem problema, ação e grupo: ' . $p['tipo']);
+    $assert(($p['grupo'] === 'fora') === ($p['tipo'] !== 'cidade_x_ibge' && $p['tipo'] !== 'ibge_sem_nome'), 'grupo certo: ' . $p['tipo']);
+}
+$assert(count($res['alerts']) === 1 && str_contains($res['alerts'][0], 'repetida'), 'alertas: só a nota repetida (processando e rádio vão para o checklist)');
+$assert($report->radioCodePending($res) === (DiciReport::TECNOLOGIAS['D']['tecnologia'] === DiciReport::TECNOLOGIA_PENDENTE), 'rádio pendente detectado');
+$assert($res['month_label'] === 'setembro de 2026' && $res['mes'] === '9', 'mês por extenso e mês Anatel sem zero');
+
+// Tabela por cidade: nome oficial, PF+PJ somados, subtotal por cidade, cartões.
+$ci = $res['cities'];
+$assert($ci['total'] === $c['acessos'] && $ci['fibra'] + $ci['radio'] === $ci['total'], 'cidades: total e fibra+rádio');
+$assert($ci['pj'] === 1 && $ci['urbanos'] === 1 && $ci['cidades'] === 3, 'cartões: 1 PJ, 1 urbano, 3 cidades (' . json_encode([$ci['pj'], $ci['urbanos'], $ci['cidades']]) . ')');
+$coimbra = array_values(array_filter($ci['rows'], static fn (array $r): bool => $r['cod_ibge'] === '3116704'));
+$assert($coimbra[0]['cidade'] === 'Coimbra' && $coimbra[0]['primeira_da_cidade'] && !$coimbra[1]['primeira_da_cidade'], 'cidade oficial e marca de 1ª linha');
+$assert($coimbra[0]['subtotal_cidade'] === array_sum(array_column($coimbra, 'clientes')), 'subtotal da cidade');
+$fibra100 = array_values(array_filter($coimbra, static fn (array $r): bool => $r['servico'] === 'Fibra' && $r['velocidade'] === 100.0 && $r['area'] === 'Rural'));
+$assert(count($fibra100) === 1 && $fibra100[0]['clientes'] === 3, 'PF e PJ somados na tabela por cidade (2 PF + 1 PJ)');
+$names = array_values(array_unique(array_column($ci['rows'], 'cidade')));
+$assert($names === ['Coimbra', 'Ervália', 'Paula Cândido'], 'cidades em ordem alfabética: ' . implode(',', $names));
+$cityCsv = $report->cityCsv($res);
+$assert(str_starts_with($cityCsv, "\xEF\xBB\xBFCidade;\"Código IBGE\";Área;Serviço;Velocidade;Clientes\r\n"), 'planilha por cidade: cabeçalho com BOM e CRLF');
+$assert(str_contains($cityCsv, "Coimbra;3116704;Rural;Fibra;\"100 Mbps\";3\r\n") && str_ends_with($cityCsv, "Total;;;;;{$ci['total']}\r\n"), 'planilha por cidade: linha e total');
+$assert(substr_count($cityCsv, "\r\n") === count($ci['rows']) + 2, 'planilha: cabeçalho + combinações + total');
+
+// Código IBGE fora da lista oficial: aviso, mas continua no arquivo.
+$unknown = $report->analyze('2026-06', [$row(['cidade_ibge' => '3199999', 'cidade' => 'Lugar Nenhum'])], 0);
+$assert($unknown['controls']['acessos'] === 1 && $unknown['pending'][0]['tipo'] === 'ibge_sem_nome' && $unknown['pending'][0]['grupo'] === 'confira', 'IBGE sem nome oficial = aviso, no arquivo');
+$assert($unknown['cities']['rows'][0]['cidade'] === '(código 3199999)' && $unknown['month_label'] === 'junho de 2026', 'cidade sem nome oficial mostra o código');
+$assert($report->officialName('3124005') === 'Ervália' && $report->officialName('0000000') === '', 'lista oficial do IBGE carregada');
+$ibgeFile = json_decode((string) file_get_contents($root . '/' . DiciReport::MUNICIPIOS_FILE), true);
+$assert(($ibgeFile['total'] ?? 0) === 853 && count($ibgeFile['municipios']) === 853 && str_contains((string) $ibgeFile['fonte'], 'servicodados.ibge.gov.br'), 'arquivo IBGE MG: 853 municípios e fonte');
 $group = $res['groups'][$cnpj];
 $byKey = [];
 foreach ($group['rows'] as $r) {
@@ -92,7 +123,7 @@ $assert($report->analyze('2026-09', [$row(['cnpj' => ''])], 0)['controls']['aces
 // CSV Anatel: BOM, ';', CRLF, cabeçalho minúsculo, velocidade com vírgula.
 $csv = $report->anatelCsv($report->analyze('2026-09', [$row(['tecnologia' => 'D', 'veldown' => '500']), $row()], 0), $cnpj);
 $assert(str_starts_with($csv, "\xEF\xBB\xBFcnpj;ano;mes;cod_ibge;tipo_cliente;tipo_atendimento;tipo_meio;tipo_produto;tipo_tecnologia;velocidade;acessos\r\n"), 'cabeçalho com BOM e CRLF');
-$assert(str_contains($csv, "{$cnpj};2026;09;3116704;PF;RURAL;radio;internet;" . DiciReport::TECNOLOGIA_PENDENTE . ";0,5;1\r\n") && str_contains($csv, ";fibra;internet;FTTH;100;1\r\n"), 'linhas do CSV Anatel');
+$assert(str_contains($csv, "{$cnpj};2026;9;3116704;PF;RURAL;radio;internet;" . DiciReport::TECNOLOGIA_PENDENTE . ";0,5;1\r\n") && str_contains($csv, ";fibra;internet;FTTH;100;1\r\n"), 'linhas do CSV Anatel');
 $assert(substr_count($csv, "\r\n") === 3 && !str_contains(str_replace("\r\n", '', $csv), "\n"), 'só CRLF');
 
 // CSV detalhado: uma linha por nota, sem o número do documento, com proteção contra fórmula.
@@ -124,6 +155,22 @@ PHP;
 $assert(str_contains($render(['is_manager' => true]), '>Relatórios<'), 'gestor vê Relatórios');
 $assert(str_contains($render(['can_manage_financial' => true]), '>Relatórios<'), 'permissão financeiro vê Relatórios');
 $assert(!str_contains($render(['can_search_clients' => true]), '>Relatórios<'), 'perfil enxuto não vê Relatórios');
+
+// Exportação: formatos, bloqueio do rádio no servidor e auditoria.
+$controller = (string) file_get_contents($root . '/backend/Controllers/ReportController.php');
+$assert(str_contains($controller, "['anatel', 'cidades', 'clientes']") && str_contains($controller, 'radioCodePending($result)') && str_contains($controller, ', 409,'), 'exportação: 3 formatos e arquivo Anatel recusado com rádio pendente');
+$assert(str_contains($controller, "'report.dici.exported'") && str_contains($controller, '\'mes\' => $month') && str_contains($controller, '\'formato\' => $format') && str_contains($controller, '\'cnpj\' => $cnpj'), 'auditoria com mês, formato e CNPJ');
+$assert(App\Services\Logs\AuditEventCatalog::label('report.dici.exported') === 'Relatório DICI exportado.' && App\Services\Logs\AuditEventCatalog::category('report.dici.exported') === App\Services\Logs\AuditEventCatalog::SECURITY, 'evento de auditoria catalogado');
+
+// Tela: sem tabela no layout Anatel, mês gera ao mudar, botão da Anatel desativado com motivo quando o rádio está pendente.
+$view = (string) file_get_contents($root . '/backend/Views/reports/dici.php');
+$assert(!str_contains($view, 'ANATEL_HEADER') && !str_contains($view, '>Gerar</button></form>') && str_contains($view, 'data-submit-on-change'), 'tela sem tabela Anatel e sem botão Gerar');
+$assert(str_contains($view, 'disabled aria-describedby="dici-anatel-reason"') && str_contains($view, 'falta definir o código de tecnologia do rádio'), 'botão da Anatel desativado com o motivo');
+foreach (['Relatórios</a> › DICI', 'DICI — acessos de internet (Anatel)', 'Planilha por cidade (financeiro)', 'Lista de clientes', 'Conferir antes de enviar', 'Nada para conferir.', 'Ficaram fora do arquivo', 'Estão no arquivo, mas confira', '<details class="card dici-how">', 'Como este número é calculado', 'class="table-wrap"'] as $needle) {
+    $assert(str_contains($view, $needle), 'tela contém: ' . $needle);
+}
+$js = (string) file_get_contents($root . '/public/assets/js/app.js');
+$assert(str_contains($js, "form[data-submit-on-change]"), 'JS envia o mês ao mudar');
 
 // Anônimo é redirecionado ao login (o relatório traz nomes de clientes).
 $router = new App\Core\Router();
