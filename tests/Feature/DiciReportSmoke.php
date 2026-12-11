@@ -77,7 +77,12 @@ foreach ($res['pending'] as $p) {
     $assert(($p['grupo'] === 'fora') === ($p['tipo'] !== 'cidade_x_ibge' && $p['tipo'] !== 'ibge_sem_nome'), 'grupo certo: ' . $p['tipo']);
 }
 $assert(count($res['alerts']) === 1 && str_contains($res['alerts'][0], 'repetida'), 'alertas: só a nota repetida (processando e rádio vão para o checklist)');
-$assert($report->radioCodePending($res) === (DiciReport::TECNOLOGIAS['D']['tecnologia'] === DiciReport::TECNOLOGIA_PENDENTE), 'rádio pendente detectado');
+$assert(DiciReport::TECNOLOGIAS['D'] === ['meio' => 'radio', 'tecnologia' => 'FWA'] && DiciReport::TECNOLOGIAS['H'] === ['meio' => 'fibra', 'tecnologia' => 'FTTH'], 'códigos: rádio = FWA, fibra = FTTH');
+$assert($report->radioCodePending($res) === false, 'rádio com código definido: arquivo da Anatel liberado');
+$fake = $res;
+$fake['groups'][$cnpj]['rows'][0]['tipo_tecnologia'] = DiciReport::TECNOLOGIA_PENDENTE;
+$assert($report->radioCodePending($fake) === true, 'trava continua funcionando se algum código voltar ao marcador');
+$assert(!in_array(DiciReport::TECNOLOGIA_PENDENTE, array_column(DiciReport::TECNOLOGIAS, 'tecnologia'), true), 'nenhum código provisório na constante');
 $assert($res['month_label'] === 'setembro de 2026' && $res['mes'] === '9', 'mês por extenso e mês Anatel sem zero');
 
 // Tabela por cidade: nome oficial, PF+PJ somados, subtotal por cidade, cartões.
@@ -92,9 +97,11 @@ $assert(count($fibra100) === 1 && $fibra100[0]['clientes'] === 3, 'PF e PJ somad
 $names = array_values(array_unique(array_column($ci['rows'], 'cidade')));
 $assert($names === ['Coimbra', 'Ervália', 'Paula Cândido'], 'cidades em ordem alfabética: ' . implode(',', $names));
 $cityCsv = $report->cityCsv($res);
-$assert(str_starts_with($cityCsv, "\xEF\xBB\xBFCidade;\"Código IBGE\";Área;Serviço;Velocidade;Clientes\r\n"), 'planilha por cidade: cabeçalho com BOM e CRLF');
-$assert(str_contains($cityCsv, "Coimbra;3116704;Rural;Fibra;\"100 Mbps\";3\r\n") && str_ends_with($cityCsv, "Total;;;;;{$ci['total']}\r\n"), 'planilha por cidade: linha e total');
-$assert(substr_count($cityCsv, "\r\n") === count($ci['rows']) + 2, 'planilha: cabeçalho + combinações + total');
+$assert(str_starts_with($cityCsv, "\xEF\xBB\xBFCidade;\"Código IBGE\";Área;Serviço;Velocidade;\"Tipo de cliente\";Clientes\r\n"), 'planilha por cidade: cabeçalho com Tipo de cliente antes de Clientes, BOM e CRLF');
+$assert(str_contains($cityCsv, "Coimbra;3116704;Rural;Fibra;\"100 Mbps\";PF;2\r\nCoimbra;3116704;Rural;Fibra;\"100 Mbps\";PJ;1\r\n"), 'planilha por cidade: PF e PJ em linhas separadas');
+$assert(str_ends_with($cityCsv, "Total;;;;;;{$ci['total']}\r\n"), 'planilha por cidade: total');
+$assert(substr_count($cityCsv, "\r\n") === count($ci['rows']) + 3, 'planilha: cabeçalho + combinações (PJ separado em 1 linha a mais) + total');
+$assert(!isset($ci['rows'][0]['tipo_cliente']) || $ci['rows'][0]['tipo_cliente'] === '', 'tela continua sem PF/PJ na tabela por cidade');
 
 // Código IBGE fora da lista oficial: aviso, mas continua no arquivo.
 $unknown = $report->analyze('2026-06', [$row(['cidade_ibge' => '3199999', 'cidade' => 'Lugar Nenhum'])], 0);
@@ -109,9 +116,9 @@ foreach ($group['rows'] as $r) {
     $byKey[$r['cod_ibge'] . '|' . $r['tipo_cliente'] . '|' . $r['tipo_atendimento'] . '|' . $r['tipo_meio'] . '|' . $r['tipo_tecnologia'] . '|' . $report->formatSpeed((float) $r['velocidade'])] = $r['acessos'];
 }
 $assert(($byKey['3116704|PF|RURAL|fibra|FTTH|100'] ?? 0) === 2, 'PF rural fibra 100 = 2');
-$assert(($byKey['3148301|PF|URBANO|radio|' . DiciReport::TECNOLOGIA_PENDENTE . '|10'] ?? 0) === 1, 'PF urbano rádio 10');
-$assert(($byKey['3116704|PF|RURAL|radio|' . DiciReport::TECNOLOGIA_PENDENTE . '|2'] ?? 0) === 1, 'PF rural rádio 2');
-$assert(($byKey['3116704|PF|RURAL|radio|' . DiciReport::TECNOLOGIA_PENDENTE . '|10'] ?? 0) === 1, 'fallback 149,90 rural => 10 Mbps');
+$assert(($byKey['3148301|PF|URBANO|radio|' . 'FWA|10'] ?? 0) === 1, 'PF urbano rádio 10');
+$assert(($byKey['3116704|PF|RURAL|radio|' . 'FWA|2'] ?? 0) === 1, 'PF rural rádio 2');
+$assert(($byKey['3116704|PF|RURAL|radio|' . 'FWA|10'] ?? 0) === 1, 'fallback 149,90 rural => 10 Mbps');
 $assert(($byKey['3116704|PJ|RURAL|fibra|FTTH|100'] ?? 0) === 1, 'PJ = documento de 14 dígitos');
 $assert($group['acessos'] === $c['acessos'], 'total do grupo = acessos');
 
@@ -123,7 +130,7 @@ $assert($report->analyze('2026-09', [$row(['cnpj' => ''])], 0)['controls']['aces
 // CSV Anatel: BOM, ';', CRLF, cabeçalho minúsculo, velocidade com vírgula.
 $csv = $report->anatelCsv($report->analyze('2026-09', [$row(['tecnologia' => 'D', 'veldown' => '500']), $row()], 0), $cnpj);
 $assert(str_starts_with($csv, "\xEF\xBB\xBFcnpj;ano;mes;cod_ibge;tipo_cliente;tipo_atendimento;tipo_meio;tipo_produto;tipo_tecnologia;velocidade;acessos\r\n"), 'cabeçalho com BOM e CRLF');
-$assert(str_contains($csv, "{$cnpj};2026;9;3116704;PF;RURAL;radio;internet;" . DiciReport::TECNOLOGIA_PENDENTE . ";0,5;1\r\n") && str_contains($csv, ";fibra;internet;FTTH;100;1\r\n"), 'linhas do CSV Anatel');
+$assert(str_contains($csv, "{$cnpj};2026;9;3116704;PF;RURAL;radio;internet;FWA;0,5;1\r\n") && str_contains($csv, ";fibra;internet;FTTH;100;1\r\n"), 'linhas do CSV Anatel');
 $assert(substr_count($csv, "\r\n") === 3 && !str_contains(str_replace("\r\n", '', $csv), "\n"), 'só CRLF');
 
 // CSV detalhado: uma linha por nota, sem o número do documento, com proteção contra fórmula.
