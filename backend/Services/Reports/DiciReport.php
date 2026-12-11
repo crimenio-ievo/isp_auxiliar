@@ -26,13 +26,15 @@ final class DiciReport implements Report
 {
     /**
      * CÓDIGOS ÚNICOS tipo_meio / tipo_tecnologia por sis_plano.tecnologia (D e H seguem a codificação histórica
-     * SCM/SICI do MkAuth: D = FWA, H = FTTH). O código de tecnologia do rádio ainda NÃO foi definido pelo dono:
-     * enquanto for TECNOLOGIA_PENDENTE o CSV sai com esse texto e a tela avisa.
+     * SCM/SICI do MkAuth: D = FWA, H = FTTH).
+     * Rádio (D) = "FWA": padrão adotado; confirmar com a GBX/Anatel — trocar aqui se necessário.
+     * TECNOLOGIA_PENDENTE é só uma trava: se algum código voltar a ser esse marcador, o arquivo da Anatel é
+     * bloqueado (tela e servidor) até ser definido.
      */
     public const TECNOLOGIA_PENDENTE = '[PREENCHER]';
     public const TECNOLOGIAS = [
         'H' => ['meio' => 'fibra', 'tecnologia' => 'FTTH'],
-        'D' => ['meio' => 'radio', 'tecnologia' => self::TECNOLOGIA_PENDENTE],
+        'D' => ['meio' => 'radio', 'tecnologia' => 'FWA'],
     ];
 
     public const TIPO_PRODUTO = 'internet';
@@ -383,23 +385,25 @@ final class DiciReport implements Report
     }
 
     /**
-     * Tabela "Clientes por cidade": soma PF e PJ (e todos os CNPJ) por cidade, área, serviço e velocidade.
+     * Tabela "Clientes por cidade": soma todos os CNPJ por cidade, área, serviço e velocidade. Na tela PF e PJ
+     * são somados; com $byClientType (planilha do financeiro) PF e PJ viram linhas separadas.
      *
      * @return array{rows: list<array<string,mixed>>, total: int, fibra: int, radio: int, cidades: int, urbanos: int, pj: int}
      */
-    private function cityTable(array $groups): array
+    private function cityTable(array $groups, bool $byClientType = false): array
     {
         $rows = [];
         $fibra = $radio = $urbanos = $pj = 0;
         foreach ($groups as $g) {
             foreach ($g['rows'] as $r) {
-                $k = implode('|', [$r['cod_ibge'], $r['tipo_atendimento'], $r['tipo_meio'], sprintf('%.3f', $r['velocidade'])]);
+                $k = implode('|', [$r['cod_ibge'], $r['tipo_atendimento'], $r['tipo_meio'], sprintf('%.3f', $r['velocidade']), $byClientType ? $r['tipo_cliente'] : '']);
                 $rows[$k] ??= [
                     'cidade' => $this->officialName($r['cod_ibge']) ?: '(código ' . $r['cod_ibge'] . ')',
                     'cod_ibge' => $r['cod_ibge'],
                     'area' => $r['tipo_atendimento'] === 'URBANO' ? 'Urbano' : 'Rural',
                     'servico' => $r['tipo_meio'] === 'fibra' ? 'Fibra' : 'Rádio',
                     'velocidade' => (float) $r['velocidade'],
+                    'tipo_cliente' => $byClientType ? $r['tipo_cliente'] : '',
                     'clientes' => 0,
                 ];
                 $rows[$k]['clientes'] += $r['acessos'];
@@ -414,8 +418,8 @@ final class DiciReport implements Report
         }
         $rows = array_values($rows);
         $collate = fn (string $v): string => $this->normalizeCity($v);
-        usort($rows, static fn (array $a, array $b): int => [$collate($a['cidade']), $a['cod_ibge'], $a['area'], $a['servico'], $a['velocidade']]
-            <=> [$collate($b['cidade']), $b['cod_ibge'], $b['area'], $b['servico'], $b['velocidade']]);
+        usort($rows, static fn (array $a, array $b): int => [$collate($a['cidade']), $a['cod_ibge'], $a['area'], $a['servico'], $a['velocidade'], $a['tipo_cliente']]
+            <=> [$collate($b['cidade']), $b['cod_ibge'], $b['area'], $b['servico'], $b['velocidade'], $b['tipo_cliente']]);
         $subtotals = [];
         foreach ($rows as $r) {
             $subtotals[$r['cod_ibge']] = ($subtotals[$r['cod_ibge']] ?? 0) + $r['clientes'];
@@ -430,16 +434,17 @@ final class DiciReport implements Report
         return ['rows' => $rows, 'total' => array_sum($subtotals), 'fibra' => $fibra, 'radio' => $radio, 'cidades' => count($subtotals), 'urbanos' => $urbanos, 'pj' => $pj];
     }
 
-    /** "Planilha por cidade" (financeiro): mesmas colunas da tabela da tela, uma linha por combinação + total. */
+    /** "Planilha por cidade" (financeiro): colunas da tabela da tela + "Tipo de cliente" (PF/PJ), uma linha por combinação + total. */
     public function cityCsv(array $result): string
     {
+        $table = $this->cityTable($result['groups'], true);
         $rows = [];
-        foreach ($result['cities']['rows'] as $r) {
-            $rows[] = [$r['cidade'], $r['cod_ibge'], $r['area'], $r['servico'], $this->formatSpeed($r['velocidade']) . ' Mbps', (string) $r['clientes']];
+        foreach ($table['rows'] as $r) {
+            $rows[] = [$r['cidade'], $r['cod_ibge'], $r['area'], $r['servico'], $this->formatSpeed($r['velocidade']) . ' Mbps', $r['tipo_cliente'], (string) $r['clientes']];
         }
-        $rows[] = ['Total', '', '', '', '', (string) $result['cities']['total']];
+        $rows[] = ['Total', '', '', '', '', '', (string) $table['total']];
 
-        return $this->csv(['Cidade', 'Código IBGE', 'Área', 'Serviço', 'Velocidade', 'Clientes'], $rows, true);
+        return $this->csv(['Cidade', 'Código IBGE', 'Área', 'Serviço', 'Velocidade', 'Tipo de cliente', 'Clientes'], $rows, true);
     }
 
     /** Minúsculas, sem acento e com espaços colapsados (para comparar nomes de cidade). */
