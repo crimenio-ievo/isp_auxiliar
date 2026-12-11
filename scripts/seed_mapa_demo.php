@@ -217,7 +217,9 @@ try {
     $call('/portas/editar', ['id' => $pr['eth1'], 'is_external' => '1']);
     $call('/links', ['link_type' => 'ethernet', 'from_node_id' => $ids['SW-01'], 'from_port_id' => $ps['eth1'], 'to_node_id' => $ids['RD-01'], 'to_port_id' => $pr['eth1']]);
 
-    // cabos CB-001..CB-020 (traçado reto do protótipo; folga 10 %; fibras; rotas)
+    // cabos CB-001..CB-020 (traçado reto do protótipo; fibras; rotas). Folga: sem valor próprio, seguem o padrão do provedor (5 %),
+    // gravado aqui em provider_settings (map.cable.slack_pct), igual ao padrão do código.
+    $pdo->prepare("INSERT INTO provider_settings (provider_id, setting_key, setting_value, is_secret, updated_at) VALUES (?, 'map.cable.slack_pct', '5', 0, NOW()) ON DUPLICATE KEY UPDATE setting_value = '5', updated_at = NOW()")->execute([$provider]);
     $E = static fn (string $n, string $p = ''): array => [$n, $p];
     $L = static fn (string $id, string $kind, array $a, array $b, array $o = []): array => ['id' => $id, 'kind' => $kind, 'a' => $a, 'b' => $b] + $o + ['fo' => $kind === 'drop' ? 1 : 12, 'route' => '', 'fib' => [1], 'res' => []];
     $links = [
@@ -258,7 +260,7 @@ try {
         [$fn, $fp] = $end($l['a']);
         [$tn, $tp] = $end($l['b']);
         $body = ['link_type' => $l['kind'], 'code' => $l['id'], 'from_node_id' => $fn, 'from_port_id' => $fp, 'to_node_id' => $tn, 'to_port_id' => $tp,
-            'fiber_count' => (string) $l['fo'], 'route_id' => $routes[$l['route']] ?? '', 'path' => json_encode(['pontos' => [], 'reservas' => [], 'folga_pct' => 10])];
+            'fiber_count' => (string) $l['fo'], 'route_id' => $routes[$l['route']] ?? '', 'path' => json_encode(['pontos' => [], 'reservas' => []])];
         $lid = $call('/links', $body)['link']['id'];
         foreach ($l['res'] as [$t, $m]) {
             $call('/reservas', ['link_id' => $lid, 't' => (string) $t, 'meters' => (string) $m]);

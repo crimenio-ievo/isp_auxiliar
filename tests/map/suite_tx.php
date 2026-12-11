@@ -26,7 +26,7 @@ try {
  chk('auditoria map.port.update com attrs',$audit('map.port.update',$p1)>=3);
  // defaults
  [$s,$rr]=call($app,'GET','/api/mapa',[],null,$g); $d=$rr['data']['defaults']??[];
- chk('data.defaults com padrões',$d==['map.loss.fusion_db'=>0.1,'map.loss.connector_db'=>0.5,'map.atten.1490_db_km'=>0.35,'map.onu.min_rx_dbm'=>-27,'map.cable.slack_pct'=>0],json_encode($d));
+ chk('data.defaults com padrões',$d==['map.loss.fusion_db'=>0.1,'map.loss.connector_db'=>0.5,'map.atten.1490_db_km'=>0.35,'map.onu.min_rx_dbm'=>-27,'map.cable.slack_pct'=>5],json_encode($d));
  echo "[PULADO] sobreposição de map.loss.fusion_db: escrita em provider_settings reais proibida.\n";
 } finally { cleanup($pdo,$cnt,$b); echo "provider_settings map.*: ".(int)$pdo->query("SELECT COUNT(*) FROM provider_settings WHERE setting_key LIKE 'map.%'")->fetchColumn()."\n"; }
 echo $ok?"TUDO OK\n":"HOUVE FALHAS\n";

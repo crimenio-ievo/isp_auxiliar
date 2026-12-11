@@ -155,7 +155,9 @@ final class MapController
      * max_clientes_padrao (mesmas faixas), que só preenchem PONs sem valor próprio. Vazio apaga o valor.
      * Padrões da rede ficam em provider_settings (chave => valor padrão abaixo) e vão em GET /api/mapa data.defaults.
      */
-    private const MAP_DEFAULTS = ['map.loss.fusion_db' => 0.1, 'map.loss.connector_db' => 0.5, 'map.atten.1490_db_km' => 0.35, 'map.onu.min_rx_dbm' => -27.0, 'map.cable.slack_pct' => 0.0];
+    /** Folga padrão dos cabos (% sobre o traçado) quando o provedor não definiu map.cable.slack_pct. */
+    public const DEFAULT_SLACK_PCT = 5.0;
+    private const MAP_DEFAULTS = ['map.loss.fusion_db' => 0.1, 'map.loss.connector_db' => 0.5, 'map.atten.1490_db_km' => 0.35, 'map.onu.min_rx_dbm' => -27.0, 'map.cable.slack_pct' => self::DEFAULT_SLACK_PCT];
     /** Parâmetros de potência (decisão 6 do PLANO §12); provider_settings prevalece. */
     private const POWER_DEFAULTS = ['map.cable.fusions' => 2.0, 'map.dio.connectors' => 2.0, 'map.obs.threshold_db' => 3.0];
     public const BALANCED_DB = ['1x2' => 3.5, '1x4' => 7.0, '1x8' => 10.5, '1x16' => 14.0, '1x32' => 17.5, '1x64' => 21.0];

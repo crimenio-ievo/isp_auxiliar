@@ -45,7 +45,7 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     await mk(page, 'CTO-014').click(); await page.waitForTimeout(400);
     const panel = await page.locator('#panel').innerText();
     ck('painel da CTO-014: trilha "Daqui até a OLT" até a PON 2', /DAQUI ATÉ A OLT/.test(panel) && /CB-001/.test(panel) && /OLT-01 PON 2/.test(panel), '');
-    ck('previsto −18,6 na caixa (protótipo)', /−18,6/.test(panel));
+    ck('previsto −18,5 na caixa (protótipo, folga padrão 5 %)', /−18,5/.test(panel));
     ck('botões Diagrama e Como chegar no cabeçalho', await page.locator('#panel [data-act="diag"]').first().isVisible() && await page.locator('#panel [data-act="goto"]').isVisible());
     ck('foco esmaece o resto (chip de foco)', await page.locator('#chip').isVisible() && /Foco: CTO-014/.test(await page.locator('#chip').innerText()));
     await shot(page, '02-foco-cto014');
@@ -104,7 +104,7 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     await page.mouse.move(hb.x + 7, hb.y + 7); await page.mouse.down(); await page.mouse.move(hb.x + 7, hb.y + 60, { steps: 5 }); await page.mouse.up();
     await page.click('[data-act="trace-save"]'); await page.waitForTimeout(1200);
     d = await api(page); const cb11 = d.links.find(l => l.code === 'CB-011');
-    ck('editar traçado: dobra nova gravada', ((cb11.path_json || {}).pontos || []).length === 1 && (cb11.path_json || {}).folga_pct == 10, JSON.stringify(cb11.path_json));
+    ck('editar traçado: dobra nova gravada', ((cb11.path_json || {}).pontos || []).length === 1 && (cb11.path_json || {}).folga_pct == null, JSON.stringify(cb11.path_json)); // sem folga própria: segue o padrão do provedor (5 %)
     // mover a CTO-016 arrastando
     const n16 = d.nodes.find(n => n.code === 'CTO-016');
     await page.evaluate(id => window.MapaApp.setFocus({ k: 'n', id: id }, true), n16.id); await page.waitForTimeout(300);
@@ -125,7 +125,7 @@ const server = spawn('php', ['-S', '127.0.0.1:' + PORT, 'tests/browser/router.ph
     await mk(page, 'CTO-014').dblclick(); await page.waitForSelector('#dg-wrap .blk');
     ck('duplo clique abre o diagrama (2 cabos, 2 splitters)', (await page.locator('#dg-wrap .blk').count()) === 2 && (await page.locator('#dg-wrap .spl').count()) === 2);
     ck('dBm estimado na entrada e nas saídas dos splitters', /−\d/.test(await page.locator('#dg-wrap .spl .din').first().innerText()) && (await page.locator('#dg-wrap .spl .ol.up i').count()) >= 6);
-    ck('saída do SP-2 no diagrama (−18,6) bate com o previsto da trilha', (await page.locator('#dg-wrap .spl .ol.up i', { hasText: '−18,6' }).count()) === 4);
+    ck('saída do SP-2 no diagrama (−18,5) bate com o previsto da trilha', (await page.locator('#dg-wrap .spl .ol.up i', { hasText: '−18,5' }).count()) === 4);
     ck('ligação existente com marcador de emenda na linha', (await page.locator('#dg-wrap .mkr').count()) >= 2);
     await shot(page, '07-diagrama');
     await page.click('#dg-wrap [data-dg="tool-spl"]'); const cvb = await page.locator('#dg-wrap .cv').boundingBox();

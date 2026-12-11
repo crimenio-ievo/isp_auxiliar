@@ -156,7 +156,7 @@ try {
     $_SESSION['user']['role'] = 'manager';
 
     // padrão de folga da rede
-    $ok((float) ($get()['defaults']['map.cable.slack_pct'] ?? -1) === 0.0, 'padrão de folga da rede = 0 % enquanto não configurado');
+    $ok((float) ($get()['defaults']['map.cable.slack_pct'] ?? -1) === 5.0, 'padrão de folga da rede = 5 % enquanto não configurado');
     $pid = (int) $pdo->query('SELECT id FROM providers LIMIT 1')->fetchColumn();
     $pdo->prepare("INSERT INTO provider_settings (provider_id, setting_key, setting_value, updated_at) VALUES (?, 'map.cable.slack_pct', '8', NOW())")->execute([$pid]);
     $ok((float) ($get()['defaults']['map.cable.slack_pct'] ?? -1) === 8.0, 'padrão de folga lido de provider_settings (8 %)');
