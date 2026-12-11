@@ -1018,6 +1018,52 @@ final class MkAuthDatabase implements ClientPlanReadRepository
         return $out;
     }
 
+    /**
+     * Relatório DICI (somente leitura): notas NFCom CONCLUIDO, com chave e protocolo, emitidas em
+     * [$start, $endExclusive) (datas Y-m-d), uma linha por nota, ligadas ao cliente pelo uuid que vem em
+     * sis_nfcom.opcoes -> cliente ("uuid|nome|..."). Notas sem cliente casado voltam com cliente_id nulo.
+     * Também devolve quantas notas PROCESSANDO existem no período (podem ainda virar CONCLUIDO no MkAuth real).
+     * Roda em START TRANSACTION READ ONLY e nunca escreve no MkAuth.
+     *
+     * @return array{invoices: list<array<string,mixed>>, processing: int}
+     */
+    public function diciInvoicesForPeriod(string $start, string $endExclusive): array
+    {
+        $uuid = "SUBSTRING_INDEX(JSON_UNQUOTE(JSON_EXTRACT(n.opcoes, '$.cliente')), '|', 1)";
+        $pdo = $this->connection();
+        $pdo->exec('START TRANSACTION READ ONLY');
+
+        try {
+            $invoices = $this->fetchAll(
+                "SELECT n.uuid_nfcom, n.numero, n.emissao,
+                        JSON_UNQUOTE(JSON_EXTRACT(n.opcoes, '$.cnpj')) AS cnpj,
+                        JSON_UNQUOTE(JSON_EXTRACT(n.opcoes, '$.total_itens')) AS total_itens,
+                        JSON_UNQUOTE(JSON_EXTRACT(n.opcoes, '$.cliente')) AS cliente_texto,
+                        c.id AS cliente_id, c.login, c.nome, c.cidade, c.cidade_ibge, c.local_dici, c.cpf_cnpj,
+                        c.plano AS cliente_plano,
+                        p.nome AS plano_nome, p.tecnologia, p.veldown,
+                        (SELECT COUNT(*) FROM sis_plano px WHERE px.nome = c.plano) AS plano_matches
+                 FROM sis_nfcom n
+                 LEFT JOIN sis_cliente c ON c.uuid_cliente = {$uuid}
+                 LEFT JOIN sis_plano p ON p.nome = c.plano
+                 WHERE n.status = 'CONCLUIDO'
+                   AND n.emissao >= :start AND n.emissao < :end
+                   AND TRIM(COALESCE(n.chave, '')) <> ''
+                   AND TRIM(COALESCE(n.protocolo, '')) <> ''
+                 ORDER BY n.emissao, n.numero",
+                ['start' => $start, 'end' => $endExclusive]
+            );
+            $processing = $this->countRows(
+                "SELECT COUNT(*) FROM sis_nfcom WHERE status = 'PROCESSANDO' AND emissao >= :start AND emissao < :end",
+                ['start' => $start, 'end' => $endExclusive]
+            );
+        } finally {
+            $pdo->exec('COMMIT');
+        }
+
+        return ['invoices' => $invoices, 'processing' => $processing];
+    }
+
     private function connection(): PDO
     {
         if ($this->pdo instanceof PDO) {

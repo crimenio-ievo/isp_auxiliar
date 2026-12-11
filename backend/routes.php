@@ -16,6 +16,7 @@ use App\Controllers\NetCatalogController;
 use App\Controllers\NetDeviceController;
 use App\Controllers\NetFiberController;
 use App\Controllers\OperationalProcessController;
+use App\Controllers\ReportController;
 use App\Controllers\SettingsController;
 use App\Controllers\SystemController;
 use App\Core\Router;
@@ -171,6 +172,9 @@ return static function (Router $router): void {
     $router->post('/api/rede-vinculos/onu-cto', [NetBindingController::class, 'bindOnuCto'], 'api.net.bindings.onu_cto');
     $router->post('/api/rede-vinculos/modo', [NetBindingController::class, 'mode'], 'api.net.bindings.mode');
     $router->post('/api/rede-vinculos/onu', [NetBindingController::class, 'onu'], 'api.net.bindings.onu');
+    $router->get('/relatorios', [ReportController::class, 'index'], 'reports.index');
+    $router->get('/relatorios/dici', [ReportController::class, 'dici'], 'reports.dici');
+    $router->get('/relatorios/dici/exportar', [ReportController::class, 'diciExport'], 'reports.dici.export');
     $router->get('/logs', [SystemController::class, 'logs'], 'logs.index');
     $router->get('/configuracoes', [SettingsController::class, 'index'], 'settings.index');
     $router->post('/configuracoes', [SettingsController::class, 'save'], 'settings.save');
