@@ -60,9 +60,19 @@ try {
         exit(0);
     }
 
-    $rows = $pdo->prepare("SELECT l.id, l.code, l.link_type, l.length_m, l.path_json, l.from_lat, l.from_lng, l.to_lat, l.to_lng,
-            fn.code fcode, fn.lat flat, fn.lng flng, tn.code tcode, tn.lat tlat, tn.lng tlng
-        FROM map_links l LEFT JOIN map_nodes fn ON fn.id = l.from_node_id LEFT JOIN map_nodes tn ON tn.id = l.to_node_id
+    // Pontas: o no do cabo pode ser um elemento interno (splitter, DIO) sem coordenada; sobe ate a caixa/site que tem.
+    $nodes = [];
+    foreach ($pdo->query("SELECT id, code, lat, lng, parent_node_id FROM map_nodes WHERE provider_id = {$providerId}")->fetchAll(PDO::FETCH_ASSOC) as $nr) { $nodes[(int) $nr['id']] = $nr; }
+    $place = static function (?int $id, ?string $lat, ?string $lng) use ($nodes): array {
+        for ($i = 0; $id !== null && isset($nodes[$id]) && $i < 6; $i++) {
+            $n = $nodes[$id];
+            if ($n['lat'] !== null && $n['lng'] !== null) { return [(string) $n['code'], [(float) $n['lat'], (float) $n['lng']]]; }
+            $id = $n['parent_node_id'] !== null ? (int) $n['parent_node_id'] : null;
+        }
+        return ['-', $lat !== null && $lng !== null ? [(float) $lat, (float) $lng] : null];
+    };
+    $rows = $pdo->prepare("SELECT l.id, l.code, l.link_type, l.length_m, l.path_json, l.from_node_id, l.to_node_id, l.from_lat, l.from_lng, l.to_lat, l.to_lng
+        FROM map_links l
         WHERE l.provider_id = ? AND l.link_type <> 'cordao' AND l.path_json IS NOT NULL AND JSON_EXTRACT(l.path_json, '$.folga_pct') IS NOT NULL ORDER BY l.code, l.id");
     $rows->execute([$providerId]);
     $todo = [];
@@ -74,21 +84,22 @@ try {
         $r['path'] = $path;
         $todo[] = $r;
     }
-    $semPropria = (int) $pdo->query("SELECT COUNT(*) FROM map_links WHERE provider_id = {$providerId} AND link_type <> 'cordao' AND (path_json IS NULL OR JSON_EXTRACT(path_json, '$.folga_pct') IS NULL)")->fetchColumn();
+    $semCodes = $pdo->query("SELECT COALESCE(code, CONCAT('#', id)) FROM map_links WHERE provider_id = {$providerId} AND link_type <> 'cordao' AND (path_json IS NULL OR JSON_EXTRACT(path_json, '$.folga_pct') IS NULL) ORDER BY code, id")->fetchAll(PDO::FETCH_COLUMN);
+    $semPropria = count($semCodes);
 
-    printf("\n%-9s %-13s %-10s %-10s %9s %9s  %s\n", 'Cabo', 'Tipo', 'De', 'Para', 'Traçado', 'Efeito', 'Obs');
+    printf("\n%-11s %-13s %-9s %-9s %10s %10s  %s\n", 'Cabo', 'Tipo', 'De', 'Para', 'Traçado', 'Efeito', 'Obs');
     $tot = 0.0;
     foreach ($todo as $r) {
-        $a = $r['flat'] !== null ? [(float) $r['flat'], (float) $r['flng']] : [(float) $r['from_lat'], (float) $r['from_lng']];
-        $b = $r['tlat'] !== null ? [(float) $r['tlat'], (float) $r['tlng']] : [(float) $r['to_lat'], (float) $r['to_lng']];
-        $trace = MapPath::polylineMeters([$a, ...($r['path']['pontos'] ?? []), $b]);
+        [$fc, $a] = $place($r['from_node_id'] !== null ? (int) $r['from_node_id'] : null, $r['from_lat'], $r['from_lng']);
+        [$tc, $b] = $place($r['to_node_id'] !== null ? (int) $r['to_node_id'] : null, $r['to_lat'], $r['to_lng']);
+        $trace = $a !== null && $b !== null ? MapPath::polylineMeters([$a, ...($r['path']['pontos'] ?? []), $b]) : 0.0;
         $manual = $r['length_m'] !== null;
         $eff = $manual ? 0.0 : $trace * ($default - $old) / 100;
         $tot += $eff;
-        printf("%-9s %-13s %-10s %-10s %7.0f m %+7.0f m  %s\n", $r['code'] ?: ('#' . $r['id']), $r['link_type'], $r['fcode'] ?: '-', $r['tcode'] ?: '-', $trace, $eff, $manual ? 'comprimento manual: sem efeito' : '');
+        printf("%-11s %-13s %-9s %-9s %8.1f m %+7.1f m  %s\n", $r['code'] ?: ('#' . $r['id']), $r['link_type'], $fc, $tc, $trace, $eff, $manual ? 'comprimento manual: sem efeito' : '');
     }
-    printf("\n%d cabo(s) com folga propria de %s %% -> passam a seguir o padrao (%s %%). Efeito somado no comprimento: %+.0f m.\n", count($todo), $old, $default, $tot);
-    echo "Fora do criterio: {$semPropria} cabo(s) sem folga propria (ja seguem o padrao)" . ($others === [] ? '' : '; folga propria diferente, intactos: ' . implode(', ', $others)) . ".\n";
+    printf("\n%d cabo(s) com folga propria de %s %% -> passam a seguir o padrao (%s %%). Efeito somado no comprimento: %+.1f m.\n", count($todo), $old, $default, $tot);
+    echo "Fora do criterio: {$semPropria} cabo(s) sem folga propria (ja seguem o padrao" . ($semCodes === [] ? '' : ': ' . implode(', ', $semCodes)) . ")" . ($others === [] ? '' : '; folga propria diferente, intactos: ' . implode(', ', $others)) . ".\n";
     if ($todo === []) { exit(0); }
     if (!isset($o['aplicar'])) {
         echo "SIMULACAO: nada foi gravado. Para aplicar: php scripts/map_folga_padrao.php --aplicar\n";
