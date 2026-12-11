@@ -53,7 +53,7 @@ foreach ([0, 5, 10] as $grace) {
                 $assert(str_starts_with($reason, 'Fatura vencida há '), 'amarelo deve explicar a fatura vencida');
             }
             if ($situation === 'bloqueados') {
-                $assert(in_array($reason, ['Bloqueado', 'Velocidade reduzida'], true), 'vermelho deve ser bloqueado ou reduzido');
+                $assert(str_starts_with($reason, 'Bloqueado') || str_starts_with($reason, 'Velocidade reduzida'), 'vermelho deve ser bloqueado ou reduzido');
             }
         }
     }

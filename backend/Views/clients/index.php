@@ -123,7 +123,7 @@ ob_start();
                         <?php if (trim((string) ($result['situation_reason'] ?? '')) !== ''): ?>
                             <div class="client-result-card__note client-result-card__reason"><strong>Motivo:</strong> <?= htmlspecialchars((string) $result['situation_reason'], ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
-                        <?php if ($statusClass === 'client-status-blocked' && $statusNote !== ''): ?>
+                        <?php if ($statusClass === 'client-status-blocked' && $statusNote !== '' && trim((string) ($result['situation_reason'] ?? '')) === ''): ?>
                             <div class="client-result-card__note"><?= htmlspecialchars($statusNote, ENT_QUOTES, 'UTF-8'); ?></div>
                         <?php endif; ?>
                     </article>
