@@ -16,9 +16,9 @@ register_shutdown_function(static function () use ($pdo, $auditStart, $hasSeq, $
         foreach ($seqStart as $r) {
             $ins->execute([$r['provider_id'], $r['seq_key'], $r['last_value'], $r['updated_at']]);
         }
-        $pdo->exec("DELETE FROM map_history WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec')");
-        $pdo->exec("DELETE FROM map_measurements WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec')");
-        $pdo->exec("DELETE FROM map_field_issues WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec')");
+        $pdo->exec("DELETE FROM map_history WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec', 'script:folga_padrao')");
+        $pdo->exec("DELETE FROM map_measurements WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec', 'script:folga_padrao')");
+        $pdo->exec("DELETE FROM map_field_issues WHERE actor_key IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec', 'script:folga_padrao')");
     }
     // Inclui a trilha gerada por estas sessões fictícias, preservando logs anteriores.
     $stmt = $pdo->prepare("DELETE FROM audit_logs WHERE id > ? AND actor_login IN ('zz_teste_manager', 'zz_teste_technician', 'zz_teste_tec') AND action LIKE 'map.%'");
