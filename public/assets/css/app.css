@@ -4921,3 +4921,43 @@ button.app-nav__brand {
 .network-search-results a { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; }
 .network-search-results__tipo { font-size:0.68rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--primary); min-width:84px; }
 .network-search-results__detalhe { color:var(--muted); font-size:0.8rem; }
+
+/* Relatório DICI (/relatorios/dici): só complementos; cartões, tabela, botões e alertas são os do sistema. */
+.dici-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 16px; }
+.dici-toolbar__month label { display:grid; gap:4px; font-weight:600; }
+.dici-toolbar__actions { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto; }
+.dici-toolbar .helper-text { flex-basis:100%; margin:0; text-align:right; }
+.button:disabled, .button[disabled] { opacity:.5; cursor:not-allowed; box-shadow:none; }
+.dici-status { margin-bottom: var(--section-gap, 20px); }
+.dici-checklist { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.dici-checklist li > span[aria-hidden] { display:inline-block; width:1.2em; font-weight:800; }
+.dici-checklist a { color:inherit; text-decoration:underline; }
+.dici-cards { margin-bottom: var(--section-gap, 20px); }
+.table-wrap.dici-scroll { width:0; min-width:100%; } /* a largura mínima da tabela não alarga a página */
+.dici-cities { min-width:640px; }
+/* No celular a tabela por cidade continua tabela, com rolagem horizontal (as demais viram cartões, padrão do sistema). */
+@media (max-width: 720px) {
+    .table-wrap.dici-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; width:0; min-width:100%; }
+    .dici-scroll .table { display:table; width:100%; }
+    .dici-scroll .table thead { display:table-header-group; }
+    .dici-scroll .table tbody { display:table-row-group; }
+    .dici-scroll .table tfoot { display:table-footer-group; }
+    .dici-scroll .table tr { display:table-row; border:0; border-radius:0; background:none; padding:0; box-shadow:none; }
+    .dici-scroll .table th, .dici-scroll .table td { display:table-cell; width:auto; padding:10px 10px; border-top:1px solid var(--border); white-space:nowrap; }
+    .dici-scroll .table td::before { content:none; }
+    .dici-how .table td:first-child { display:none; }
+}
+.dici-cities tbody tr.dici-cities__first > * { border-top:2px solid var(--text); }
+.dici-cities tbody tr:first-child > * { border-top:1px solid var(--border); }
+.dici-cities tbody th { font-weight:700; }
+.dici-cities tbody th small { font-weight:400; color:var(--muted); }
+.dici-cities tfoot th, .dici-cities tfoot td { border-top:2px solid var(--text); font-weight:700; }
+.dici-num { text-align:right !important; font-variant-numeric:tabular-nums; }
+.dici-how > summary { cursor:pointer; font-weight:700; }
+.dici-how ul { line-height:1.6; }
+.dici-how caption { text-align:left; padding:8px 0; }
+@media (max-width: 767px) {
+    .dici-toolbar__actions { margin-left:0; width:100%; }
+    .dici-toolbar__actions .button { flex:1 1 100%; }
+    .dici-toolbar .helper-text { text-align:left; }
+}

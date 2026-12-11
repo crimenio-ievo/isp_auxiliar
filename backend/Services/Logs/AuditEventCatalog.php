@@ -28,7 +28,7 @@ final class AuditEventCatalog
             self::CONTRACT => ['label' => 'Contrato e aceite', 'hint' => 'Contratos, aceites, pendências financeiras e mensagens (WhatsApp/e-mail) enviadas ao cliente.'],
             self::PROVISIONING => ['label' => 'Provisionamento e cadastro', 'hint' => 'Cadastro e instalação de clientes no MkAuth, incluindo o diário técnico de confirmação de plano.'],
             self::PROCESS => ['label' => 'Processos operacionais', 'hint' => 'Migração e instalação: etapas, revisões, conclusões e cancelamentos.'],
-            self::SECURITY => ['label' => 'Acesso e segurança', 'hint' => 'Logins, consultas ao termo assinado e bloqueios de gravação indevida no MkAuth.'],
+            self::SECURITY => ['label' => 'Acesso e segurança', 'hint' => 'Logins, consultas ao termo assinado, exportações de relatórios e bloqueios de gravação indevida no MkAuth.'],
             self::SETTINGS => ['label' => 'Configurações e testes', 'hint' => 'Alterações de configuração e testes de conexão feitos pela equipe.'],
             self::TICKET => ['label' => 'Chamados financeiros (MkAuth)', 'hint' => 'Reflexo local das ações em chamados. O histórico completo real fica no MkAuth (sis_suporte/sis_msg), não aqui.'],
             self::OTHER => ['label' => 'Outros eventos', 'hint' => 'Eventos ainda sem categoria própria.'],
@@ -121,6 +121,7 @@ final class AuditEventCatalog
         'release.channel.preference_changed' => 'Canal de versão alterado.',
         'manager_user.updated' => 'Usuário gestor atualizado.',
         'clients_v2.list_failed' => 'Falha ao listar clientes no MkAuth.',
+        'report.dici.exported' => 'Relatório DICI exportado.',
     ];
 
     public static function label(string $action): string
@@ -150,7 +151,7 @@ final class AuditEventCatalog
             || $action === 'contract.upgrade.technical_task_sync_failed' || str_starts_with($action, 'operational_process.')) {
             return self::PROCESS;
         }
-        if (str_starts_with($action, 'auth.') || $action === 'contract.signed_term.operator_viewed') {
+        if (str_starts_with($action, 'auth.') || $action === 'contract.signed_term.operator_viewed' || str_starts_with($action, 'report.')) {
             return self::SECURITY;
         }
         if (str_starts_with($action, 'settings.') || str_starts_with($action, 'provider_settings.')

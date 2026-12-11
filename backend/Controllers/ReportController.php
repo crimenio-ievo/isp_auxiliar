@@ -70,6 +70,7 @@ final class ReportController
             'result' => $result,
             'error' => $error,
             'report' => $this->dici,
+            'radioPending' => $result !== null && $this->dici->radioCodePending($result),
         ]), 200, self::NO_STORE);
     }
 
@@ -82,6 +83,10 @@ final class ReportController
 
         $month = $this->dici->normalizeMonth((string) $request->query('mes', ''));
         $format = (string) $request->query('formato', 'anatel');
+        $format = $format === 'detalhado' ? 'clientes' : $format; // nome antigo
+        if (!in_array($format, ['anatel', 'cidades', 'clientes'], true)) {
+            return Response::html('Formato desconhecido.', 422, self::NO_STORE);
+        }
         try {
             $result = $this->dici->generate($month);
         } catch (Throwable $exception) {
@@ -90,19 +95,57 @@ final class ReportController
             return Response::html('Não foi possível consultar o MkAuth agora.', 502, self::NO_STORE);
         }
 
-        if ($format === 'detalhado') {
-            return $this->csvResponse($this->dici->detailCsv($result), 'dici-detalhado-' . $month . '.csv');
+        $cnpj = '';
+        if ($format === 'cidades') {
+            $body = $this->dici->cityCsv($result);
+            $filename = 'dici-por-cidade-' . $month . '.csv';
+        } elseif ($format === 'clientes') {
+            $body = $this->dici->detailCsv($result);
+            $filename = 'dici-clientes-' . $month . '.csv';
+        } else {
+            // O arquivo da Anatel não sai com código provisório: a tela desativa o botão e o servidor recusa.
+            if ($this->dici->radioCodePending($result)) {
+                return Response::html('O código de tecnologia do rádio ainda não foi definido; o arquivo da Anatel não pode ser gerado.', 409, self::NO_STORE);
+            }
+            $cnpj = preg_replace('/\D/', '', (string) $request->query('cnpj', '')) ?? '';
+            if ($cnpj === '' && count($result['groups']) === 1) {
+                $cnpj = (string) array_key_first($result['groups']);
+            }
+            if (!isset($result['groups'][$cnpj])) {
+                return Response::html('Informe um CNPJ presente no relatório do mês.', 422, self::NO_STORE);
+            }
+            $body = $this->dici->anatelCsv($result, $cnpj);
+            $filename = 'dici-anatel-' . $cnpj . '-' . $month . '.csv';
         }
 
-        $cnpj = preg_replace('/\D/', '', (string) $request->query('cnpj', '')) ?? '';
-        if ($cnpj === '' && count($result['groups']) === 1) {
-            $cnpj = (string) array_key_first($result['groups']);
-        }
-        if (!isset($result['groups'][$cnpj])) {
-            return Response::html('Informe um CNPJ presente no relatório do mês.', 422, self::NO_STORE);
-        }
+        $this->audit($request, $user, [
+            'relatorio' => $this->dici->id(),
+            'mes' => $month,
+            'formato' => $format,
+            'cnpj' => $cnpj,
+            'acessos' => (int) $result['controls']['acessos'],
+        ]);
 
-        return $this->csvResponse($this->dici->anatelCsv($result, $cnpj), 'dici-anatel-' . $cnpj . '-' . $month . '.csv');
+        return $this->csvResponse($body, $filename);
+    }
+
+    /** Auditoria da exportação (o arquivo traz nomes e logins de clientes). Falha de auditoria não impede o download. */
+    private function audit(Request $request, array $user, array $context): void
+    {
+        try {
+            $this->localRepository->log(
+                null,
+                (string) ($user['login'] ?? ''),
+                'report.dici.exported',
+                'report',
+                null,
+                $context,
+                (string) $request->server('REMOTE_ADDR', ''),
+                substr((string) $request->header('User-Agent', ''), 0, 255)
+            );
+        } catch (Throwable $exception) {
+            error_log('[relatorio dici export] auditoria falhou: ' . $exception->getMessage());
+        }
     }
 
     private function csvResponse(string $body, string $filename): Response

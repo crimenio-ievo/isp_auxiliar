@@ -56,8 +56,31 @@ final class DiciReport implements Report
         'tecnologia_desconhecida' => 'Tecnologia do plano desconhecida',
         'plano_ambiguo' => 'Plano duplicado em sis_plano (mesmo nome)',
         'sem_velocidade' => 'Velocidade não identificada',
-        'cidade_x_ibge' => 'Cidade diferente das demais com o mesmo IBGE',
+        'cidade_x_ibge' => 'Cidade do cadastro diferente do nome oficial do código IBGE',
+        'ibge_sem_nome' => 'Código IBGE fora da lista oficial de municípios',
     ];
+
+    /** "O que fazer" de cada pendência, em linguagem simples. */
+    public const PENDING_ACTIONS = [
+        'nota_sem_cliente' => 'Conferir a nota no MkAuth: o cliente pode ter sido excluído ou trocado.',
+        'cnpj_ausente' => 'Conferir a nota no MkAuth.',
+        'documento_invalido' => 'Corrigir o CPF/CNPJ no cadastro do MkAuth.',
+        'sem_ibge' => 'Preencher o código IBGE da cidade no cadastro do MkAuth.',
+        'sem_local_dici' => 'Preencher o "Local DICI" (urbano ou rural) no cadastro do MkAuth.',
+        'tecnologia_desconhecida' => 'Ajustar a tecnologia do plano no MkAuth (H = fibra, D = rádio).',
+        'plano_ambiguo' => 'Deixar só um plano com esse nome no MkAuth.',
+        'sem_velocidade' => 'Ajustar a velocidade do plano ou trocar o plano do cliente no MkAuth.',
+        'cidade_x_ibge' => 'Corrigir a cidade ou o código IBGE no cadastro do MkAuth.',
+        'ibge_sem_nome' => 'Conferir o código IBGE no cadastro do MkAuth.',
+    ];
+
+    /** Lista oficial código -> nome (gerada uma vez da API do IBGE; ver "fonte" no arquivo). */
+    public const MUNICIPIOS_FILE = 'config/ibge_municipios_mg.json';
+
+    private const MESES = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+    /** @var array<string,string>|null */
+    private ?array $municipios = null;
 
     /** Pendências que tiram a nota do agregado (as demais só avisam). */
     private const EXCLUDING = ['nota_sem_cliente', 'cnpj_ausente', 'documento_invalido', 'sem_ibge', 'sem_local_dici', 'tecnologia_desconhecida', 'plano_ambiguo', 'sem_velocidade'];
@@ -122,6 +145,7 @@ final class DiciReport implements Report
     public function analyze(string $month, array $rows, int $processing): array
     {
         [$year, $mm] = explode('-', $month);
+        $mesAnatel = (string) (int) $mm; // Anatel: mês sem zero à esquerda (9, não 09)
         $detail = [];
         $pending = [];
         $seen = [];
@@ -137,35 +161,19 @@ final class DiciReport implements Report
             $detail[] = $this->evaluate($row);
         }
 
-        // Cidade x IBGE: mesmo IBGE com nomes de cidade diferentes (sem acento/caixa); lista os fora do padrão.
-        $byIbge = [];
+        // Cidade x IBGE: a cidade do cadastro é comparada (sem acento/caixa) com o nome OFICIAL do código IBGE.
+        // Só avisa: a nota continua no arquivo, contando no município do código.
         foreach ($detail as $i => $d) {
-            if ($d['cliente_id'] !== null && $d['ibge'] !== '') {
-                $byIbge[$d['ibge']][$this->normalizeCity($d['cidade'])][] = $i;
-            }
-        }
-        foreach ($byIbge as $ibge => $cities) {
-            if (count($cities) < 2) {
+            if ($d['cliente_id'] === null || $d['ibge'] === '') {
                 continue;
             }
-            $names = array_map('count', $cities);
-            arsort($names);
-            $dominant = (string) array_key_first($names);
-            $dominantLabel = (string) ($detail[$cities[$dominant][0]]['cidade']);
-            foreach ($cities as $name => $indexes) {
-                if ((string) $name === $dominant) {
-                    continue;
-                }
-                foreach ($indexes as $i) {
-                    $detail[$i]['pendencias'][] = 'cidade_x_ibge';
-                    $detail[$i]['pendencia_texto']['cidade_x_ibge'] = sprintf(
-                        'IBGE %s: cadastro "%s", predominante "%s" (%d)',
-                        $ibge,
-                        $detail[$i]['cidade'],
-                        $dominantLabel,
-                        $names[$dominant]
-                    );
-                }
+            $official = $this->officialName($d['ibge']);
+            if ($official === '') {
+                $detail[$i]['pendencias'][] = 'ibge_sem_nome';
+                $detail[$i]['pendencia_texto']['ibge_sem_nome'] = sprintf('O código IBGE %s (cidade "%s" no cadastro) não está na lista oficial de municípios de MG. Ele está no arquivo com esse código.', $d['ibge'], $d['cidade']);
+            } elseif ($this->normalizeCity($d['cidade']) !== $this->normalizeCity($official)) {
+                $detail[$i]['pendencias'][] = 'cidade_x_ibge';
+                $detail[$i]['pendencia_texto']['cidade_x_ibge'] = sprintf('Cidade "%s", mas código IBGE %s (%s). Hoje ele conta em %s.', $d['cidade'], $d['ibge'], $official, $official);
             }
         }
 
@@ -181,10 +189,13 @@ final class DiciReport implements Report
             foreach ($d['pendencias'] as $type) {
                 $pending[] = [
                     'tipo' => $type,
+                    'grupo' => in_array($type, self::EXCLUDING, true) ? 'fora' : 'confira',
                     'numero' => $d['numero'],
                     'login' => $d['login'],
                     'nome' => $d['nome'],
                     'detalhe' => $d['pendencia_texto'][$type] ?? '',
+                    'problema' => $d['pendencia_texto'][$type] ?? (self::PENDING_LABELS[$type] ?? $type),
+                    'acao' => self::PENDING_ACTIONS[$type] ?? '',
                 ];
             }
             $blocked = array_intersect($d['pendencias'], self::EXCLUDING) !== [];
@@ -201,7 +212,7 @@ final class DiciReport implements Report
             }
             $k = implode('|', [$d['cnpj'], $d['ibge'], $d['tipo_cliente'], $d['atendimento'], $d['meio'], $d['tecnologia'], sprintf('%.3f', $d['velocidade'])]);
             $aggregates[$d['cnpj']][$k] ??= [
-                'cnpj' => $d['cnpj'], 'ano' => $year, 'mes' => $mm, 'cod_ibge' => $d['ibge'], 'tipo_cliente' => $d['tipo_cliente'],
+                'cnpj' => $d['cnpj'], 'ano' => $year, 'mes' => $mesAnatel, 'cod_ibge' => $d['ibge'], 'tipo_cliente' => $d['tipo_cliente'],
                 'tipo_atendimento' => $d['atendimento'], 'tipo_meio' => $d['meio'], 'tipo_produto' => self::TIPO_PRODUTO,
                 'tipo_tecnologia' => $d['tecnologia'], 'velocidade' => $d['velocidade'], 'acessos' => 0,
             ];
@@ -224,28 +235,20 @@ final class DiciReport implements Report
         if (count($cnpjs) > 1) {
             $alerts[] = 'Há mais de um CNPJ nas notas do mês (' . implode(', ', array_keys($cnpjs)) . '): o agregado e o CSV Anatel são gerados separadamente por CNPJ.';
         }
-        if ($processing > 0) {
-            $alerts[] = sprintf('Há %d nota(s) PROCESSANDO neste mês: o relatório pode estar incompleto (elas entram quando virarem CONCLUIDO).', $processing);
-        }
-        foreach ($groups as $g) {
-            foreach ($g['rows'] as $r) {
-                if ($r['tipo_tecnologia'] === self::TECNOLOGIA_PENDENTE) {
-                    $alerts[] = 'O código de tipo_tecnologia do rádio (plano D) ainda não foi definido: o CSV Anatel sai com "' . self::TECNOLOGIA_PENDENTE . '" nessas linhas.';
-                    break 2;
-                }
-            }
-        }
+        // Notas PROCESSANDO e código do rádio pendente aparecem no checklist da tela (controls / radioCodePending()).
         if ($duplicateRows > 0) {
             $alerts[] = sprintf('%d linha(s) repetida(s) da mesma nota foram ignoradas.', $duplicateRows);
         }
 
-        usort($pending, static fn (array $a, array $b): int => [$a['tipo'], $a['login'], $a['numero']] <=> [$b['tipo'], $b['login'], $b['numero']]);
+        usort($pending, static fn (array $a, array $b): int => [$a['grupo'], $a['tipo'], $a['login'], $a['numero']] <=> [$b['grupo'], $b['tipo'], $b['login'], $b['numero']]);
 
         return [
             'month' => $month,
             'year' => $year,
-            'mes' => $mm,
+            'mes' => $mesAnatel,
+            'month_label' => self::MESES[(int) $mm] . ' de ' . $year,
             'groups' => $groups,
+            'cities' => $this->cityTable($groups),
             'pending' => $pending,
             'alerts' => $alerts,
             'detail' => $detail,
@@ -287,10 +290,11 @@ final class DiciReport implements Report
 
         if ($cnpj === '') {
             $d['pendencias'][] = 'cnpj_ausente';
+            $d['pendencia_texto']['cnpj_ausente'] = 'A nota não traz o CNPJ de quem emitiu.';
         }
         if ($clientId === null) {
             $d['pendencias'][] = 'nota_sem_cliente';
-            $d['pendencia_texto']['nota_sem_cliente'] = 'Cliente da nota: ' . ($clientText !== '' ? $clientText : '(vazio)');
+            $d['pendencia_texto']['nota_sem_cliente'] = 'A nota aponta para um cliente que não existe no cadastro (' . ($clientText !== '' ? $clientText : 'vazio') . '). Ela ficou fora do arquivo.';
 
             return $d;
         }
@@ -303,7 +307,7 @@ final class DiciReport implements Report
             $d['tipo_cliente'] = 'PJ';
         } else {
             $d['pendencias'][] = 'documento_invalido';
-            $d['pendencia_texto']['documento_invalido'] = 'Documento com ' . strlen($doc) . ' dígitos';
+            $d['pendencia_texto']['documento_invalido'] = 'O CPF/CNPJ tem ' . strlen($doc) . ' dígitos: não dá para saber se é pessoa física ou empresa.';
         }
 
         $ibge = trim((string) ($row['cidade_ibge'] ?? ''));
@@ -311,6 +315,7 @@ final class DiciReport implements Report
             $d['ibge'] = $ibge;
         } else {
             $d['pendencias'][] = 'sem_ibge';
+            $d['pendencia_texto']['sem_ibge'] = 'Cidade "' . $d['cidade'] . '" sem código IBGE válido no cadastro' . ($ibge !== '' ? ' ("' . $ibge . '")' : '') . '.';
         }
 
         $local = strtolower(trim((string) ($row['local_dici'] ?? '')));
@@ -319,6 +324,7 @@ final class DiciReport implements Report
             $d['atendimento'] = self::ATENDIMENTO[$local];
         } else {
             $d['pendencias'][] = 'sem_local_dici';
+            $d['pendencia_texto']['sem_local_dici'] = 'A área (urbana ou rural) não está informada no cadastro.';
         }
 
         $tec = strtoupper($d['tecnologia_plano']);
@@ -327,12 +333,12 @@ final class DiciReport implements Report
             $d['tecnologia'] = self::TECNOLOGIAS[$tec]['tecnologia'];
         } else {
             $d['pendencias'][] = 'tecnologia_desconhecida';
-            $d['pendencia_texto']['tecnologia_desconhecida'] = 'Plano "' . $d['plano'] . '", tecnologia "' . $d['tecnologia_plano'] . '"';
+            $d['pendencia_texto']['tecnologia_desconhecida'] = 'O plano "' . $d['plano'] . '" não diz se é fibra ou rádio (tecnologia "' . $d['tecnologia_plano'] . '").';
         }
 
         if ((int) ($row['plano_matches'] ?? 1) > 1) {
             $d['pendencias'][] = 'plano_ambiguo';
-            $d['pendencia_texto']['plano_ambiguo'] = 'Plano "' . $d['plano'] . '"';
+            $d['pendencia_texto']['plano_ambiguo'] = 'Há mais de um plano chamado "' . $d['plano'] . '" no MkAuth.';
         } else {
             $kbps = is_numeric($d['veldown']) ? (float) $d['veldown'] : null;
             if ($kbps !== null && $kbps > 0) {
@@ -343,11 +349,97 @@ final class DiciReport implements Report
                 $d['origem_velocidade'] = 'fallback_valor';
             } else {
                 $d['pendencias'][] = 'sem_velocidade';
-                $d['pendencia_texto']['sem_velocidade'] = 'Plano "' . $d['plano'] . '", veldown "' . (string) ($d['veldown'] ?? '') . '", nota R$ ' . $value;
+                $d['pendencia_texto']['sem_velocidade'] = 'O plano "' . $d['plano'] . '" está sem velocidade e o valor da nota (R$ ' . str_replace('.', ',', $value) . ') não permite deduzir.';
             }
         }
 
         return $d;
+    }
+
+    /** Nome oficial do município pelo código IBGE ('' se não estiver na lista). */
+    public function officialName(string $code): string
+    {
+        if ($this->municipios === null) {
+            $raw = @file_get_contents(dirname(__DIR__, 3) . '/' . self::MUNICIPIOS_FILE);
+            $data = is_string($raw) ? json_decode($raw, true) : null;
+            $this->municipios = is_array($data['municipios'] ?? null) ? array_map('strval', $data['municipios']) : [];
+        }
+
+        return $this->municipios[$code] ?? '';
+    }
+
+    /** O código de tecnologia do rádio ainda não foi definido e há rádio no agregado? (bloqueia o arquivo da Anatel) */
+    public function radioCodePending(array $result): bool
+    {
+        foreach ($result['groups'] as $g) {
+            foreach ($g['rows'] as $r) {
+                if ($r['tipo_tecnologia'] === self::TECNOLOGIA_PENDENTE) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Tabela "Clientes por cidade": soma PF e PJ (e todos os CNPJ) por cidade, área, serviço e velocidade.
+     *
+     * @return array{rows: list<array<string,mixed>>, total: int, fibra: int, radio: int, cidades: int, urbanos: int, pj: int}
+     */
+    private function cityTable(array $groups): array
+    {
+        $rows = [];
+        $fibra = $radio = $urbanos = $pj = 0;
+        foreach ($groups as $g) {
+            foreach ($g['rows'] as $r) {
+                $k = implode('|', [$r['cod_ibge'], $r['tipo_atendimento'], $r['tipo_meio'], sprintf('%.3f', $r['velocidade'])]);
+                $rows[$k] ??= [
+                    'cidade' => $this->officialName($r['cod_ibge']) ?: '(código ' . $r['cod_ibge'] . ')',
+                    'cod_ibge' => $r['cod_ibge'],
+                    'area' => $r['tipo_atendimento'] === 'URBANO' ? 'Urbano' : 'Rural',
+                    'servico' => $r['tipo_meio'] === 'fibra' ? 'Fibra' : 'Rádio',
+                    'velocidade' => (float) $r['velocidade'],
+                    'clientes' => 0,
+                ];
+                $rows[$k]['clientes'] += $r['acessos'];
+                if ($r['tipo_meio'] === 'fibra') {
+                    $fibra += $r['acessos'];
+                } else {
+                    $radio += $r['acessos'];
+                }
+                $urbanos += $r['tipo_atendimento'] === 'URBANO' ? $r['acessos'] : 0;
+                $pj += $r['tipo_cliente'] === 'PJ' ? $r['acessos'] : 0;
+            }
+        }
+        $rows = array_values($rows);
+        $collate = fn (string $v): string => $this->normalizeCity($v);
+        usort($rows, static fn (array $a, array $b): int => [$collate($a['cidade']), $a['cod_ibge'], $a['area'], $a['servico'], $a['velocidade']]
+            <=> [$collate($b['cidade']), $b['cod_ibge'], $b['area'], $b['servico'], $b['velocidade']]);
+        $subtotals = [];
+        foreach ($rows as $r) {
+            $subtotals[$r['cod_ibge']] = ($subtotals[$r['cod_ibge']] ?? 0) + $r['clientes'];
+        }
+        $previous = null;
+        foreach ($rows as $i => $r) {
+            $rows[$i]['primeira_da_cidade'] = $r['cod_ibge'] !== $previous;
+            $rows[$i]['subtotal_cidade'] = $subtotals[$r['cod_ibge']];
+            $previous = $r['cod_ibge'];
+        }
+
+        return ['rows' => $rows, 'total' => array_sum($subtotals), 'fibra' => $fibra, 'radio' => $radio, 'cidades' => count($subtotals), 'urbanos' => $urbanos, 'pj' => $pj];
+    }
+
+    /** "Planilha por cidade" (financeiro): mesmas colunas da tabela da tela, uma linha por combinação + total. */
+    public function cityCsv(array $result): string
+    {
+        $rows = [];
+        foreach ($result['cities']['rows'] as $r) {
+            $rows[] = [$r['cidade'], $r['cod_ibge'], $r['area'], $r['servico'], $this->formatSpeed($r['velocidade']) . ' Mbps', (string) $r['clientes']];
+        }
+        $rows[] = ['Total', '', '', '', '', (string) $result['cities']['total']];
+
+        return $this->csv(['Cidade', 'Código IBGE', 'Área', 'Serviço', 'Velocidade', 'Clientes'], $rows, true);
     }
 
     /** Minúsculas, sem acento e com espaços colapsados (para comparar nomes de cidade). */
@@ -379,15 +471,15 @@ final class DiciReport implements Report
         return $this->csv(self::ANATEL_HEADER, $rows);
     }
 
-    /** CSV detalhado, uma linha por nota/cliente, para conferência (sem o número do CPF/CNPJ do cliente). */
+    /** "Lista de clientes": CSV detalhado, uma linha por nota/cliente, para conferência (sem o número do CPF/CNPJ do cliente). */
     public function detailCsv(array $result): string
     {
-        $header = ['cnpj', 'ano', 'mes', 'numero_nota', 'emissao', 'login', 'nome', 'cidade', 'cod_ibge', 'local_dici', 'tipo_atendimento', 'tipo_cliente', 'documento_digitos',
+        $header = ['cnpj', 'ano', 'mes', 'numero_nota', 'emissao', 'login', 'nome', 'cidade', 'cidade_oficial_ibge', 'cod_ibge', 'local_dici', 'tipo_atendimento', 'tipo_cliente', 'documento_digitos',
             'plano', 'tecnologia_plano', 'tipo_meio', 'tipo_tecnologia', 'veldown_kbps', 'velocidade_mbps', 'origem_velocidade', 'valor_nota', 'pendencias', 'no_agregado'];
         $rows = [];
         foreach ($result['detail'] as $d) {
             $blocked = array_intersect($d['pendencias'], self::EXCLUDING) !== [];
-            $rows[] = [$d['cnpj'], $result['year'], $result['mes'], $d['numero'], $d['emissao'], $d['login'], $d['nome'], $d['cidade'], $d['ibge'], $d['local'], $d['atendimento'], $d['tipo_cliente'],
+            $rows[] = [$d['cnpj'], $result['year'], $result['mes'], $d['numero'], $d['emissao'], $d['login'], $d['nome'], $d['cidade'], $d['ibge'] !== '' ? $this->officialName($d['ibge']) : '', $d['ibge'], $d['local'], $d['atendimento'], $d['tipo_cliente'],
                 (string) $d['doc_digitos'], $d['plano'], $d['tecnologia_plano'], $d['meio'], $d['tecnologia'], (string) ($d['veldown'] ?? ''),
                 $d['origem_velocidade'] === '' ? '' : $this->formatSpeed((float) $d['velocidade']), $d['origem_velocidade'], str_replace('.', ',', $d['valor_nota']),
                 implode(',', $d['pendencias']), $blocked ? 'nao' : 'sim'];
