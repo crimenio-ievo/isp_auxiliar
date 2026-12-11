@@ -1,10 +1,11 @@
 # ISP_Auxiliar — Roadmap e pendências (fonte única)
 
-Atualizado em 2026-12-11 (relatório DICI no .89).
+Atualizado em 2026-12-11 (produção = branch `producao`, 7bdd4f0).
 
 ## Estado atual
 
-- **Produção (.86, ispaux.ievo.com.br):** release `cadastro-hotfix-20261209-82722fd` = commit `82722fd` (branch `hotfix/cadastro-rascunho-20261209` no origin), promovida em 2026-12-09 (informado pelo dono; não conferido no .86 a partir do .89). É a 4f5d8b8 + hotfix do cadastro (só app.js e teste). Anterior: `mapa-rede-20261119-4f5d8b8` (commit `4f5d8b8`, pacote Mapa + Rede); antes dela, R5 = commit 3967195. Rollback: `scripts/releases/rollback_stable.sh --release-id mapa-rede-20261119-4f5d8b8 --commit 4f5d8b892424743e59729122226012442f16e096` (ver docs/fluxo-release-candidata-producao.md).
+- **Produção (.86, ispaux.ievo.com.br):** release `home-cobranca-20261211-7bdd4f0` = commit `7bdd4f0a0cdf36942427bcf078147daabd3862e1` (DICI `b929309` + cobrança nos cartões da Home), promovida em 2026-12-11 e publicada no origin como branch `producao`. Rollback: `dici-20261211-b929309`. Anteriores: `cadastro-aceite-20261210-03bfaa5` e `cadastro-hotfix-20261209-82722fd`.
+- **Convenção de produção:** a branch `producao` no GitHub = commit em produção. Todo hotfix parte dela e é criado e publicado a partir do .89 (onde há push) ANTES do deploy; o .86 só faz fetch e NUNCA cria commits. Após cada promoção, `producao` avança para o commit promovido.
 - **Selagem da release removia o bit de execução (corrigido no main em 2026-12-09):** `release_seal_immutable_code` (scripts/releases/common.sh) fazia `chmod 444` em todos os arquivos, então os `scripts/releases/*.sh` da release ficavam sem execução e a promoção do hotfix falhou. Na .86 foi contornado com `chmod 0555` nos 5 scripts, como já tinha acontecido em 19/11. Correção definitiva neste mesmo commit: arquivos que já eram executáveis ficam 0555, os demais continuam 0444, diretórios 0555 e `.env` 0640 (teste funcional em `tests/Feature/ReleaseScriptsSmoke.php`). As releases já promovidas (82722fd e 4f5d8b8) NÃO têm a correção; ela vale a partir da próxima release montada a partir do main.
 - **Teste (.89, teste.ievo.com.br):** branch feature/redesign-shell-fase1. O MkAuth de leitura do .89 aponta para o .88 (clone antigo; radacct parado em 27/04/2026).
 - **Releases:** candidata -> produção (docs/fluxo-release-candidata-producao.md). No .86 o deploy é manual: pasta de release nova + troca de symlink.
@@ -56,6 +57,7 @@ Atualizado em 2026-12-11 (relatório DICI no .89).
 - Identidade visual própria (adiada); extrair as cores reais do CSS antes de definir.
 - Botão de IA: painel lateral/tela cheia existe, sem conteúdo (nenhuma chamada de IA). Botão de chat/WhatsApp: ainda só em mockup.
 - Expor em Configurações a tolerância de dias da fatura vencida (home_overdue_grace_days, padrão 5).
+- Hotfixes de produção (aceite, Home, DICI) ficam fora do main por cherry-pick/patch: ao promover o main no futuro, conferir que essas correções já estão nele (comparar com `producao`).
 - Listas da Home: data de início da redução de velocidade (status_corte='down') não confirmada no MkAuth (no .89 não há nenhum cliente reduzido para verificar se data_bloq é preenchido); por isso "Velocidade reduzida" não mostra dias. Títulos com status 'cancelado' e deltitulo=0 contam como em aberto na regra atual (3 no .89, todos de cliente desativado; sem efeito hoje) — decidir se a regra deve excluí-los.
 - OLT Hioso 192.168.0.88: houve dois equipamentos respondendo no mesmo IP (sysDescr 'Epon 7104' vs 'unknown'); uma volta ao estado anterior após reboot (provável configuração não salva). Investigar a causa e SALVAR a configuração de IP. Dados coletados antes da correção são inválidos.
 - Regras de coleta: confirmar identidade (sysName 'EPON HIOSO 1' + sysDescr 'unknown') antes de gravar; uma OID por pedido com intervalo; distinguir 'equipamento sem resposta' de 'ONU offline'; ifPhysAddress dessa OLT não traz MAC válido.
