@@ -1207,7 +1207,7 @@
     const ut = S.user.undo ? 'Desfazer: ' + actTxt(S.user.undo_label) + ' (Ctrl+Z)' : 'Nada para desfazer'; u.title = ut;
     $('#urbox').hidden = !canEdit(); const fu = $('#fl-undo'), fr = $('#fl-redo'); fu.disabled = !S.user.undo; fu.title = ut;
     fr.disabled = !S.user.redo_label; fr.title = S.user.redo_label ? 'Refazer: ' + actTxt(S.user.redo_label) + ' (Ctrl+Y)' : 'Nada para refazer';
-    $('#role-badge').hidden = canEdit(); $('#btn-cons').classList.toggle('on', !!S.cons);
+    $('#role-badge').hidden = canEdit(); $('#btn-params').hidden = !canEdit(); $('#btn-cons').classList.toggle('on', !!S.cons);
   }
   $('#btn-undo').addEventListener('click', undo);
   $('#fl-undo').addEventListener('click', undo); $('#fl-redo').addEventListener('click', redo);
@@ -1286,6 +1286,30 @@
     $('#k-prev').onclick = () => { const f = $('#k-file').files[0]; if (!f) return toast('Escolha o arquivo.', true); const r = new FileReader(); r.onload = () => { b64 = String(r.result).split(',')[1] || ''; send(false); }; r.readAsDataURL(f); };
     $('#k-ok').onclick = () => send(true); $('#k-close').onclick = () => { w.hidden = true; };
   }
+
+  /* ================= parâmetros do mapa (gestor) ================= */
+  const PARAMS = [['slack_pct', 'Folga padrão dos cabos (%)', 'sobre o traçado; cabo com folga própria não muda', 0, 100],
+    ['atten_db_km', 'Atenuação da fibra (dB/km)', '1490 nm', 0.1, 1], ['fusion_db', 'Perda de fusão (dB)', 'por emenda', 0, 1], ['connector_db', 'Perda de conector (dB)', 'por conector', 0, 2],
+    ['onu_min_dbm', 'ONU mínima (dBm)', 'abaixo disso fica crítico', -40, -10], ['obs_threshold_db', 'Margem de observação (dB)', 'faixa de atenção acima da mínima', 0, 20]];
+  function openParams() {
+    if (!canEdit()) return;
+    const w = $('#modal-wrap'), P = (S.data && S.data.power) || {}; w.hidden = false;
+    const fmt = v => (v == null ? '' : String(+(+v).toFixed(3)).replace('.', ','));
+    w.innerHTML = `<div class="modal small" role="dialog" aria-label="Parâmetros do mapa"><h3>Parâmetros do mapa</h3><div class="sub">Valem para a rede toda: potência, distância e alertas. Cada alteração fica registrada na auditoria.</div>
+      <div class="grid2">${PARAMS.map(([k, lb, hint, mn, mx]) => `<div class="fld"><label for="pm-${k}">${lb}</label><input id="pm-${k}" data-k="${k}" inputmode="decimal" value="${fmt(P[k])}" autocomplete="off"><span class="hint">${hint} · ${String(mn).replace('.', ',')} a ${String(mx).replace('.', ',')}</span></div>`).join('')}</div>
+      <div id="pm-err" class="perr" role="alert" hidden></div><div class="acts"><button class="btn pri" id="pm-ok">Salvar</button><button class="btn" id="pm-close">Fechar</button></div></div>`;
+    const bad = []; const err = m => { const e = $('#pm-err'); e.textContent = m; e.hidden = !m; };
+    $('#pm-close').onclick = () => { w.hidden = true; };
+    $('#pm-ok').onclick = () => {
+      const body = {}; bad.length = 0;
+      PARAMS.forEach(([k, lb, , mn, mx]) => { const t = $('#pm-' + k).value.trim().replace(',', '.'); const n = +t; if (t === '' || !isFinite(n) || n < mn || n > mx) bad.push(lb + ': entre ' + String(mn).replace('.', ',') + ' e ' + String(mx).replace('.', ',')); else body[k] = t; });
+      if (bad.length) return err(bad.join(' · '));
+      err('');
+      post('/parametros', body, null, j => { w.hidden = true; toast(j.message); });
+    };
+    $('#pm-slack_pct').focus();
+  }
+  $('#btn-params').addEventListener('click', openParams);
 
   /* ================= diagrama ================= */
   function openDiagram(id) {

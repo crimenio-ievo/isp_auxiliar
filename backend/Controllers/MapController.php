@@ -158,6 +158,18 @@ final class MapController
     /** Folga padrão dos cabos (% sobre o traçado) quando o provedor não definiu map.cable.slack_pct. */
     public const DEFAULT_SLACK_PCT = 5.0;
     private const MAP_DEFAULTS = ['map.loss.fusion_db' => 0.1, 'map.loss.connector_db' => 0.5, 'map.atten.1490_db_km' => 0.35, 'map.onu.min_rx_dbm' => -27.0, 'map.cable.slack_pct' => self::DEFAULT_SLACK_PCT];
+    /**
+     * Parâmetros do mapa editáveis pela tela de engrenagem (gestor): campo => [chave em provider_settings, mín, máx, casas, rótulo].
+     * Faixas de bom senso para recusar digitação absurda; fora delas, 422 sem gravar nada.
+     */
+    private const PARAM_RULES = [
+        'slack_pct' => ['map.cable.slack_pct', 0.0, 100.0, 2, 'Folga padrão (%)'],
+        'atten_db_km' => ['map.atten.1490_db_km', 0.1, 1.0, 3, 'Atenuação (dB/km)'],
+        'fusion_db' => ['map.loss.fusion_db', 0.0, 1.0, 3, 'Perda de fusão (dB)'],
+        'connector_db' => ['map.loss.connector_db', 0.0, 2.0, 3, 'Perda de conector (dB)'],
+        'onu_min_dbm' => ['map.onu.min_rx_dbm', -40.0, -10.0, 2, 'ONU mínima (dBm)'],
+        'obs_threshold_db' => ['map.obs.threshold_db', 0.0, 20.0, 2, 'Margem de observação (dB)'],
+    ];
     /** Parâmetros de potência (decisão 6 do PLANO §12); provider_settings prevalece. */
     private const POWER_DEFAULTS = ['map.cable.fusions' => 2.0, 'map.dio.connectors' => 2.0, 'map.obs.threshold_db' => 3.0];
     public const BALANCED_DB = ['1x2' => 3.5, '1x4' => 7.0, '1x8' => 10.5, '1x16' => 14.0, '1x32' => 17.5, '1x64' => 21.0];
@@ -1488,6 +1500,66 @@ final class MapController
         }
         $this->mapRepository->pdo()->prepare('UPDATE map_link_reserves SET ' . implode(', ', $sets) . ', revision = revision + 1, updated_at = NOW() WHERE id = ? AND provider_id = ?')
             ->execute([...$params, $id, $providerId]);
+    }
+
+    /**
+     * Tela de parâmetros do mapa (gestor, CSRF "map"): grava em provider_settings só os campos enviados e que mudaram,
+     * com validação de faixa; tudo ou nada. O registro vai para a auditoria (map.settings.update, antes/depois).
+     */
+    public function saveParams(Request $request): Response
+    {
+        $guard = $this->guardWrite($request);
+        if ($guard instanceof Response) {
+            return $guard;
+        }
+        [$providerId, $userId, $actor] = $guard;
+
+        $new = [];
+        $errors = [];
+        foreach (self::PARAM_RULES as $field => [$key, $min, $max, $dec, $label]) {
+            $raw = $request->input($field);
+            if ($raw === null || trim((string) $raw) === '') {
+                continue;
+            }
+            $txt = str_replace(',', '.', trim((string) $raw));
+            if (preg_match('/^-?[0-9]{1,6}(\.[0-9]{1,6})?$/', $txt) !== 1 || (float) $txt < $min || (float) $txt > $max) {
+                $errors[] = $label . ': informe um número entre ' . str_replace('.', ',', (string) $min) . ' e ' . str_replace('.', ',', (string) $max) . '.';
+                continue;
+            }
+            $new[$key] = round((float) $txt, $dec);
+        }
+        if ($errors !== []) {
+            return $this->fail(implode(' ', $errors), 422);
+        }
+        if ($new === []) {
+            return $this->fail('Nenhum parâmetro informado.', 422);
+        }
+
+        $before = $this->networkDefaults($providerId);
+        $before['map.obs.threshold_db'] = (float) ($this->powerParams($providerId)['obs_threshold_db']);
+        $changed = array_filter($new, static fn ($v, $k) => !isset($before[$k]) || abs($before[$k] - $v) > 1e-9, ARRAY_FILTER_USE_BOTH);
+        if ($changed !== []) {
+            $pdo = $this->mapRepository->pdo();
+            $pdo->beginTransaction();
+            try {
+                $up = $pdo->prepare('INSERT INTO provider_settings (provider_id, setting_key, setting_value, is_secret, updated_at) VALUES (?, ?, ?, 0, NOW())
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()');
+                foreach ($changed as $k => $v) {
+                    $up->execute([$providerId, $k, rtrim(rtrim(number_format($v, 6, '.', ''), '0'), '.')]);
+                }
+                $this->audit($userId, $actor, 'map.settings.update', $providerId, [
+                    'before' => array_intersect_key($before, $changed), 'after' => $changed,
+                ], 'map_settings');
+                $pdo->commit();
+            } catch (\Throwable) {
+                $pdo->rollBack();
+
+                return $this->fail('Não foi possível salvar os parâmetros.', 500);
+            }
+        }
+
+        return Response::json(['ok' => true, 'message' => $changed === [] ? 'Nada mudou.' : count($changed) . ' parâmetro(s) salvo(s).',
+            'data' => ['power' => $this->powerParams($providerId), 'defaults' => $this->networkDefaults($providerId), 'changed' => array_keys($changed)]], 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function deleteLink(Request $request): Response
