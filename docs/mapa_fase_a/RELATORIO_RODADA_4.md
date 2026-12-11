@@ -201,3 +201,48 @@ Legenda: **FATO** = verificado por teste automático ou por inspeção. **HIPÓT
 - Teste `mapa_diagrama_jornada.js` "reabrir B": falhou 1 vez em ~10 baterias (1 splitter em vez de 3) e passou em 3 reexecuções isoladas e na bateria seguinte. HIPÓTESE: o diagrama abre com o `S.data` do mapa, que só recarrega depois de fechar; reabrir antes de o recarregamento terminar mostra dados antigos. É corrida do teste (espera fixa de 1,8 s), anterior a esta rodada. Correção sugerida: o teste esperar o recarregamento, ou o diagrama buscar dados frescos ao abrir.
 - Commits dos itens 9 e 10: a bateria rodou com os dois juntos. O commit do item 9 sozinho (`dfe4869`) não teve bateria própria; o estado final é idêntico ao testado.
 - Validação manual do usuário com a rede real do .89 (CTO-026/CB-024: a sangria já gravada continua sangria; para virar ponta, desfazer e refazer com o fluxo novo).
+
+## Ajuste de folga (pós-rodada 4, 2026-12-11)
+
+Pedido: o cartão de distância mostrava "cabo" ~10 % acima de "traçado" (ex.: 4,98 → 5,51 km).
+
+**FATO (confirmado no código e, só leitura, no banco do .89):** o padrão da rede (`map.cable.slack_pct`) **não estava definido** em `provider_settings` e o padrão do código era **0 %**. Os 10 % vinham de `folga_pct = 10` gravado **em cada cabo**: 24 dos 30 cabos do .89 (os do seed); os outros 6 (CB-022, CB-023, CB-024-A/B, CB-025, ET-001) não têm folga própria e valiam 0 %. A hipótese do pedido ("folga padrão de 10 %") estava só meio certa: a folga de 10 % era do cabo, não do padrão.
+
+### Item 1. Padrão 5 %: `8acebff`
+- `MapController::DEFAULT_SLACK_PCT = 5.0` (era 0). É o valor usado quando o provedor não tem `map.cable.slack_pct`; quem tiver a chave continua mandando.
+- Seed: grava `map.cable.slack_pct = 5` e **deixa de gravar** `folga_pct` nos cabos (seguem o padrão). O seed não foi executado no .89.
+- Folga continua só sobre o traçado; reservas somadas à parte (sem mudança de fórmula).
+- Testes ajustados, com o motivo no commit: `suite_tx` e `MapTracadoSmoke` (padrão 0 → 5); `mapa_fase_a`: previsto da CTO-014 −18,6 → −18,5 dBm (a folga menor encurta a fibra) e o CB-011 editado fica sem `folga_pct` (segue o padrão).
+- **Efeito no .89 (decisão minha, avisar):** como não gravei nada em `provider_settings`, o padrão efetivo passa de 0 % para 5 % **assim que este código entrar**. Os 6 cabos sem folga própria **ganham** 5 % de comprimento; os 24 com folga própria de 10 % só mudam se você aplicar o item 2. Para fixar o 5 % também no banco: `php scripts/map_config.php --slack-pct=5 --apply`.
+- **Reverter:** `git revert 8acebff` (volta o padrão 0 % e o seed antigo).
+
+### Item 2. `scripts/map_folga_padrao.php`: `a73b6b6` (+ correção das pontas `ffb6fd0`)
+- Simulação por padrão. Lista cabos (não cordões) com folga própria igual a `--antigo` (10). `--aplicar` apaga só `folga_pct` do `path_json` (volta a NULL se não sobrar nada), `revision + 1`, **um grupo** no histórico do mapa (`link.update:folga`, ator `script:folga_padrao`). `--desfazer` reverte o grupo (usa o desfazer normal, que recusa se algum cabo mudou depois). Se o padrão do provedor já é igual ao antigo, não faz nada.
+- A coluna "Efeito" é traçado × (padrão − antigo); cabo com comprimento manual aparece marcado (sem efeito).
+- Testado: `tests/map/suite_folga.php` (banco descartável; recusa rodar fora dele): simulação não grava, aplicar, histórico, desfazer, folga 7 % e cabo sem folga intactos, comprimento manual, padrão = antigo.
+- **Simulação rodada no .89 (NÃO aplicada):** 24 cabos, efeito somado −668,0 m. Lista no chat e abaixo.
+- **Reverter:** `git revert ffb6fd0 a73b6b6` (o script não grava nada sozinho).
+
+<details><summary>Simulação no .89 (2026-12-11)</summary>
+
+```
+CB-001-A-A POP-001→CTO-024 536,0 m −26,8 · CB-001-A-B CTO-024→CTO-020 1327,8 −66,4 · CB-001-B CTO-020→CTO-001 2057,3 −102,9
+CB-002 CTO-001→CTO-002 257,5 −12,9 · CB-003 CTO-002→CTO-005 1048,9 −52,4 · CB-004 CTO-002→CTO-003 431,0 −21,5 · CB-005 CTO-002→CTO-004 168,2 −8,4
+CB-006 CTO-004→TOR-002 92,4 −4,6 · CB-007 CTO-005→CTO-006 96,6 −4,8 · CB-008 CTO-006→CTO-007 150,5 −7,5 · CB-009 CTO-005→CTO-008 199,7 −10,0
+CB-010 CTO-008→CTO-009 461,4 −23,1 · CB-011-A CTO-001→CTO-023 1059,6 −53,0 · CB-011-B CTO-023→CTO-010 2307,1 −115,4 · CB-012 CTO-010→CTO-011 565,1 −28,3
+CB-013 CTO-010→CTO-012 399,3 −20,0 · CB-014 CTO-012→CTO-013 533,8 −26,7 · CB-015 CTO-013→CTO-014 283,0 −14,1 · CB-016 CTO-014→CTO-015 479,6 −24,0
+CB-017 CTO-015→CTO-016 311,9 −15,6 · CB-018 CTO-015→CTO-017 169,9 −8,5 · CB-019 CTO-017→CTO-018 248,8 −12,4 · CB-020 CTO-018→CTO-019 80,5 −4,0
+CB-021 CTO-020→(solta) 94,8 −4,7
+Fora: CB-022, CB-023, CB-024-A, CB-024-B, CB-025, ET-001 (sem folga própria).
+```
+</details>
+
+- Correção na própria simulação (`fix`): a 1ª versão calculava as pontas em (0,0) para cabos ligados a splitter/DIO (sem lat/lng) e mostrava milhões de metros; agora sobe até a caixa/site pai.
+
+### Item 3. Tela de parâmetros: `4fe9a42`
+- Engrenagem no topo (só gestor) abre um modal com 6 campos: folga padrão %, dB/km, perda de fusão, de conector, ONU mínima, margem de observação. Valida a faixa no navegador e de novo no servidor (`POST /api/mapa/parametros`, gestor + CSRF, tudo-ou-nada, vírgula decimal aceita): folga 0–100, atenuação 0,1–1, fusão 0–1, conector 0–2, ONU −40 a −10, margem 0–20. Grava em `provider_settings`; depois do salvar o mapa recarrega e já usa os valores.
+- Menos que "uma tela pequena": 1 endpoint, 1 modal, sem migration.
+- **Decisão minha:** o "histórico" é a **auditoria** (`audit_logs`, ação `map.settings.update`, com antes/depois só do que mudou). O histórico com desfazer do mapa (`map_history`) só conhece entidades do mapa (nó, cabo, rota…), e incluir `provider_settings` exigiria mexer nele. Logo, essa alteração **não aparece no Ctrl+Z**; para voltar, reabra a tela.
+- Testado: `suite_params.php` (403 técnico, 419, faixas, tudo-ou-nada, auditoria, parcial, "Nada mudou"); `mapa_rodada5.js` **com mouse real** (clicar na engrenagem, digitar, Salvar/Fechar; valor inválido; salvar 7,5 % e conferir o cartão de distância ≈ 1,075; restaurar pela tela; técnico sem engrenagem). O cartão de distância mostra valores arredondados (≈10 m), por isso a razão cabo/traçado é conferida com tolerância de 2 pontos.
+- **NÃO TESTADO:** celular; os 6 campos com a rede real do .89 (nenhum valor foi gravado lá).
+- **Reverter:** `git revert `4fe9a42`` (os valores já gravados em `provider_settings` ficam; apague as chaves `map.*` se quiser voltar ao padrão do código).
