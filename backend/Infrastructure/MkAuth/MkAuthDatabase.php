@@ -170,12 +170,12 @@ final class MkAuthDatabase implements ClientPlanReadRepository
 
     /**
      * Título em aberto em sis_lanc: não excluído, sem data de pagamento e status fora de
-     * pago/quitado/baixado. Filtro ÚNICO das duas derivadas abaixo (contagem e lista).
+     * pago/quitado/baixado/cancelado. Filtro ÚNICO das duas derivadas abaixo (contagem e lista).
      */
     private const OPEN_TITLE_FILTER = '
         COALESCE(l.deltitulo, 0) = 0
           AND (l.datapag IS NULL OR l.datapag = "")
-          AND LOWER(TRIM(COALESCE(l.status, ""))) NOT IN ("pago", "quitado", "baixado")';
+          AND LOWER(TRIM(COALESCE(l.status, ""))) NOT IN ("pago", "quitado", "baixado", "cancelado")';
 
     /**
      * Derivada com, por login normalizado, há quantos dias está vencido o título mais

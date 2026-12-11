@@ -99,6 +99,7 @@ try {
     $addTitle('carla_at', -9, '60.00', 'vencido');
     $addTitle('carla_at', -70, '50.00', 'pago', true);
     $addTitle('carla_at', -100, '50.00', 'vencido', false, 1);
+    $addTitle('carla_at', -200, '50.00', 'cancelado'); // cancelado não é fatura em aberto
     // Atenção: 6 dias (menos que Carla).
     $addClient('Davi Atencao', 'davi_at');
     $addTitle('davi_at', -6, '70.00', 'vencido');
@@ -116,6 +117,8 @@ try {
     $addTitle('gabi_tol', 29, '70.00');
     // Em dia: sem nenhum título.
     $addClient('Hugo Sem Fatura', 'hugo_sem');
+    $addTitle('hugo_sem', -90, '10.00', 'cancelado'); // só cancelada: segue sem fatura em aberto
+    $addTitle('hugo_sem', 40, '10.00', 'cancelado');
     // Desativado (cancelado) com atraso: fora de todas as listas.
     $addClient('Ivo Cancelado', 'ivo_cancel', 'n', 'sim', 'bloq', 30);
     $addTitle('ivo_cancel', -60, '149.90', 'vencido');
