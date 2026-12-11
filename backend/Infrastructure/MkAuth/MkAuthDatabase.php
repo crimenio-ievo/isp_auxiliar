@@ -169,19 +169,48 @@ final class MkAuthDatabase implements ClientPlanReadRepository
     }
 
     /**
+     * Título em aberto em sis_lanc: não excluído, sem data de pagamento e status fora de
+     * pago/quitado/baixado/cancelado. Filtro ÚNICO das duas derivadas abaixo (contagem e lista).
+     */
+    private const OPEN_TITLE_FILTER = '
+        COALESCE(l.deltitulo, 0) = 0
+          AND (l.datapag IS NULL OR l.datapag = "")
+          AND LOWER(TRIM(COALESCE(l.status, ""))) NOT IN ("pago", "quitado", "baixado", "cancelado")';
+
+    /**
      * Derivada com, por login normalizado, há quantos dias está vencido o título mais
-     * antigo ainda em aberto em sis_lanc — calculada UMA vez (GROUP BY) e ligada por
-     * LEFT JOIN, nunca por subquery correlacionada por cliente (o EXISTS por linha com
-     * LOWER() nos dois lados levava ~28s por contagem; o JOIN leva ~0,1s).
+     * antigo ainda em aberto — calculada UMA vez (GROUP BY) e ligada por LEFT JOIN, nunca
+     * por subquery correlacionada por cliente (o EXISTS por linha com LOWER() nos dois
+     * lados levava ~28s por contagem; o JOIN leva ~0,1s). Usada na contagem da Home.
      */
     private const OVERDUE_LOGINS_SUBQUERY = '
         SELECT LOWER(TRIM(l.login)) AS login_norm,
                DATEDIFF(CURDATE(), MIN(l.datavenc)) AS overdue_days
         FROM sis_lanc l
-        WHERE COALESCE(l.deltitulo, 0) = 0
-          AND (l.datapag IS NULL OR l.datapag = "")
-          AND LOWER(TRIM(COALESCE(l.status, ""))) NOT IN ("pago", "quitado", "baixado")
+        WHERE ' . self::OPEN_TITLE_FILTER . '
           AND l.datavenc < CURDATE()
+        GROUP BY LOWER(TRIM(l.login))
+    ';
+
+    /**
+     * Mesma derivada, com os dados de cobrança dos cartões da lista (/clientes?situacao=).
+     * overdue_days é idêntico ao de OVERDUE_LOGINS_SUBQUERY (login sem título vencido fica
+     * NULL, o mesmo efeito do LEFT JOIN sem linha), então a regra dos blocos não muda.
+     * - oldest_due/oldest_value: título vencido mais antigo, o que gerou o atraso;
+     * - overdue_count: quantos títulos em aberto já venceram (títulos futuros de carnê não entram);
+     * - next_due/next_days/next_value: próximo título em aberto com vencimento hoje ou depois.
+     */
+    private const OPEN_TITLES_SUBQUERY = '
+        SELECT LOWER(TRIM(l.login)) AS login_norm,
+               DATEDIFF(CURDATE(), MIN(CASE WHEN l.datavenc < CURDATE() THEN l.datavenc END)) AS overdue_days,
+               DATE(MIN(CASE WHEN l.datavenc < CURDATE() THEN l.datavenc END)) AS oldest_due,
+               SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN l.datavenc < CURDATE() THEN l.valor END ORDER BY l.datavenc, l.id SEPARATOR "|"), "|", 1) AS oldest_value,
+               SUM(CASE WHEN l.datavenc < CURDATE() THEN 1 ELSE 0 END) AS overdue_count,
+               DATE(MIN(CASE WHEN l.datavenc >= CURDATE() THEN l.datavenc END)) AS next_due,
+               DATEDIFF(MIN(CASE WHEN l.datavenc >= CURDATE() THEN l.datavenc END), CURDATE()) AS next_days,
+               SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN l.datavenc >= CURDATE() THEN l.valor END ORDER BY l.datavenc, l.id SEPARATOR "|"), "|", 1) AS next_value
+        FROM sis_lanc l
+        WHERE ' . self::OPEN_TITLE_FILTER . '
         GROUP BY LOWER(TRIM(l.login))
     ';
 
@@ -622,16 +651,19 @@ final class MkAuthDatabase implements ClientPlanReadRepository
             'SELECT c.id, c.uuid_cliente, c.nome, c.login, c.cpf_cnpj, c.fone, c.celular, c.bairro, c.cidade,
                     c.estado, c.cep, c.venc, c.plano, c.cli_ativado, c.bloqueado, c.status_corte, c.endereco, c.numero,
                     c.complemento, c.cadastro, c.last_update, 0 AS online_now,
-                    overdue.overdue_days,
+                    overdue.overdue_days, overdue.oldest_due, overdue.oldest_value, overdue.overdue_count,
+                    overdue.next_due, overdue.next_days, overdue.next_value,
+                    CASE WHEN LOWER(TRIM(COALESCE(c.bloqueado, ""))) = "sim" AND c.data_bloq > "2000-01-01"
+                         THEN DATEDIFF(CURDATE(), c.data_bloq) END AS blocked_days,
                     COALESCE(NULLIF(p.nome, ""), NULLIF(c.plano, "")) AS plano_nome,
                     p.valor AS plano_valor, p.tecnologia AS plano_tecnologia
              FROM sis_cliente c
-             LEFT JOIN (' . self::OVERDUE_LOGINS_SUBQUERY . ') AS overdue
+             LEFT JOIN (' . self::OPEN_TITLES_SUBQUERY . ') AS overdue
                 ON overdue.login_norm = LOWER(TRIM(c.login))
              LEFT JOIN sis_plano p
                 ON LOWER(p.nome) = LOWER(c.plano) OR p.uuid_plano = c.plano
              WHERE c.login IS NOT NULL AND c.login <> "" AND ' . $where . '
-             ORDER BY c.nome ASC
+             ORDER BY ' . self::situationOrder($situation) . '
              LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset,
             $situation === 'bloqueados' ? [] : ['grace' => max(0, $graceDays)] // PDO recusa parâmetro não usado
         );
@@ -644,25 +676,84 @@ final class MkAuthDatabase implements ClientPlanReadRepository
         }, $rows);
     }
 
-    /** Motivo em texto simples, a partir da linha crua (bloqueado, status_corte, overdue_days). */
-    public static function situationReason(array $row, int $graceDays): string
+    /**
+     * Ordem de cada lista: bloqueados e atenção pelo maior atraso primeiro (sem título
+     * vencido no fim); em dia pelo vencimento mais próximo — o vencido dentro do prazo
+     * vem antes do que vence hoje, que vem antes dos futuros; sem título no fim.
+     */
+    private static function situationOrder(string $situation): string
     {
-        if (strtolower(trim((string) ($row['bloqueado'] ?? ''))) === 'sim') {
-            return 'Bloqueado';
-        }
-        if (strtolower(trim((string) ($row['status_corte'] ?? ''))) === 'down') {
-            return 'Velocidade reduzida';
-        }
-        $days = $row['overdue_days'] ?? null;
-        if ($days === null || $days === '') {
-            return 'Em dia';
-        }
-        $days = (int) $days;
-        if ($days > $graceDays) {
-            return 'Fatura vencida há ' . $days . ($days === 1 ? ' dia' : ' dias');
+        if ($situation === 'em_dia') {
+            return 'COALESCE(overdue.oldest_due, overdue.next_due) IS NULL, COALESCE(overdue.oldest_due, overdue.next_due) ASC, c.nome ASC';
         }
 
-        return 'Em dia (fatura vencida há ' . $days . ($days === 1 ? ' dia, dentro do prazo)' : ' dias, dentro do prazo)');
+        return 'overdue.overdue_days IS NULL, overdue.overdue_days DESC, c.nome ASC';
+    }
+
+    /**
+     * Motivo em texto simples, a partir da linha crua (bloqueado, status_corte, blocked_days
+     * e os campos de OPEN_TITLES_SUBQUERY). Os dias já vêm calculados pelo banco (CURDATE()),
+     * o mesmo relógio da regra dos blocos. Campos ausentes são simplesmente omitidos.
+     */
+    public static function situationReason(array $row, int $graceDays): string
+    {
+        $days = self::intOrNull($row['overdue_days'] ?? null);
+        $count = (int) ($row['overdue_count'] ?? 0);
+        $detail = self::titleDetail($row['oldest_due'] ?? null, $row['oldest_value'] ?? null);
+        $overdue = $days === null ? '' : 'fatura vencida há ' . self::daysText($days);
+        $extra = $count > 1 ? ' · ' . $count . ' faturas vencidas' : '';
+
+        $head = null;
+        if (strtolower(trim((string) ($row['bloqueado'] ?? ''))) === 'sim') {
+            $blockedDays = self::intOrNull($row['blocked_days'] ?? null);
+            $head = 'Bloqueado' . ($blockedDays === null ? '' : ' há ' . self::daysText($blockedDays));
+        } elseif (strtolower(trim((string) ($row['status_corte'] ?? ''))) === 'down') {
+            $head = 'Velocidade reduzida';
+        }
+        if ($head !== null) {
+            return $head . ($overdue !== '' ? ' · ' . $overdue . $detail : '') . $extra;
+        }
+
+        if ($days !== null && $days > $graceDays) {
+            return ucfirst($overdue) . $detail . $extra;
+        }
+        if ($days !== null) {
+            return 'Em dia · ' . $overdue . ', dentro do prazo' . $detail . $extra;
+        }
+
+        $nextDays = self::intOrNull($row['next_days'] ?? null);
+        if ($nextDays !== null) {
+            return 'Em dia · próxima fatura vence ' . ($nextDays === 0 ? 'hoje' : 'em ' . self::daysText($nextDays))
+                . self::titleDetail($row['next_due'] ?? null, $row['next_value'] ?? null);
+        }
+
+        return array_key_exists('next_days', $row) ? 'Em dia · sem fatura em aberto' : 'Em dia';
+    }
+
+    private static function intOrNull(mixed $value): ?int
+    {
+        return $value === null || $value === '' ? null : (int) $value;
+    }
+
+    private static function daysText(int $days): string
+    {
+        return $days . ($days === 1 ? ' dia' : ' dias');
+    }
+
+    /** " (venc. dd/mm/aaaa, R$ 1.234,56)" — vazio quando não há data nem valor. */
+    private static function titleDetail(mixed $due, mixed $value): string
+    {
+        $parts = [];
+        $due = substr(trim((string) $due), 0, 10);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $due, $m) === 1) {
+            $parts[] = 'venc. ' . $m[3] . '/' . $m[2] . '/' . $m[1];
+        }
+        $value = trim((string) $value);
+        if ($value !== '') {
+            $parts[] = is_numeric($value) ? 'R$ ' . number_format((float) $value, 2, ',', '.') : 'R$ ' . $value;
+        }
+
+        return $parts === [] ? '' : ' (' . implode(', ', $parts) . ')';
     }
 
     public function listPlans(int $limit = 300): array
